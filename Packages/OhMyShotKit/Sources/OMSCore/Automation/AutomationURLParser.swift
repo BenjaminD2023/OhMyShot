@@ -85,6 +85,8 @@ public enum AutomationURLParser {
             return .measure
         case "draw-on-screen":
             return .drawOnScreen
+        case "screen-guides", "guides":
+            return .screenGuides
         case "save-replay":
             return .saveReplay
         case "open-annotate":

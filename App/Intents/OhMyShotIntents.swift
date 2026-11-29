@@ -374,6 +374,17 @@ struct DrawOnScreenIntent: AppIntent {
     }
 }
 
+struct ScreenGuidesIntent: AppIntent {
+    static let title: LocalizedStringResource = "Guides & Layout"
+    static let description = IntentDescription("Show or hide alignment guides and layout grids over the screen.")
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        try await run(.screenGuides)
+        return .result()
+    }
+}
+
 struct SaveReplayIntent: AppIntent {
     static let title: LocalizedStringResource = "Save Replay"
     static let description = IntentDescription("Save the last 15 seconds buffered by Replay.")

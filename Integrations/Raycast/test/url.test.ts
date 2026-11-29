@@ -7,6 +7,7 @@ import {
   measureURL,
   pickColorURL,
   saveReplayURL,
+  screenGuidesURL,
   translateAreaURL,
 } from "../src/url.ts";
 
@@ -42,5 +43,6 @@ test("extended OhMyShot commands build expected URLs", () => {
   assert.equal(pickColorURL("ohmyshot"), "ohmyshot://pick-color");
   assert.equal(measureURL("ohmyshot"), "ohmyshot://measure");
   assert.equal(drawOnScreenURL("ohmyshot"), "ohmyshot://draw-on-screen");
+  assert.equal(screenGuidesURL("ohmyshot"), "ohmyshot://screen-guides");
   assert.equal(saveReplayURL("ohmyshot-dev"), "ohmyshot-dev://save-replay");
 });

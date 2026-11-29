@@ -7,13 +7,14 @@ import OSLog
 /// Receives URL-scheme commands, checks who sent them, and hands approved ones to the app.
 final class AutomationController {
     /// Optional dedicated handlers for OhMyShot's extended commands (`annotate-area`, `translate-area`,
-    /// `pick-color`, `measure`, `draw-on-screen`, `save-replay`). Any nil handler falls back to `perform`.
+    /// `pick-color`, `measure`, `draw-on-screen`, `screen-guides`, `save-replay`). Any nil handler falls back to `perform`.
     struct ExtendedActions {
         var annotateArea: ((AutomationRegion) -> Void)?
         var translateArea: ((AutomationRegion) -> Void)?
         var pickColor: (() -> Void)?
         var measure: (() -> Void)?
         var drawOnScreen: (() -> Void)?
+        var screenGuides: (() -> Void)?
         var saveReplay: (() -> Void)?
 
         init(
@@ -22,6 +23,7 @@ final class AutomationController {
             pickColor: (() -> Void)? = nil,
             measure: (() -> Void)? = nil,
             drawOnScreen: (() -> Void)? = nil,
+            screenGuides: (() -> Void)? = nil,
             saveReplay: (() -> Void)? = nil
         ) {
             self.annotateArea = annotateArea
@@ -29,6 +31,7 @@ final class AutomationController {
             self.pickColor = pickColor
             self.measure = measure
             self.drawOnScreen = drawOnScreen
+            self.screenGuides = screenGuides
             self.saveReplay = saveReplay
         }
     }
@@ -142,6 +145,8 @@ final class AutomationController {
             if let handler = extendedActions.measure { handler(); return }
         case .drawOnScreen:
             if let handler = extendedActions.drawOnScreen { handler(); return }
+        case .screenGuides:
+            if let handler = extendedActions.screenGuides { handler(); return }
         case .saveReplay:
             if let handler = extendedActions.saveReplay { handler(); return }
         default:

@@ -53,6 +53,10 @@ export function drawOnScreenURL(scheme: string): string {
   return commandURL(scheme, "draw-on-screen");
 }
 
+export function screenGuidesURL(scheme: string): string {
+  return commandURL(scheme, "screen-guides");
+}
+
 export function saveReplayURL(scheme: string): string {
   return commandURL(scheme, "save-replay");
 }
