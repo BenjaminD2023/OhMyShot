@@ -1,9 +1,25 @@
 import AppKit
 import CoreGraphics
+import OMSCore
 import Testing
 @testable import OMSCapture
 
 struct WindowCatalogTests {
+    private func windowInfo(
+        id: CGWindowID, pid: pid_t, layer: Int, ownerName: String, frame: CGRect
+    ) -> [String: Any] {
+        [
+            kCGWindowNumber as String: id,
+            kCGWindowOwnerPID as String: pid,
+            kCGWindowLayer as String: layer,
+            kCGWindowAlpha as String: CGFloat(1),
+            kCGWindowBounds as String: [
+                "X": frame.minX, "Y": frame.minY, "Width": frame.width, "Height": frame.height,
+            ] as [String: CGFloat],
+            kCGWindowOwnerName as String: ownerName,
+        ]
+    }
+
     @Test func acceptsVisibleHelperDialogsAndApplicationPanels() {
         #expect(WindowCatalog.isSelectableWindow(
             layer: 0, isOnScreen: true, isRegularApplication: false, ownerName: "Open and Save Panel Service"
@@ -56,6 +72,70 @@ struct WindowCatalogTests {
             ownerName: "Game",
             fillsDisplay: true
         ))
+    }
+
+    @Test func pickerAllowsHighLayerFullscreenAppsWithoutBroadeningLiveHitTesting() {
+        let screenSaverLevel = Int(CGWindowLevelForKey(.screenSaverWindow))
+
+        #expect(!WindowCatalog.isSelectableWindow(
+            layer: screenSaverLevel,
+            isOnScreen: false,
+            isRegularApplication: true,
+            ownerName: "Game",
+            fillsDisplay: true
+        ))
+        #expect(WindowCatalog.isSelectableWindow(
+            layer: screenSaverLevel,
+            isOnScreen: false,
+            isRegularApplication: true,
+            ownerName: "Game",
+            fillsDisplay: true,
+            pickerAllowsHighLayerFullscreenRegularApplication: true
+        ))
+        #expect(WindowCatalog.isSelectableWindow(
+            layer: screenSaverLevel + 1,
+            isOnScreen: false,
+            isRegularApplication: true,
+            ownerName: "Game",
+            fillsDisplay: true,
+            pickerAllowsHighLayerFullscreenRegularApplication: true
+        ))
+        #expect(!WindowCatalog.isSelectableWindow(
+            layer: screenSaverLevel,
+            isOnScreen: false,
+            isRegularApplication: true,
+            ownerName: "Game",
+            pickerAllowsHighLayerFullscreenRegularApplication: true
+        ))
+        #expect(!WindowCatalog.isSelectableWindow(
+            layer: screenSaverLevel,
+            isOnScreen: false,
+            isRegularApplication: false,
+            ownerName: "QuickLookUIService",
+            fillsDisplay: true,
+            pickerAllowsHighLayerFullscreenRegularApplication: true
+        ))
+    }
+
+    @Test func cornerDetectionIgnoresElevatedPanelOverStandardWindow() {
+        let display = DisplayInfo(
+            id: 1, name: "Main", frame: CGRect(x: 0, y: 0, width: 800, height: 600),
+            pixelSize: CGSize(width: 1600, height: 1200), backingScale: 2, maximumPotentialEDR: 1
+        )
+        let layout = DisplayLayout(displays: [display])
+        let panelFrame = CGRect(x: 260, y: 220, width: 280, height: 160)
+        let windowFrame = CGRect(x: 100, y: 100, width: 600, height: 400)
+        let panel = windowInfo(
+            id: 2, pid: 20, layer: Int(CGWindowLevelForKey(.floatingWindow)), ownerName: "Floating App", frame: panelFrame
+        )
+        let window = windowInfo(id: 1, pid: 10, layer: 0, ownerName: "App", frame: windowFrame)
+
+        #expect(WindowCatalog.isSelectableWindow(info: panel, isRegularApplication: true, isOwnApplication: false))
+        let targets = WindowCatalog.cornerDetectionTargets(from: [panel, window], layout: layout)
+        let point = layout.flipped(CGPoint(x: panelFrame.midX, y: panelFrame.midY))
+
+        #expect(targets.map(\.id) == [1])
+        #expect(WindowCatalog.target(at: point, in: targets)?.id == 1)
     }
 
     @Test func excludesOwnElevatedPanelsAndHelpLevelWindows() {

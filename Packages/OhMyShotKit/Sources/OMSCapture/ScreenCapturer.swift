@@ -337,7 +337,7 @@ public final class ScreenCapturer {
     /// as the window's own picture has them, its corners clear: a window chosen with Space is captured as its frame, its
     /// corners showing what is behind it. Nil when it shares none, or they cannot be told.
     public func windowCorners(for area: CGRect, on display: DisplayInfo, layout: DisplayLayout, windowID: CGWindowID? = nil) async -> ViewCorners? {
-        let windows = WindowCatalog.snapshot(layout: layout, excludingPID: getpid())
+        let windows = WindowCatalog.cornerDetectionSnapshot(layout: layout, excludingPID: getpid())
         let found = windowID.map { id in windows.first { $0.id == id } } ?? WindowCatalog.target(at: CGPoint(x: area.midX, y: area.midY), in: windows)
         guard let target = found else { return nil }
         let frame = target.frame
