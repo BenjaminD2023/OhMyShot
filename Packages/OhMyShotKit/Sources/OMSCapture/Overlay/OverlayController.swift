@@ -327,6 +327,7 @@ public final class OverlayController {
     /// Frames to show instead of capturing the screen, for scripted checks of the overlay that must never
     /// record what is on screen.
     public var injectedFrames: [CGDirectDisplayID: CapturedFrame]?
+    func debugPanel(for displayID: CGDirectDisplayID) -> OverlayPanel? { entries[displayID]?.panel }
     #endif
 
     public convenience init(topology: DisplayTopology, capturer: ScreenCapturer) {
@@ -340,18 +341,25 @@ public final class OverlayController {
 
     /// Creates the panels for the current displays ahead of time, so the hotkey only has to show them.
     public func prepare() {
+        prepare(refreshing: nil)
+    }
+
+    /// Recreates a display's panel before a new selection so macOS binds it to the active Space again.
+    func prepare(refreshing displayID: CGDirectDisplayID?) {
         let layout = currentLayout
         for (id, entry) in entries {
             if isActive, id == annotatedDisplay, Self.keepsAnnotating(on: entry.view.display, in: layout) {
                 continue
             }
-            if let current = layout.display(id: id),
+            if id != displayID,
+               let current = layout.display(id: id),
                current.frame == entry.view.display.frame,
                current.pixelSize == entry.view.display.pixelSize,
                current.backingScale == entry.view.display.backingScale {
                 continue
             }
             entry.panel.orderOut(nil)
+            if id == displayID { entry.panel.close() }
             entries[id] = nil
         }
         for display in layout.displays where entries[display.id] == nil {
@@ -413,7 +421,9 @@ public final class OverlayController {
         framed = nil
         previousApp = NSWorkspace.shared.frontmostApplication.flatMap { $0 == .current ? nil : $0 }
 
-        prepare()
+        // Recreate the primary display's panel each session. A panel reused after appearing alongside a full-screen
+        // app can remain associated with the previous Space, leaving later selections invisible on that display.
+        prepare(refreshing: currentLayout.primary?.id)
         let pointer = NSEvent.mouseLocation
         let layout = currentLayout
         let pointerDisplay = layout.display(at: pointer) ?? layout.primary
