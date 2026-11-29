@@ -767,8 +767,13 @@ public struct VisionPipeline: OCREngine {
             }
         }
         let reads = try await readLines(in: image, languages: Self.english, regions: runs.map(\.region))
-        for ((block, _), found) in zip(runs, reads) {
-            kept += Self.isLatinReading(found, of: block) ? found : block
+        for ((block, region), found) in zip(runs, reads) {
+            guard Self.isLatinReading(found, of: block) else { kept += block; continue }
+            var retry: [OCRLine] = []
+            if Self.needsCodeRetry(block, latin: found) {
+                retry = try await rereadEnlargedCode(in: image, region: region)
+            }
+            kept += Self.reconcileCodeRows(block, latin: found, retry: retry)
         }
         return kept
     }
@@ -777,6 +782,95 @@ public struct VisionPipeline: OCREngine {
     private static func isLatinReading(_ found: [OCRLine], of block: [OCRLine]) -> Bool {
         func count(_ lines: [OCRLine]) -> Int { lines.reduce(0) { $0 + $1.text.filter { !$0.isWhitespace }.count } }
         return !found.contains(where: { Script.containsCJK($0.text) }) && count(found) >= count(block) * 9 / 10
+    }
+
+    /// A separate crop can resolve delimiters that Vision loses in a region-of-interest reading.
+    /// Keep the ordinary reading unless this independent observation agrees with the first model.
+    private func rereadEnlargedCode(in image: CGImage, region: CGRect) async throws -> [OCRLine] {
+        try Task.checkCancellation()
+        let crop = region.integral.intersection(CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        guard Self.canEnlargeCode(crop), let source = image.cropping(to: crop),
+              let context = CGContext(data: nil, width: source.width * 2, height: source.height * 2,
+                  bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return [] }
+        context.interpolationQuality = .high
+        context.draw(source, in: CGRect(x: 0, y: 0, width: source.width * 2, height: source.height * 2))
+        guard let enlarged = context.makeImage() else { return [] }
+        do {
+            return try await readLines(in: enlarged, languages: Self.english).map { observation in
+                var observation = observation
+                observation.box = observation.box.applying(CGAffineTransform(scaleX: 0.5, y: 0.5))
+                    .offsetBy(dx: crop.minX, dy: crop.minY)
+                return observation
+            }
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            try Task.checkCancellation()
+            return []
+        }
+    }
+
+    /// At most four million output pixels (16 MB), with neither dimension over 4096 pixels.
+    static func canEnlargeCode(_ crop: CGRect) -> Bool {
+        crop.width.isFinite && crop.height.isFinite && crop.width > 0 && crop.height > 0
+            && crop.width <= 2048 && crop.height <= 2048 && crop.width * crop.height <= 1_000_000
+    }
+
+    private static func codePunctuation(_ text: String) -> String {
+        String(TextAssembler.asCode(text).filter { "()[]{};".contains($0) })
+    }
+
+    private static func rowsOverlap(_ first: OCRLine, _ second: OCRLine) -> Bool {
+        let shared = first.box.intersection(second.box)
+        return !shared.isNull && shared.height > 0 && shared.width > 0
+            && shared.height >= min(first.box.height, second.box.height) * 0.5
+            && shared.width >= min(first.box.width, second.box.width) * 0.5
+    }
+
+    /// Reject split, merged and ambiguous observations: both directions must identify just this row.
+    private static func matchingCodeRow(_ row: OCRLine, among candidates: [OCRLine], originals: [OCRLine]) -> OCRLine? {
+        let matches = candidates.filter { rowsOverlap(row, $0) }
+        guard matches.count == 1, let match = matches.first,
+              originals.filter({ rowsOverlap($0, match) }).count == 1 else { return nil }
+        return match
+    }
+
+    static func needsCodeRetry(_ original: [OCRLine], latin: [OCRLine]) -> Bool {
+        original.contains { row in
+            let signature = codePunctuation(row.text)
+            guard !signature.isEmpty, row.text.contains(where: { $0.isLetter || $0.isNumber }),
+                  let ordinary = matchingCodeRow(row, among: latin, originals: original) else { return false }
+            return codePunctuation(ordinary.text) != signature
+        }
+    }
+
+    /// Select whole observations, never guessed characters or fragments. The ordinary Latin reading
+    /// keeps its casing unless the first model and a bounded independent retry agree on delimiters.
+    static func reconcileCodeRows(_ original: [OCRLine], latin: [OCRLine], retry: [OCRLine]) -> [OCRLine] {
+        var result = latin
+        for row in original {
+            let signature = codePunctuation(row.text)
+            guard !signature.isEmpty else { continue }
+            if let ordinary = matchingCodeRow(row, among: latin, originals: original),
+               let alternative = matchingCodeRow(row, among: retry, originals: original),
+               codePunctuation(ordinary.text) != signature,
+               codePunctuation(alternative.text) == signature,
+               !Script.containsCJK(alternative.text) {
+                let before = row.text.filter { !$0.isWhitespace }.count
+                let after = alternative.text.filter { !$0.isWhitespace }.count
+                if after * 5 >= before * 4, after * 4 <= before * 5,
+                   let index = result.firstIndex(of: ordinary) { result[index] = alternative }
+            } else if !latin.contains(where: { rowsOverlap(row, $0) }) {
+                let text = TextAssembler.asCode(row.text)
+                if text.allSatisfy({ $0.isWhitespace || "()[]{};".contains($0) }) {
+                    var retained = row
+                    retained.text = text
+                    result.append(retained)
+                }
+            }
+        }
+        return result
     }
 
     // MARK: Geometry

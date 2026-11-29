@@ -53,5 +53,6 @@ struct GutterReadingTests {
         let result = try await VisionPipeline(options: options).recognize(try screenshot())
         // Every line as drawn: no numbers, the indentation, the comment's `//`, and the code itself.
         #expect(result.text.split(separator: "\n").map(String.init) == Self.code)
+        #expect(result.lines.allSatisfy { $0.box.minX >= 56 && $0.box.maxX <= 1400 && $0.box.minY >= 0 && $0.box.maxY <= 380 })
     }
 }

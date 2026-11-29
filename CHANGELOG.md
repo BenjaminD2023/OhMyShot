@@ -10,6 +10,10 @@ Each entry links its implementation commits or merged pull request and credits v
 
 ## [0.10.0] - 2026-11-29
 
+### OCR code accuracy
+
+- Preserve punctuation-only code rows dropped by Latin rereading. Retry small code blocks with a bounded enlarged crop and select whole native observations only when independent delimiter readings agree, preserving ordinary casing and mapped image coordinates.
+
 ### Guides & Layout
 
 - Live screen alignment guides, column grids and layout overlays across displays, with optional inclusion in captures. Accessible from Tools, shortcuts and automation.
