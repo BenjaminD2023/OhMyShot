@@ -57,4 +57,27 @@ struct WindowCatalogTests {
             fillsDisplay: true
         ))
     }
+
+    @Test func excludesOwnElevatedPanelsAndHelpLevelWindows() {
+        #expect(WindowCatalog.isSelectableWindow(
+            layer: 0,
+            isOnScreen: true,
+            isRegularApplication: true,
+            ownerName: "OhMyShot",
+            isOwnApplication: true
+        ))
+        #expect(!WindowCatalog.isSelectableWindow(
+            layer: Int(CGWindowLevelForKey(.floatingWindow)),
+            isOnScreen: true,
+            isRegularApplication: true,
+            ownerName: "OhMyShot",
+            isOwnApplication: true
+        ))
+        #expect(!WindowCatalog.isSelectableWindow(
+            layer: Int(CGWindowLevelForKey(.helpWindow)),
+            isOnScreen: true,
+            isRegularApplication: true,
+            ownerName: "Finder"
+        ))
+    }
 }

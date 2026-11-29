@@ -105,7 +105,8 @@ public enum WindowCatalog {
                 let bounds = info[kCGWindowBounds as String] as? [String: CGFloat],
                 isSelectableWindow(
                     info: info,
-                    isRegularApplication: NSRunningApplication(processIdentifier: pid)?.activationPolicy == .regular
+                    isRegularApplication: NSRunningApplication(processIdentifier: pid)?.activationPolicy == .regular,
+                    isOwnApplication: pid == getpid()
                 )
             else { return nil }
             let cgFrame = CGRect(x: bounds["X"] ?? 0, y: bounds["Y"] ?? 0, width: bounds["Width"] ?? 0, height: bounds["Height"] ?? 0)
@@ -221,28 +222,33 @@ public enum WindowCatalog {
     }
 
     /// A window that can be selected from the live overlay or the window picker. Layer zero includes ordinary
-    /// application windows and visible helper-owned dialogs. Higher layers include visible or display-filling app
-    /// panels, except for system chrome and popup menus, which are transient UI rather than capture targets.
+    /// application windows and visible helper-owned dialogs. Higher layers include visible or display-filling panels
+    /// from other apps, except for system chrome and transient UI.
     nonisolated static func isSelectableWindow(
         layer: Int,
         isOnScreen: Bool,
         isRegularApplication: Bool,
         ownerName: String,
-        fillsDisplay: Bool = false
+        fillsDisplay: Bool = false,
+        isOwnApplication: Bool = false
     ) -> Bool {
         guard layer >= 0, layer < Int(CGWindowLevelForKey(.screenSaverWindow)) else { return false }
         let systemChromeLevels = Set([
             .desktopWindow, .desktopIconWindow, .dockWindow, .mainMenuWindow, .statusWindow,
         ].map { Int(CGWindowLevelForKey($0)) })
-        guard !systemChromeLevels.contains(layer), layer != Int(CGWindowLevelForKey(.popUpMenuWindow)) else { return false }
+        guard !systemChromeLevels.contains(layer),
+              layer != Int(CGWindowLevelForKey(.popUpMenuWindow)),
+              layer != Int(CGWindowLevelForKey(.helpWindow))
+        else { return false }
         let isQuickLook = isQuickLookOwner(ownerName)
         if layer == 0 { return isOnScreen || isRegularApplication || (fillsDisplay && isQuickLook) }
+        guard !isOwnApplication else { return false }
         guard isOnScreen || fillsDisplay else { return false }
         return isRegularApplication || isQuickLook
     }
 
     nonisolated static func isSelectableWindow(
-        info: [String: Any], isRegularApplication: Bool
+        info: [String: Any], isRegularApplication: Bool, isOwnApplication: Bool
     ) -> Bool {
         guard
             let layer = info[kCGWindowLayer as String] as? Int,
@@ -253,7 +259,11 @@ public enum WindowCatalog {
             (bounds["Height"] ?? 0) >= 20
         else { return false }
         return isSelectableWindow(
-            layer: layer, isOnScreen: true, isRegularApplication: isRegularApplication, ownerName: ownerName
+            layer: layer,
+            isOnScreen: true,
+            isRegularApplication: isRegularApplication,
+            ownerName: ownerName,
+            isOwnApplication: isOwnApplication
         )
     }
 
