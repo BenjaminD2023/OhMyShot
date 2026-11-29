@@ -51,11 +51,13 @@ public enum TextReaderWire {
         public var visionFormulas: [TextReaderTool.FoundFormula]?
         public var visionInputLines: Data?
 
+        /// Explicit BCP-47 OCR recognition languages from Settings; nil or empty uses automatic preferred languages.
+        public var languages: [String]?
 
         public init(
             id: String, path: String? = nil, joinsWrappedLines: Bool? = nil, pack: String? = nil, lines: Bool? = nil, warm: Bool? = nil,
             formula: String? = nil, formulas: String? = nil, tidy: Bool? = nil, vlm: String? = nil, task: String? = nil, seconds: Double? = nil,
-            pressure: MemoryPressure? = nil, visionCompatibility: Bool? = nil, reusesProcess: Bool? = nil, visionFormulas: [TextReaderTool.FoundFormula]? = nil, visionInputLines: Data? = nil
+            pressure: MemoryPressure? = nil, visionCompatibility: Bool? = nil, reusesProcess: Bool? = nil, visionFormulas: [TextReaderTool.FoundFormula]? = nil, visionInputLines: Data? = nil, languages: [String]? = nil
         ) {
             self.id = id
             self.path = path
@@ -75,6 +77,7 @@ public enum TextReaderWire {
             self.visionFormulas = visionFormulas
             self.visionInputLines = visionInputLines
 
+            self.languages = languages
         }
 
         /// What a job asks for, told by the fields it names. A job naming more than one of these is the first that
@@ -218,7 +221,8 @@ extension TextReaderWire.Job {
             visionCompatibility: try container.decodeIfPresent(Bool.self, forKey: .visionCompatibility),
             reusesProcess: try container.decodeIfPresent(Bool.self, forKey: .reusesProcess),
             visionFormulas: try container.decodeIfPresent([TextReaderTool.FoundFormula].self, forKey: .visionFormulas),
-            visionInputLines: try container.decodeIfPresent(Data.self, forKey: .visionInputLines)
+            visionInputLines: try container.decodeIfPresent(Data.self, forKey: .visionInputLines),
+            languages: try container.decodeIfPresent([String].self, forKey: .languages)
         )
     }
 }

@@ -224,6 +224,32 @@ final class UpdateController: NSObject, SPUUpdaterDelegate, NSMenuItemValidation
             }
         }
         Log.updates.notice("updates.found \(item.displayVersionString, privacy: .public) (\(item.versionString, privacy: .public))")
+        if !userInitiated, !skipped {
+            Task { @MainActor [weak self] in
+                self?.presentReminderIfNeeded()
+            }
+        }
+    }
+
+    func updater(_ updater: SPUUpdater, userDidMake choice: SPUUserUpdateChoice, forUpdate updateItem: SUAppcastItem, state: SPUUserUpdateState) {
+        switch choice {
+        case .skip:
+            if feedOverride == nil {
+                UserDefaults.standard.set(updateItem.displayVersionString, forKey: Self.skippedVersionKey)
+                UserDefaults.standard.removeObject(forKey: Self.pendingKey)
+            }
+            if status.waiting == updateItem.displayVersionString {
+                status.waiting = nil
+            }
+        case .dismiss:
+            if feedOverride == nil {
+                UserDefaults.standard.set(Date.now, forKey: "updates.reminded." + updateItem.displayVersionString)
+            }
+        case .install:
+            break
+        @unknown default:
+            break
+        }
     }
 
     func updaterDidNotFindUpdate(_ updater: SPUUpdater) {
