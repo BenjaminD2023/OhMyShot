@@ -120,32 +120,50 @@ public enum WindowCatalog {
         }
     }
 
-    nonisolated static func cornerDetectionSnapshot(layout: DisplayLayout, excludingPID: pid_t? = nil) -> [WindowTarget] {
+    nonisolated static func cornerDetectionSnapshot(
+        layout: DisplayLayout, excludingPID: pid_t? = nil, area: CGRect? = nil, windowID: CGWindowID? = nil
+    ) -> [WindowTarget] {
         let options: CGWindowListOption = [.optionOnScreenOnly, .excludeDesktopElements]
         guard let list = CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[String: Any]] else { return [] }
-        return cornerDetectionTargets(from: list, layout: layout, excludingPID: excludingPID)
+        return cornerDetectionTargets(from: list, layout: layout, excludingPID: excludingPID, area: area, windowID: windowID)
     }
 
     nonisolated static func cornerDetectionTargets(
-        from list: [[String: Any]], layout: DisplayLayout, excludingPID: pid_t? = nil
+        from list: [[String: Any]], layout: DisplayLayout, excludingPID: pid_t? = nil,
+        area: CGRect? = nil, windowID: CGWindowID? = nil
     ) -> [WindowTarget] {
         list.compactMap { info in
             guard
-                isStandard(info),
                 let pid = info[kCGWindowOwnerPID as String] as? pid_t,
                 excludingPID.map({ pid != $0 }) ?? true,
                 let id = info[kCGWindowNumber as String] as? CGWindowID,
                 let bounds = info[kCGWindowBounds as String] as? [String: CGFloat]
             else { return nil }
             let cgFrame = CGRect(x: bounds["X"] ?? 0, y: bounds["Y"] ?? 0, width: bounds["Width"] ?? 0, height: bounds["Height"] ?? 0)
+            let frame = layout.flipped(cgFrame)
+            let matchesArea = area.map { Self.matchesCornerFrame(frame, $0) } ?? false
+            let isExplicitlySelected = windowID.map { $0 == id } ?? false
+            guard isStandard(info) || (
+                (matchesArea || isExplicitlySelected)
+                    && isSelectableWindow(
+                        info: info,
+                        isRegularApplication: NSRunningApplication(processIdentifier: pid)?.activationPolicy == .regular,
+                        isOwnApplication: pid == getpid()
+                    )
+            ) else { return nil }
             return WindowTarget(
                 id: id,
-                frame: layout.flipped(cgFrame),
+                frame: frame,
                 ownerName: info[kCGWindowOwnerName as String] as? String ?? "",
                 title: info[kCGWindowName as String] as? String,
                 pid: pid
             )
         }
+    }
+
+    nonisolated private static func matchesCornerFrame(_ lhs: CGRect, _ rhs: CGRect) -> Bool {
+        abs(lhs.minX - rhs.minX) <= 1 && abs(lhs.minY - rhs.minY) <= 1
+            && abs(lhs.maxX - rhs.maxX) <= 1 && abs(lhs.maxY - rhs.maxY) <= 1
     }
 
     nonisolated static func transientWindows(
@@ -312,6 +330,13 @@ public enum WindowCatalog {
     /// The frontmost window under a point in AppKit's global space.
     public static func target(at point: CGPoint, in windows: [WindowTarget]) -> WindowTarget? {
         windows.first { $0.frame.contains(point) }
+    }
+
+    static func cornerDetectionTarget(
+        for area: CGRect, windowID: CGWindowID? = nil, in windows: [WindowTarget]
+    ) -> WindowTarget? {
+        if let windowID { return windows.first { $0.id == windowID } }
+        return target(at: CGPoint(x: area.midX, y: area.midY), in: windows)
     }
 
     /// All windows under a point in AppKit's global space, front to back.

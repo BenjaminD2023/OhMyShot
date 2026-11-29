@@ -117,7 +117,7 @@ struct WindowCatalogTests {
         ))
     }
 
-    @Test func cornerDetectionIgnoresElevatedPanelOverStandardWindow() {
+    @Test func cornerDetectionIgnoresUnmatchedElevatedPanelOverStandardWindow() {
         let display = DisplayInfo(
             id: 1, name: "Main", frame: CGRect(x: 0, y: 0, width: 800, height: 600),
             pixelSize: CGSize(width: 1600, height: 1200), backingScale: 2, maximumPotentialEDR: 1
@@ -126,16 +126,43 @@ struct WindowCatalogTests {
         let panelFrame = CGRect(x: 260, y: 220, width: 280, height: 160)
         let windowFrame = CGRect(x: 100, y: 100, width: 600, height: 400)
         let panel = windowInfo(
-            id: 2, pid: 20, layer: Int(CGWindowLevelForKey(.floatingWindow)), ownerName: "Floating App", frame: panelFrame
+            id: 2, pid: 20, layer: Int(CGWindowLevelForKey(.floatingWindow)), ownerName: "QuickLookUIService", frame: panelFrame
         )
         let window = windowInfo(id: 1, pid: 10, layer: 0, ownerName: "App", frame: windowFrame)
+        let area = layout.flipped(windowFrame)
 
-        #expect(WindowCatalog.isSelectableWindow(info: panel, isRegularApplication: true, isOwnApplication: false))
-        let targets = WindowCatalog.cornerDetectionTargets(from: [panel, window], layout: layout)
+        #expect(WindowCatalog.isSelectableWindow(info: panel, isRegularApplication: false, isOwnApplication: false))
+        let targets = WindowCatalog.cornerDetectionTargets(from: [panel, window], layout: layout, area: area)
         let point = layout.flipped(CGPoint(x: panelFrame.midX, y: panelFrame.midY))
 
         #expect(targets.map(\.id) == [1])
         #expect(WindowCatalog.target(at: point, in: targets)?.id == 1)
+    }
+
+    @Test func cornerDetectionIncludesAreaMatchedAndExplicitElevatedWindows() {
+        let display = DisplayInfo(
+            id: 1, name: "Main", frame: CGRect(x: 0, y: 0, width: 800, height: 600),
+            pixelSize: CGSize(width: 1600, height: 1200), backingScale: 2, maximumPotentialEDR: 1
+        )
+        let layout = DisplayLayout(displays: [display])
+        let panelFrame = CGRect(x: 260, y: 220, width: 280, height: 160)
+        let windowFrame = CGRect(x: 100, y: 100, width: 600, height: 400)
+        let panel = windowInfo(
+            id: 2, pid: 20, layer: Int(CGWindowLevelForKey(.floatingWindow)), ownerName: "QuickLookUIService", frame: panelFrame
+        )
+        let window = windowInfo(id: 1, pid: 10, layer: 0, ownerName: "App", frame: windowFrame)
+        let panelArea = layout.flipped(panelFrame)
+        let windowArea = layout.flipped(windowFrame)
+
+        let areaMatched = WindowCatalog.cornerDetectionTargets(from: [panel, window], layout: layout, area: panelArea)
+        #expect(WindowCatalog.cornerDetectionTarget(for: panelArea, in: areaMatched)?.id == 2)
+
+        let explicitlySelected = WindowCatalog.cornerDetectionTargets(
+            from: [window, panel], layout: layout, area: windowArea, windowID: 2
+        )
+        #expect(WindowCatalog.cornerDetectionTarget(for: windowArea, in: explicitlySelected)?.id == 1)
+        #expect(WindowCatalog.cornerDetectionTarget(for: windowArea, windowID: 2, in: explicitlySelected)?.id == 2)
+        #expect(WindowCatalog.cornerDetectionTarget(for: windowArea, windowID: 3, in: explicitlySelected) == nil)
     }
 
     @Test func excludesOwnElevatedPanelsAndHelpLevelWindows() {
