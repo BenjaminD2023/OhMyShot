@@ -121,16 +121,20 @@ public enum WindowCatalog {
     }
 
     nonisolated static func cornerDetectionSnapshot(
-        layout: DisplayLayout, excludingPID: pid_t? = nil, area: CGRect? = nil, windowID: CGWindowID? = nil
+        layout: DisplayLayout, excludingPID: pid_t? = nil, area: CGRect? = nil,
+        displayBounds: CGRect? = nil, windowID: CGWindowID? = nil
     ) -> [WindowTarget] {
         let options: CGWindowListOption = [.optionOnScreenOnly, .excludeDesktopElements]
         guard let list = CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[String: Any]] else { return [] }
-        return cornerDetectionTargets(from: list, layout: layout, excludingPID: excludingPID, area: area, windowID: windowID)
+        return cornerDetectionTargets(
+            from: list, layout: layout, excludingPID: excludingPID, area: area,
+            displayBounds: displayBounds, windowID: windowID
+        )
     }
 
     nonisolated static func cornerDetectionTargets(
         from list: [[String: Any]], layout: DisplayLayout, excludingPID: pid_t? = nil,
-        area: CGRect? = nil, windowID: CGWindowID? = nil
+        area: CGRect? = nil, displayBounds: CGRect? = nil, windowID: CGWindowID? = nil
     ) -> [WindowTarget] {
         list.compactMap { info in
             guard
@@ -141,7 +145,7 @@ public enum WindowCatalog {
             else { return nil }
             let cgFrame = CGRect(x: bounds["X"] ?? 0, y: bounds["Y"] ?? 0, width: bounds["Width"] ?? 0, height: bounds["Height"] ?? 0)
             let frame = layout.flipped(cgFrame)
-            let matchesArea = area.map { Self.matchesCornerFrame(frame, $0) } ?? false
+            let matchesArea = area.map { Self.matchesCornerArea(frame, $0, on: displayBounds) } ?? false
             let isExplicitlySelected = windowID.map { $0 == id } ?? false
             guard isStandard(info) || (
                 (matchesArea || isExplicitlySelected)
@@ -164,6 +168,13 @@ public enum WindowCatalog {
     nonisolated private static func matchesCornerFrame(_ lhs: CGRect, _ rhs: CGRect) -> Bool {
         abs(lhs.minX - rhs.minX) <= 1 && abs(lhs.minY - rhs.minY) <= 1
             && abs(lhs.maxX - rhs.maxX) <= 1 && abs(lhs.maxY - rhs.maxY) <= 1
+    }
+
+    nonisolated private static func matchesCornerArea(_ frame: CGRect, _ area: CGRect, on displayBounds: CGRect?) -> Bool {
+        if matchesCornerFrame(frame, area) { return true }
+        guard let displayBounds else { return false }
+        let visibleFrame = frame.intersection(displayBounds)
+        return !visibleFrame.isNull && !visibleFrame.isEmpty && matchesCornerFrame(visibleFrame, area)
     }
 
     nonisolated static func transientWindows(

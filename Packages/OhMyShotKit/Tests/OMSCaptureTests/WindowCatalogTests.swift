@@ -132,11 +132,35 @@ struct WindowCatalogTests {
         let area = layout.flipped(windowFrame)
 
         #expect(WindowCatalog.isSelectableWindow(info: panel, isRegularApplication: false, isOwnApplication: false))
-        let targets = WindowCatalog.cornerDetectionTargets(from: [panel, window], layout: layout, area: area)
+        let targets = WindowCatalog.cornerDetectionTargets(
+            from: [panel, window], layout: layout, area: area, displayBounds: display.frame
+        )
         let point = layout.flipped(CGPoint(x: panelFrame.midX, y: panelFrame.midY))
 
         #expect(targets.map(\.id) == [1])
         #expect(WindowCatalog.target(at: point, in: targets)?.id == 1)
+    }
+
+    @Test func cornerDetectionIncludesElevatedWindowClippedToTargetDisplay() {
+        let display = DisplayInfo(
+            id: 1, name: "Main", frame: CGRect(x: 0, y: 0, width: 800, height: 600),
+            pixelSize: CGSize(width: 1600, height: 1200), backingScale: 2, maximumPotentialEDR: 1
+        )
+        let layout = DisplayLayout(displays: [display])
+        let panelFrame = CGRect(x: 650, y: 220, width: 300, height: 160)
+        let underlyingFrame = CGRect(x: 660, y: 180, width: 120, height: 240)
+        let panel = windowInfo(
+            id: 2, pid: 20, layer: Int(CGWindowLevelForKey(.floatingWindow)), ownerName: "QuickLookUIService", frame: panelFrame
+        )
+        let window = windowInfo(id: 1, pid: 10, layer: 0, ownerName: "App", frame: underlyingFrame)
+        let area = layout.flipped(panelFrame).intersection(display.frame)
+
+        let targets = WindowCatalog.cornerDetectionTargets(
+            from: [panel, window], layout: layout, area: area, displayBounds: display.frame
+        )
+
+        #expect(targets.map(\.id) == [2, 1])
+        #expect(WindowCatalog.cornerDetectionTarget(for: area, in: targets)?.id == 2)
     }
 
     @Test func cornerDetectionIncludesAreaMatchedAndExplicitElevatedWindows() {
@@ -154,11 +178,13 @@ struct WindowCatalogTests {
         let panelArea = layout.flipped(panelFrame)
         let windowArea = layout.flipped(windowFrame)
 
-        let areaMatched = WindowCatalog.cornerDetectionTargets(from: [panel, window], layout: layout, area: panelArea)
+        let areaMatched = WindowCatalog.cornerDetectionTargets(
+            from: [panel, window], layout: layout, area: panelArea, displayBounds: display.frame
+        )
         #expect(WindowCatalog.cornerDetectionTarget(for: panelArea, in: areaMatched)?.id == 2)
 
         let explicitlySelected = WindowCatalog.cornerDetectionTargets(
-            from: [window, panel], layout: layout, area: windowArea, windowID: 2
+            from: [window, panel], layout: layout, area: windowArea, displayBounds: display.frame, windowID: 2
         )
         #expect(WindowCatalog.cornerDetectionTarget(for: windowArea, in: explicitlySelected)?.id == 1)
         #expect(WindowCatalog.cornerDetectionTarget(for: windowArea, windowID: 2, in: explicitlySelected)?.id == 2)

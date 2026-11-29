@@ -338,7 +338,7 @@ public final class ScreenCapturer {
     /// corners showing what is behind it. Nil when it shares none, or they cannot be told.
     public func windowCorners(for area: CGRect, on display: DisplayInfo, layout: DisplayLayout, windowID: CGWindowID? = nil) async -> ViewCorners? {
         let windows = WindowCatalog.cornerDetectionSnapshot(
-            layout: layout, excludingPID: getpid(), area: area, windowID: windowID
+            layout: layout, excludingPID: getpid(), area: area, displayBounds: display.frame, windowID: windowID
         )
         let found = WindowCatalog.cornerDetectionTarget(for: area, windowID: windowID, in: windows)
         guard let target = found else { return nil }
