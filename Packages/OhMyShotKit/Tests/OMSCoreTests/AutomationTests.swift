@@ -135,6 +135,8 @@ struct AutomationURLParserTests {
         #expect(parse("ohmyshot://pick-color") == .success(.pickColor))
         #expect(parse("ohmyshot://measure") == .success(.measure))
         #expect(parse("ohmyshot://draw-on-screen") == .success(.drawOnScreen))
+        #expect(parse("ohmyshot://screen-guides") == .success(.screenGuides))
+        #expect(parse("ohmyshot://guides") == .success(.screenGuides))
         #expect(parse("ohmyshot://save-replay") == .success(.saveReplay))
 
         #expect(AutomationCommand.annotateArea(AutomationRegion()).readsScreen)
@@ -143,9 +145,10 @@ struct AutomationURLParserTests {
         #expect(AutomationCommand.measure.readsScreen)
         #expect(AutomationCommand.saveReplay.readsScreen)
         #expect(!AutomationCommand.drawOnScreen.readsScreen)
+        #expect(!AutomationCommand.screenGuides.readsScreen)
 
         for cmd: AutomationCommand in [
-            .annotateArea(region), .translateArea(region), .pickColor, .measure, .drawOnScreen, .saveReplay,
+            .annotateArea(region), .translateArea(region), .pickColor, .measure, .drawOnScreen, .screenGuides, .saveReplay,
         ] {
             #expect(cmd.fileURLs.isEmpty)
         }

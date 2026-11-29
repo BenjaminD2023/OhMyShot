@@ -61,6 +61,7 @@ should happen after a capture:
 | `open-from-clipboard` | | Opens the clipboard's picture in the editor. |
 | `pin-from-clipboard` | | OhMyShot's own. Pins what the clipboard holds: a picture, then a color (or text that is exactly a color's value), then any other text. Beeps when there is nothing to pin. |
 | `toggle-pins` | | OhMyShot's own. Hides every pin, or shows them again where they were. Does nothing while no pin is open. |
+| `screen-guides` (or `guides`) | | OhMyShot's own. Shows or hides live alignment guides and layout grids over the screen. |
 | `toggle-desktop-icons`, `hide-desktop-icons`, `show-desktop-icons` | | Covers the desktop icons with a picture of the wallpaper, or removes the cover. See [Desktop icons](#desktop-icons). |
 | `add-quick-access-overlay` | `filepath` (required) | Adds a copy of a picture, an MP4 or MOV, or a GIF to Capture History and shows its Quick Access card, whatever Settings says about cards. The file itself is left where it is. |
 | `open-history` | | Opens Capture History. |
@@ -115,6 +116,7 @@ These actions appear in the Shortcuts app under OhMyShot:
 | Record Screen | | |
 | Scrolling Capture | Auto-scroll | |
 | Open Capture History | | |
+| Guides & Layout | | |
 | Hide or Show Desktop Icons | Hide, Show, or Toggle | |
 
 Capture Area, Capture Window, Capture Fullscreen, Capture Text, Record Screen, Scrolling Capture, Open Capture

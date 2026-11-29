@@ -1,0 +1,271 @@
+import AppKit
+import Foundation
+import OMSCore
+import Testing
+@testable import OMSAnnotate
+
+/// Unit tests for Guides & Layout (model geometry, layout grids & columns, snapping, spacing, persistence,
+/// saved Guide Sets, undo/redo, keyboard shortcuts, and toolbar state).
+@MainActor
+struct ScreenGuidesTests {
+    private func makeController(suiteName: String? = nil) -> (controller: ScreenGuidesController, defaults: UserDefaults, suite: String) {
+        let suite = suiteName ?? "ohmyshot.tests.guides.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        return (ScreenGuidesController(defaults: defaults), defaults, suite)
+    }
+
+    // MARK: Geometry & Layout Calculations
+
+    @Test func columnRectsRespectMarginsGuttersAndCenteredMaxContainerWidth() {
+        let bounds = CGRect(x: 0, y: 0, width: 1920, height: 1080)
+        let safe = CGRect(x: 0, y: 30, width: 1920, height: 1050)
+        let config = LayoutOverlayConfig(
+            isEnabled: true,
+            kind: .columns,
+            columnCount: 12,
+            columnGutter: 24,
+            columnMargin: 24,
+            maxContainerWidth: 1280,
+            rowCount: 0,
+            respectsSafeArea: true
+        )
+
+        let container = ScreenGuidesGeometry.containerRect(in: bounds, safeArea: safe, config: config)
+        #expect(container == CGRect(x: 320, y: 30, width: 1280, height: 1050))
+
+        let cols = ScreenGuidesGeometry.columnRects(in: container, config: config)
+        #expect(cols.count == 12)
+        // Inner width = 1280 - 48 = 1232; total gutter = 11 * 24 = 264; each col = 968 / 12 = 80.666...
+        #expect(abs(cols.first!.minX - 344) < 0.01)
+        #expect(abs(cols.last!.maxX - (320 + 1280 - 24)) < 0.01)
+        #expect(abs(cols[1].minX - cols[0].maxX - 24) < 0.01)
+        #expect(cols[0].minY == 30 && cols[0].height == 1050)
+    }
+
+    @Test func ruleOfThirdsPresetProducesThreeByThreeBands() {
+        let config = LayoutPreset.ruleOfThirds.apply(preservingColor: .blue, opacity: 0.2)
+        #expect(config.isEnabled)
+        #expect(config.color == .blue)
+        #expect(config.opacity == 0.2)
+        let container = CGRect(x: 0, y: 0, width: 900, height: 600)
+        let cols = ScreenGuidesGeometry.columnRects(in: container, config: config)
+        let rows = ScreenGuidesGeometry.rowRects(in: container, config: config)
+        #expect(cols.count == 3)
+        #expect(rows.count == 3)
+        #expect(abs(cols[0].width - 300) < 0.01)
+        #expect(abs(rows[0].height - 200) < 0.01)
+    }
+
+    @Test func gridLinesAndBaselineLinesMarkMajorSubdivisions() {
+        let container = CGRect(x: 0, y: 0, width: 64, height: 64)
+        let gridConfig = LayoutPreset.grid8pt.apply(preservingColor: .red, opacity: 0.16)
+        let grid = ScreenGuidesGeometry.gridLines(in: container, config: gridConfig)
+        #expect(grid.horizontal.count == 9) // 0, 8, 16, 24, 32, 40, 48, 56, 64
+        #expect(grid.vertical.count == 9)
+        #expect(grid.horizontal.last?.major == true)
+        #expect(grid.horizontal[1].major == false)
+
+        let baselineConfig = LayoutPreset.baseline8pt.apply(preservingColor: .green, opacity: 0.16)
+        let baseline = ScreenGuidesGeometry.gridLines(in: container, config: baselineConfig)
+        #expect(baseline.horizontal.count == 9)
+        #expect(baseline.vertical.isEmpty)
+        #expect(baseline.horizontal[4].major == true) // every 4th (32 pt)
+    }
+
+    @Test func adjacentAndConsecutiveGapsAndHitTestingWorkAsExpected() {
+        let g1 = ScreenGuide(axis: .horizontal, position: 100)
+        let g2 = ScreenGuide(axis: .horizontal, position: 260)
+        let locked = ScreenGuide(axis: .horizontal, position: 260, isLocked: true)
+        let v1 = ScreenGuide(axis: .vertical, position: 400)
+
+        let consecutive = ScreenGuidesGeometry.consecutiveGaps(axis: .horizontal, guides: [g2, g1, v1])
+        #expect(consecutive.count == 1)
+        #expect(consecutive[0].start == 100 && consecutive[0].end == 260 && consecutive[0].length == 160)
+
+        let adjacent = ScreenGuidesGeometry.adjacentGaps(around: 180, axis: .horizontal, guides: [g1, g2], extent: 900)
+        #expect(adjacent.before?.length == 80 && adjacent.before?.isBetweenGuides == true)
+        #expect(adjacent.after?.length == 80 && adjacent.after?.isBetweenGuides == true)
+
+        // Unlocked guide wins hit-test tie over locked guide at identical position.
+        let hit = ScreenGuidesGeometry.hitTest(at: CGPoint(x: 50, y: 261), guides: [locked, g2])
+        #expect(hit?.id == g2.id)
+
+        // Snapping and edge detection.
+        #expect(ScreenGuidesGeometry.snapped(23, step: 8, within: 900) == 24)
+        #expect(ScreenGuidesGeometry.isNearEdge(4, extent: 900))
+        #expect(ScreenGuidesGeometry.isNearEdge(896, extent: 900))
+        #expect(!ScreenGuidesGeometry.isNearEdge(50, extent: 900))
+    }
+
+    @Test func formatRespectsMeasureUnitsAndBackingScale() {
+        #expect(ScreenGuidesGeometry.format(120, unit: .points, backingScale: 2) == "120 pt")
+        #expect(ScreenGuidesGeometry.format(120, unit: .pixels, backingScale: 2) == "240 px")
+        #expect(ScreenGuidesGeometry.format(30.5, unit: .points, backingScale: 2) == "30.5 pt")
+        #expect(ScreenGuidesGeometry.format(30.5, unit: .pixels, backingScale: 2) == "61 px")
+    }
+
+    // MARK: Controller, Keyboard, Undo/Redo, Sets & Persistence
+
+    @Test func toolbarMatchesCapsuleHeightAndTracksState() {
+        let (controller, defaults, suite) = makeController()
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        controller.choose(.vertical)
+        let bar = GuidesToolbarView(controller: controller)
+        #expect(bar.fittingSize.height == 42)
+        let look = bar.debugLook
+        #expect(look.toolsOn == [.vertical])
+        #expect(!look.layoutOn && look.labelsOn && !look.snapOn && !look.dashedOn)
+        #expect(!look.undo && !look.redo && !look.clear && !look.clicksThrough)
+        #expect(!bar.debugHasCaptureChip)
+
+        controller.setClicksThrough(true)
+        bar.refresh()
+        #expect(bar.debugLook.toolsOn.isEmpty && bar.debugLook.clicksThrough)
+        #expect(bar.debugClickThroughTooltip == String(localized: "Click here to resume editing guides", bundle: .module))
+
+        controller.choose(.horizontal)
+        bar.refresh()
+        #expect(bar.debugLook.toolsOn == [.horizontal] && !bar.debugLook.clicksThrough)
+    }
+
+    @Test func keyboardShortcutsControlToolsNudgingTogglesUndoAndDeletion() throws {
+        let (controller, defaults, suite) = makeController()
+        defer {
+            controller.stop()
+            defaults.removePersistentDomain(forName: suite)
+        }
+        let view = controller.debugAttachBoard(frame: CGRect(x: 0, y: 0, width: 1440, height: 900), backingScale: 2, display: 1)
+
+        func key(_ chars: String, code: UInt16, modifiers: NSEvent.ModifierFlags = []) throws -> NSEvent {
+            try #require(NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: 0, windowNumber: 0, context: nil,
+                characters: chars, charactersIgnoringModifiers: chars, isARepeat: false, keyCode: code
+            ))
+        }
+
+        // Switch tools 1..4
+        #expect(controller.handle(try key("3", code: 20), onDisplay: 1))
+        #expect(controller.tool == .vertical)
+        #expect(controller.handle(try key("4", code: 21), onDisplay: 1))
+        #expect(controller.tool == .crosshair)
+        #expect(controller.handle(try key("2", code: 19), onDisplay: 1))
+        #expect(controller.tool == .horizontal)
+
+        // Place guide with Space at default center preview (720, 450)
+        #expect(controller.handle(try key(" ", code: 49), onDisplay: 1))
+        #expect(view.guides.count == 1)
+        #expect(view.guides[0].axis == .horizontal)
+        #expect(view.guides[0].position == 450)
+
+        // Down arrow nudges 1 pt; Shift+Down nudges 10 pt; Option+Down nudges 0.5 pt (1 px on 2x)
+        #expect(controller.handle(try key("\u{F701}", code: 125), onDisplay: 1))
+        #expect(view.guides[0].position == 451)
+        #expect(controller.handle(try key("\u{F701}", code: 125, modifiers: .shift), onDisplay: 1))
+        #expect(view.guides[0].position == 461)
+        #expect(controller.handle(try key("\u{F701}", code: 125, modifiers: .option), onDisplay: 1))
+        #expect(view.guides[0].position == 461.5)
+
+        // Command-D duplicates
+        #expect(controller.handle(try key("d", code: 2, modifiers: .command), onDisplay: 1))
+        #expect(view.guides.count == 2)
+        #expect(view.guides[1].position == 477.5)
+
+        // G toggles layout, L toggles labels, S toggles snap, D toggles dashed, U toggles units, [ / ] steps width
+        #expect(controller.handle(try key("g", code: 5), onDisplay: 1))
+        #expect(controller.layout.isEnabled)
+        #expect(controller.handle(try key("l", code: 37), onDisplay: 1))
+        #expect(!controller.showsLabels)
+        #expect(controller.handle(try key("s", code: 1), onDisplay: 1))
+        #expect(controller.snapsToGrid)
+        #expect(controller.handle(try key("d", code: 2), onDisplay: 1))
+        #expect(controller.dashed)
+        #expect(view.guides[1].dashed) // also applies to selected unlocked guide
+        #expect(controller.handle(try key("u", code: 32), onDisplay: 1))
+        #expect(controller.unit == .pixels)
+        #expect(controller.handle(try key("]", code: 30), onDisplay: 1))
+        #expect(controller.lineWidth == .medium)
+        #expect(controller.handle(try key("[", code: 33), onDisplay: 1))
+        #expect(controller.lineWidth == .thin)
+
+        // Delete removes selected guide, Command-Z restores it, Command-Delete clears all
+        #expect(controller.handle(try key("\u{7F}", code: 51), onDisplay: 1))
+        #expect(view.guides.count == 1)
+        #expect(controller.handle(try key("z", code: 6, modifiers: .command), onDisplay: 1))
+        #expect(view.guides.count == 2)
+        #expect(controller.handle(try key("\u{7F}", code: 51, modifiers: .command), onDisplay: 1))
+        #expect(view.guides.isEmpty)
+        #expect(controller.handle(try key("z", code: 6, modifiers: .command), onDisplay: 1))
+        #expect(view.guides.count == 2)
+        #expect(controller.handle(try key("z", code: 6, modifiers: [.command, .shift]), onDisplay: 1))
+        #expect(view.guides.isEmpty)
+    }
+
+    @Test func guideSetsAndWorkspacePersistAcrossReloads() throws {
+        let suite = "ohmyshot.tests.guides.persist.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let first = ScreenGuidesController(defaults: defaults)
+        let view1 = first.debugAttachBoard(frame: CGRect(x: 0, y: 0, width: 1280, height: 800), display: 42)
+        first.choose(.blue)
+        first.choose(.hairline)
+        first.addGuide(on: 42, axis: .horizontal, position: 120)
+        first.addGuide(on: 42, axis: .vertical, position: 320)
+        first.applyLayoutPreset(.columns12Web1280)
+        let saved = try #require(first.saveCurrentSet(named: "Dashboard Spec", fromDisplay: 42))
+        #expect(view1.guides.count == 2)
+        first.stop()
+
+        // Reload in a fresh controller instance: guides, style, layout, and saved set all return.
+        let second = ScreenGuidesController(defaults: defaults)
+        defer { second.stop() }
+        let view2 = second.debugAttachBoard(frame: CGRect(x: 0, y: 0, width: 1280, height: 800), display: 42)
+        #expect(second.color == .blue)
+        #expect(second.lineWidth == .hairline)
+        #expect(second.layout.isEnabled && second.layout.columnCount == 12 && second.layout.maxContainerWidth == 1280)
+        #expect(view2.guides.count == 2)
+        #expect(second.sets.count == 1 && second.sets[0].name == "Dashboard Spec")
+
+        // Clearing then applying the saved set restores both guides and layout.
+        second.clearGuides()
+        second.toggleLayout()
+        #expect(view2.guides.isEmpty && !second.layout.isEnabled)
+        second.applySet(id: saved.id, onDisplay: 42)
+        #expect(view2.guides.count == 2 && second.layout.isEnabled)
+
+        second.renameSet(id: saved.id, to: "Hero Layout")
+        #expect(second.sets[0].name == "Hero Layout")
+        second.deleteSet(id: saved.id)
+        #expect(second.sets.isEmpty)
+    }
+
+    @Test func clearGuidesPanelCapturesClicksUntilClickThroughIsEnabled() async throws {
+        _ = NSApplication.shared
+        let screen = try #require(NSScreen.screens.first)
+        // Disjoint from ScreenSketchTests' (120..180) so parallel test suites never overlap on screen.
+        let frame = CGRect(x: screen.frame.minX + 260, y: screen.frame.minY + 260, width: 60, height: 60)
+        let (controller, defaults, suite) = makeController()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let panel = GuidesPanel(frame: frame)
+        panel.contentView = GuidesCanvasView(
+            frame: CGRect(origin: .zero, size: frame.size),
+            safeArea: CGRect(origin: .zero, size: frame.size),
+            backingScale: screen.backingScaleFactor,
+            display: screen.guideDisplayID,
+            controller: controller
+        )
+        panel.orderFrontRegardless()
+        defer {
+            panel.orderOut(nil)
+            panel.close()
+        }
+        try await Task.sleep(for: .milliseconds(200))
+        let mid = CGPoint(x: frame.midX, y: frame.midY)
+        #expect(NSWindow.windowNumber(at: mid, belowWindowWithWindowNumber: 0) == panel.windowNumber)
+
+        panel.ignoresMouseEvents = true
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(NSWindow.windowNumber(at: mid, belowWindowWithWindowNumber: 0) != panel.windowNumber)
+    }
+}

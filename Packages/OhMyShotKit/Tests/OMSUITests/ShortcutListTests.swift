@@ -43,7 +43,7 @@ struct ShortcutListTests {
     private static let newShortcuts: [CaptureShortcut] = [
         .captureAreaAndCopy, .captureAreaAndSave, .captureAreaAndAnnotate, .annotateLatestCapture, .openFromClipboard, .captureFormula,
         .pinFromClipboard, .recognizeClipboard, .togglePins, .restoreRecentlyClosed, .toggleDesktopIcons,
-        .pauseRecording, .toggleRecordingMicrophone,
+        .pauseRecording, .toggleRecordingMicrophone, .screenGuides,
     ]
 
     @Test func theNewShortcutsHaveNoKeysUntilChosen() throws {

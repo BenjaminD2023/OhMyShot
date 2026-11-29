@@ -168,6 +168,8 @@ struct SettingsSearchTests {
         #expect(SettingsTab.sharing.row(matching: "Cloudflare") == "Destinations")
         #expect(SettingsTab.recording.row(matching: "MP4") == "Video format")
         #expect(SettingsTab.automation.row(matching: "Blocked apps") == "Blocked apps")
+        #expect(SettingsTab.tools.row(matching: "redlines") == "Guides & Layout")
+        #expect(SettingsTab.tools.row(matching: "columns") == "Guides & Layout")
     }
 
     @Test func hiddenRowsOmitUnrenderedConditionalRows() throws {

@@ -424,6 +424,20 @@
       ]
     },
     {
+      "name": "screen-guides",
+      "title": "Guides & Layout",
+      "description": "Show or hide alignment guides and layout grids over the screen.",
+      "mode": "no-view",
+      "keywords": [
+        "guides",
+        "redlines",
+        "grid",
+        "layout",
+        "columns",
+        "alignment"
+      ]
+    },
+    {
       "name": "save-replay",
       "title": "Save Replay",
       "description": "Save the last 15 seconds buffered by Replay.",

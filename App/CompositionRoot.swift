@@ -145,6 +145,43 @@ final class CompositionRoot {
         }
         return sketch
     }()
+    /// Non-zero while the Guides toolbar's Capture chip is taking a fullscreen shot that should include guides
+    /// even when `settings.guidesAppearInCaptures` is off.
+    private var guideCaptureCount = 0
+    /// Backing storage for `guides` so launch, observations, and captures never instantiate it before first use.
+    private var guidesStorage: ScreenGuidesController?
+    /// Guides & Layout: live alignment guide lines and layout/grid overlays over every display.
+    var guides: ScreenGuidesController {
+        if let guidesStorage { return guidesStorage }
+        let guides = ScreenGuidesController()
+        guides.unit = settings.measureUnit
+        guides.onUnitChange = { [weak self] unit in
+            self?.settings.measureUnit = unit
+        }
+        guides.onCanvasesShown = { [weak self] in
+            guard let self else { return }
+            shareableContent.refresh()
+        }
+        guides.onCapture = { [weak self] in
+            guard let self else { return }
+            self.permissions.refresh([.screenRecording])
+            guard self.permissions.status(of: .screenRecording) == .granted else {
+                self.usageTelemetry?.record(.permissionBlocked)
+                self.showOnboarding()
+                return
+            }
+            self.guideCaptureCount += 1
+            self.captures.captureFullscreen(followUp: CaptureFollowUp(done: { [weak self] _ in
+                guard let self else { return }
+                self.guideCaptureCount = max(0, self.guideCaptureCount - 1)
+            }))
+            self.guides.setClicksThrough(true)
+        }
+        guidesStorage = guides
+        return guides
+    }
+
+    var isGuidesActive: Bool { guidesStorage?.isActive == true }
     /// The model packs the text reader reads with beside Vision, and the text reader itself.
     lazy var readerPacks: TextReaderPacks = {
         let packs = TextReaderPacks()
@@ -360,6 +397,11 @@ final class CompositionRoot {
                 self?.pins.appearanceChanged()
             }
         })
+        observations.append(Task { [weak self] in
+            for await unit in Observations({ settings.measureUnit }) {
+                self?.guidesStorage?.unit = unit
+            }
+        })
 
         captures.onCaptured = { [weak self] item in
             self?.runWithoutUpdateReminder { self?.didCapture(item) }
@@ -479,7 +521,8 @@ final class CompositionRoot {
             guard let self else { return Self.standardWindowIDs() }
             // The cover over the desktop icons too: a capture shows the desktop as it looks.
             let covers = desktopIcons.isShown ? desktopIcons.windowIDs : []
-            return pins.capturedWindowIDs.union(Self.standardWindowIDs()).union(covers).union(sketch.canvasWindowIDs)
+            let guideWindows: Set<CGWindowID> = (settings.guidesAppearInCaptures || guideCaptureCount > 0) ? (guidesStorage?.canvasWindowIDs ?? []) : []
+            return pins.capturedWindowIDs.union(Self.standardWindowIDs()).union(covers).union(sketch.canvasWindowIDs).union(guideWindows)
         }
         pins.onChange = { [weak self] in self?.shareableContent.refresh() }
         // The pins open when the app last quit, once captures can take them in.
@@ -569,6 +612,7 @@ final class CompositionRoot {
         // A card waiting under Undo goes to the Trash as it would have a moment later.
         quickAccess.finishTrashingNow()
         pins.finishKeeping()
+        if guidesStorage?.isActive == true { guidesStorage?.stop() }
         textReader.stop()
         textCapture.stop()
     }

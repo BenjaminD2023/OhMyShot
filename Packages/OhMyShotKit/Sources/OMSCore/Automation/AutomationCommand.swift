@@ -43,6 +43,8 @@ public enum AutomationCommand: Equatable, Sendable {
     case pickColor
     case measure
     case drawOnScreen
+    /// OhMyShot's own: shows or hides alignment guides and layout grids on screen.
+    case screenGuides
     case saveReplay
     case openAnnotate(file: URL?)
     case openFromClipboard
@@ -66,7 +68,7 @@ public enum AutomationCommand: Equatable, Sendable {
             true
         case .captureText(let file, _, _), .captureFormula(let file, _):
             file == nil
-        case .pin, .drawOnScreen, .openAnnotate, .openFromClipboard, .pinFromClipboard, .togglePins, .toggleDesktopIcons,
+        case .pin, .drawOnScreen, .screenGuides, .openAnnotate, .openFromClipboard, .pinFromClipboard, .togglePins, .toggleDesktopIcons,
              .hideDesktopIcons, .showDesktopIcons, .addQuickAccessOverlay, .openHistory, .restoreRecentlyClosed, .openSettings:
             false
         }

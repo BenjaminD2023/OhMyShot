@@ -40,6 +40,8 @@ public enum CaptureShortcut: String, CaseIterable, Sendable {
     case measure
     /// Draw over the live screen, or stop drawing.
     case drawOnScreen
+    /// Show or hide alignment guides and layout grids over the live screen.
+    case screenGuides
     /// Pins what the clipboard holds: a picture, a color, or text.
     case pinFromClipboard
     /// Hides every pin, or shows them again where they were.
@@ -113,6 +115,7 @@ public enum CaptureShortcut: String, CaseIterable, Sendable {
         case .pickColor: String(localized: "Pick Color", bundle: .module)
         case .measure: String(localized: "Measure", bundle: .module)
         case .drawOnScreen: String(localized: "Draw on Screen", bundle: .module)
+        case .screenGuides: String(localized: "Guides & Layout", bundle: .module)
         case .pinFromClipboard: String(localized: "Pin from Clipboard", bundle: .module)
         case .togglePins: String(localized: "Hide or Show Pins", bundle: .module)
         case .toggleDesktopIcons: String(localized: "Hide or Show Desktop Icons", bundle: .module)
@@ -233,7 +236,7 @@ public final class HotkeyCenter {
         case .scrollingCapture: profile == .development ? KeyboardShortcuts.Shortcut(.equal, modifiers: modifiers) : nil
         case .captureWindow, .capturePreviousArea, .selfTimer, .captureAreaAndCopy, .captureAreaAndSave, .captureAreaAndAnnotate, .captureAreaAndUpload,
              .captureFullscreenAndUpload, .captureTextJoined, .captureFormula, .openHistory, .copyLatestCapture, .annotateLatestCapture,
-             .openFromClipboard, .recognizeClipboard, .controlQuickAccess, .drawOnScreen, .pinFromClipboard, .togglePins, .toggleDesktopIcons,
+             .openFromClipboard, .recognizeClipboard, .controlQuickAccess, .drawOnScreen, .screenGuides, .pinFromClipboard, .togglePins, .toggleDesktopIcons,
              .pauseRecording, .toggleRecordingMicrophone, .restoreRecentlyClosed: nil
         }
     }

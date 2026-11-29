@@ -127,6 +127,15 @@ extension CompositionRoot {
                 },
                 isActiveStatus: { [weak self] in self?.sketch.isActive == true }
             ) { [weak self] in self?.handle(.drawOnScreen, from: .menu) },
+            .init(
+                title: String(localized: "Guides & Layout"),
+                systemImage: "grid",
+                shortcut: .screenGuides,
+                currentTitle: { [weak self] in
+                    self?.isGuidesActive == true ? String(localized: "Hide Guides & Layout") : String(localized: "Guides & Layout")
+                },
+                isActiveStatus: { [weak self] in self?.isGuidesActive == true }
+            ) { [weak self] in self?.handle(.screenGuides, from: .menu) },
             .separator,
             .init(
                 title: String(localized: "Hide Desktop Icons"),

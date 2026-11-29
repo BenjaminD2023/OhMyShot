@@ -16023,6 +16023,74 @@
         }
       }
     },
+    "Guides & Layout" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Guías y diseño"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Repères et grille"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ガイドとレイアウト"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "参考线与布局"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "參考線與版面"
+          }
+        }
+      }
+    },
+    "Guides and layout grids stay out of normal screenshots by default. Turn this on to include them whenever active, or use the Capture button on the Guides toolbar." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las guías y cuadrículas de diseño quedan fuera de las capturas normales por omisión. Activa esta opción para incluirlas cuando estén visibles, o usa el botón Capturar de la barra de herramientas."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les repères et grilles de mise en page restent exclus des captures normales par défaut. Activez cette option pour les inclure lorsqu’ils sont affichés, ou utilisez le bouton Capturer de la barre d’outils."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ガイドとレイアウトグリッドはデフォルトでは通常のスクリーンショットに含まれません。オンにすると表示中に含まれるようになります。ガイドツールバーのキャプチャボタンからも撮影できます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "参考线和布局网格默认不会出现在普通截图中。开启此选项可在显示时将其包含在截图内，或直接使用参考线工具栏上的截取按钮。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "參考線和版面格線預設不會出現在一般截圖中。開啟此選項可在顯示時將其包含在截圖內，或直接使用參考線工具列上的擷取按鈕。"
+          }
+        }
+      }
+    },
     "H.264 when it fits" : {
       "localizations" : {
         "es" : {
@@ -31007,6 +31075,47 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "動圖, 動畫"
+          }
+        }
+      }
+    },
+    "SEARCH_KEYWORDS_GUIDES" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "redlines, grid, columns, layout overlay, alignment, guides, UI design"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "guías, líneas rojas, redlines, cuadrícula, columnas, diseño, alineación, UI, grid"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "repères, lignes rouges, redlines, grille, colonnes, mise en page, alignement, UI, grid"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ガイド, レッドライン, グリッド, レイアウト, カラム, 整列, UI デザイン, redlines, grid, columns, guides"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "参考线, 辅助线, 红线, 网格, 栅格, 布局, 分栏, 对齐, UI 设计, redlines, grid, columns, guides"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "參考線, 輔助線, 紅線, 格線, 網格, 版面, 欄位, 對齊, UI 設計, redlines, grid, columns, guides"
           }
         }
       }

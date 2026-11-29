@@ -100,6 +100,19 @@ struct ToolsSettingsView: View {
                     }
                 }
             }
+
+            SettingsDivider()
+
+            SettingsRow(String(localized: "Guides & Layout", bundle: .module), help: [
+                HelpTopic(
+                    String(localized: "Show in screenshots", bundle: .module),
+                    Text("Guides and layout grids stay out of normal screenshots by default. Turn this on to include them whenever active, or use the Capture button on the Guides toolbar.", bundle: .module)
+                ),
+            ]) {
+                Toggle(isOn: $settings.guidesAppearInCaptures) {
+                    Text("Show in screenshots", bundle: .module)
+                }
+            }
         }
     }
 }

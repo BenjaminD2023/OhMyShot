@@ -271,7 +271,31 @@ A recording opened in its window. The arrows, I, O, Delete, and Escape work whil
 
 ## Draw on Screen
 
-1 to 6 choose a tool, T lets clicks through to the screen, Delete clears, Command-Z undoes, and Escape stops.
+1 to 9 choose a tool, `[` and `]` step line width, T lets clicks through to the screen, Delete clears, Command-Z undoes, Shift-Command-Z redoes, and Escape stops.
+
+## Guides & Layout
+
+| Key | What it does |
+| --- | --- |
+| 1, 2, 3, 4 | Choose Move Guides, Horizontal Guide, Vertical Guide, or Crosshair Guides. |
+| Option *held* | While adding a horizontal or vertical guide, flips its orientation on the fly. While dragging, disables grid snapping for pixel precision. |
+| Shift *held* | While placing or dragging a guide, snaps to the active grid spacing (or 8 pt). |
+| Space, Return | Places a guide at the preview line position. |
+| Arrows | Nudge the selected guide (or preview line) 1 pt, 10 pt with Shift, or 1 physical pixel with Option. |
+| Tab, Shift-Tab | Select the next or previous guide on the display. |
+| O | Flips the selected guide's orientation, or toggles Horizontal ↔ Vertical placement mode. |
+| G | Toggles the Layout / Grid overlay on or off. |
+| L | Toggles coordinate labels and inter-guide spacing readouts. |
+| S | Toggles Snap to Grid. |
+| D | Toggles solid or dashed guide style. |
+| `[`, `]` | Step guide line width (Hairline 1 px, Thin 1 pt, Medium 2 pt). |
+| U | Switches readings between points (`pt`) and pixels (`px`). |
+| T | Toggles Click Through so clicks reach apps underneath while guides stay visible. |
+| Command-D | Duplicates the selected guide. |
+| Delete | Deletes the selected guide. Dragging a guide to a screen edge also deletes it. |
+| Command-Delete | Clears all guides. |
+| Command-Z, Shift-Command-Z | Undo, redo. |
+| Escape | Dismisses the Layout popover if open, otherwise hides Guides & Layout (keeping your guides for next time). |
 
 ## Self-Timer
 

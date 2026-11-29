@@ -211,7 +211,7 @@ extension CaptureShortcut {
             1
         case .captureText, .captureTextJoined, .captureFormula, .translateArea:
             2
-        case .pickColor, .measure, .drawOnScreen, .toggleDesktopIcons, .togglePins:
+        case .pickColor, .measure, .drawOnScreen, .screenGuides, .toggleDesktopIcons, .togglePins:
             3
         case .openHistory, .copyLatestCapture, .annotateLatestCapture, .openFromClipboard, .pinFromClipboard, .recognizeClipboard, .restoreRecentlyClosed, .controlQuickAccess:
             4

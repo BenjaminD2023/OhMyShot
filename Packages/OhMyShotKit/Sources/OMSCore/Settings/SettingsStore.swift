@@ -356,6 +356,11 @@ public final class SettingsStore {
         didSet { defaults.set(pinsAppearInCaptures, forKey: Key.pinsAppearInCaptures) }
     }
 
+    /// Whether Guides & Layout overlays are included in screenshots taken while active.
+    public var guidesAppearInCaptures: Bool {
+        didSet { defaults.set(guidesAppearInCaptures, forKey: Key.guidesAppearInCaptures) }
+    }
+
     /// Whether the pins open when the app quits come back at the next launch, kept on this Mac until they close. Until
     /// it is chosen it follows Keep captures: on while captures are kept, off with Never, which keeps nothing on disk.
     public var pinsComeBack: Bool {
@@ -650,6 +655,7 @@ public final class SettingsStore {
             .pinShadow: true,
             .pinBorder: true,
             .pinsAppearInCaptures: true,
+            .guidesAppearInCaptures: false,
             .colorFormat: Default.colorFormat.rawValue,
             .measureUnit: Default.measureUnit.rawValue,
             .measureTolerance: Default.measureTolerance.rawValue,
@@ -707,6 +713,7 @@ public final class SettingsStore {
         pinShadow = defaults.bool(forKey: Key.pinShadow)
         pinBorder = defaults.bool(forKey: Key.pinBorder)
         pinsAppearInCaptures = defaults.bool(forKey: Key.pinsAppearInCaptures)
+        guidesAppearInCaptures = defaults.bool(forKey: Key.guidesAppearInCaptures)
         pinsComeBackChoice = defaults.object(forKey: Key.pinsComeBack) as? Bool
         colorCopyGesture = defaults.string(forKey: Key.colorCopyGesture).flatMap(ColorCopyGesture.init(rawValue:)) ?? .option
         colorFormat = defaults.string(forKey: Key.colorFormat).flatMap(ColorFormat.init(rawValue:)) ?? Default.colorFormat
@@ -873,6 +880,7 @@ public final class SettingsStore {
         pinShadow = fresh.pinShadow
         pinBorder = fresh.pinBorder
         pinsAppearInCaptures = fresh.pinsAppearInCaptures
+        guidesAppearInCaptures = fresh.guidesAppearInCaptures
         pinsComeBackChoice = fresh.pinsComeBackChoice
         colorFormat = fresh.colorFormat
         measureUnit = fresh.measureUnit
@@ -982,6 +990,7 @@ public final class SettingsStore {
         case pinShadow
         case pinBorder
         case pinsAppearInCaptures
+        case guidesAppearInCaptures
         case pinsComeBack
         case colorFormat
         case measureUnit

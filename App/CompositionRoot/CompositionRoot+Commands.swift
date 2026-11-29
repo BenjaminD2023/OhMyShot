@@ -65,6 +65,10 @@ extension CompositionRoot {
             // Drawn over the screen, not taken from it: no Screen Recording needed.
             sketch.toggle()
             return
+        case .screenGuides:
+            // Drawn over the screen, not taken from it: no Screen Recording needed.
+            guides.toggle()
+            return
         default:
             break
         }
@@ -162,6 +166,7 @@ extension CompositionRoot {
         case "recordScreen": recordings.isRecording || recordings.isCountingDown
         case "selfTimer": captures.isSelfTimerRunning
         case "scrollingCapture": scrolling.isCapturing
+        case "screenGuides": isGuidesActive
         default: false
         }
         if !stops { usageTelemetry?.recordFeature(feature, from: source) }
@@ -266,6 +271,8 @@ extension CompositionRoot {
             measurer.measure()
         case .drawOnScreen:
             sketch.toggle()
+        case .screenGuides:
+            guides.toggle()
         case .saveReplay:
             if #available(macOS 27, *) { replay?.save() }
         case .openAnnotate(let file):
@@ -429,6 +436,7 @@ extension AutomationCommand {
         case .pickColor: "pickColor"
         case .measure: "measure"
         case .drawOnScreen: "drawOnScreen"
+        case .screenGuides: "screenGuides"
         case .saveReplay: "saveReplay"
         }
     }
