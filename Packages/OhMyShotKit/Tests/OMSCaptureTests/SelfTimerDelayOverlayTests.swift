@@ -128,16 +128,18 @@ struct SelfTimerDelayOverlayTests {
         ]
         // Reused session with selfTimerDelay: delay bar appears centered just above the mode toolbar on displayA.
         controller.begin(mode: .area, purpose: .screenshot, options: .init(recapturesLive: true, selfTimerDelay: 5)) { _ in }
-        viewA.layoutSubtreeIfNeeded()
+        let refreshedViewA = try #require(controller.overlayView(for: Self.displayA.id))
+        let refreshedViewB = try #require(controller.overlayView(for: Self.displayB.id))
+        refreshedViewA.layoutSubtreeIfNeeded()
         #expect(controller.currentSelfTimerDelay == 5)
-        #expect(viewA.debugSelfTimerDelay == 5)
-        #expect(viewB.debugSelfTimerDelay == 5)
-        let barFrame = try #require(viewA.debugSelfTimerBarFrame)
-        let toolbarFrame = viewA.debugToolbarFrame
+        #expect(refreshedViewA.debugSelfTimerDelay == 5)
+        #expect(refreshedViewB.debugSelfTimerDelay == 5)
+        let barFrame = try #require(refreshedViewA.debugSelfTimerBarFrame)
+        let toolbarFrame = refreshedViewA.debugToolbarFrame
         #expect(barFrame.minY >= toolbarFrame.maxY + 9)
         #expect(!barFrame.intersects(toolbarFrame))
-        #expect(viewB.debugSelfTimerBarFrame == nil)
-        #expect(viewA.accessibilityHelp()?.contains("D") == true)
+        #expect(refreshedViewB.debugSelfTimerBarFrame == nil)
+        #expect(refreshedViewA.accessibilityHelp()?.contains("D") == true)
     }
 
     @Test func barCallbackAndKeyboardShortcutsUpdateControllerAndSyncAllDisplays() throws {

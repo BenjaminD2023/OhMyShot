@@ -67,17 +67,22 @@ public enum WindowCatalog {
         let order = Dictionary(uniqueKeysWithValues: snapshot(layout: layout, excludingPID: getpid()).enumerated().map { ($0.element.id, $0.offset) })
         return windows.compactMap { window -> Choice? in
             guard let app = window.owningApplication, app.processID != getpid(),
-                  let running = NSRunningApplication(processIdentifier: app.processID),
-                  running.activationPolicy == .regular,
                   window.frame.width >= 100, window.frame.height >= 80,
                   window.windowLayer >= 0 else { return nil }
             // Some games use an elevated full-screen window. Ordinary app windows and these full-screen
-            // surfaces are selectable; menu extras, tooltips, desktops and our own panels are not.
+            // surfaces are selectable. Menus, tooltips, desktops and our own panels are not.
             let fillsDisplay = layout.displays.contains {
                 let screen = layout.flipped($0.frame)
                 return window.frame.insetBy(dx: -1, dy: -1).contains(screen)
             }
-            guard window.windowLayer == 0 || fillsDisplay else { return nil }
+            let isRegularApplication = NSRunningApplication(processIdentifier: app.processID)?.activationPolicy == .regular
+            guard Self.isSelectableWindow(
+                layer: window.windowLayer,
+                isOnScreen: window.isOnScreen,
+                isRegularApplication: isRegularApplication,
+                ownerName: app.applicationName,
+                fillsDisplay: fillsDisplay
+            ) else { return nil }
             return Choice(
                 target: WindowTarget(id: window.windowID, frame: layout.flipped(window.frame), ownerName: app.applicationName, title: window.title),
                 processID: app.processID, isOnScreen: window.isOnScreen
@@ -95,10 +100,13 @@ public enum WindowCatalog {
         guard let list = CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[String: Any]] else { return [] }
         return list.compactMap { info in
             guard
-                isStandard(info),
                 let pid = info[kCGWindowOwnerPID as String] as? pid_t, excludingPID.map({ pid != $0 }) ?? true,
                 let id = info[kCGWindowNumber as String] as? CGWindowID,
-                let bounds = info[kCGWindowBounds as String] as? [String: CGFloat]
+                let bounds = info[kCGWindowBounds as String] as? [String: CGFloat],
+                isSelectableWindow(
+                    info: info,
+                    isRegularApplication: NSRunningApplication(processIdentifier: pid)?.activationPolicy == .regular
+                )
             else { return nil }
             let cgFrame = CGRect(x: bounds["X"] ?? 0, y: bounds["Y"] ?? 0, width: bounds["Width"] ?? 0, height: bounds["Height"] ?? 0)
             return WindowTarget(
@@ -210,6 +218,48 @@ public enum WindowCatalog {
             let bounds = info[kCGWindowBounds as String] as? [String: CGFloat]
         else { return false }
         return (bounds["Width"] ?? 0) >= 20 && (bounds["Height"] ?? 0) >= 20
+    }
+
+    /// A window that can be selected from the live overlay or the window picker. Layer zero includes ordinary
+    /// application windows and visible helper-owned dialogs. Higher layers include visible or display-filling app
+    /// panels, except for system chrome and popup menus, which are transient UI rather than capture targets.
+    nonisolated static func isSelectableWindow(
+        layer: Int,
+        isOnScreen: Bool,
+        isRegularApplication: Bool,
+        ownerName: String,
+        fillsDisplay: Bool = false
+    ) -> Bool {
+        guard layer >= 0, layer < Int(CGWindowLevelForKey(.screenSaverWindow)) else { return false }
+        let systemChromeLevels = Set([
+            .desktopWindow, .desktopIconWindow, .dockWindow, .mainMenuWindow, .statusWindow,
+        ].map { Int(CGWindowLevelForKey($0)) })
+        guard !systemChromeLevels.contains(layer), layer != Int(CGWindowLevelForKey(.popUpMenuWindow)) else { return false }
+        let isQuickLook = isQuickLookOwner(ownerName)
+        if layer == 0 { return isOnScreen || isRegularApplication || (fillsDisplay && isQuickLook) }
+        guard isOnScreen || fillsDisplay else { return false }
+        return isRegularApplication || isQuickLook
+    }
+
+    nonisolated static func isSelectableWindow(
+        info: [String: Any], isRegularApplication: Bool
+    ) -> Bool {
+        guard
+            let layer = info[kCGWindowLayer as String] as? Int,
+            let ownerName = info[kCGWindowOwnerName as String] as? String,
+            let bounds = info[kCGWindowBounds as String] as? [String: CGFloat],
+            (info[kCGWindowAlpha as String] as? CGFloat ?? 1) > 0.01,
+            (bounds["Width"] ?? 0) >= 20,
+            (bounds["Height"] ?? 0) >= 20
+        else { return false }
+        return isSelectableWindow(
+            layer: layer, isOnScreen: true, isRegularApplication: isRegularApplication, ownerName: ownerName
+        )
+    }
+
+    nonisolated private static func isQuickLookOwner(_ ownerName: String) -> Bool {
+        let normalized = ownerName.replacingOccurrences(of: " ", with: "").lowercased()
+        return normalized.contains("quicklook")
     }
 
     /// The process a window belongs to, read from the window list now; nil once the window is gone.
