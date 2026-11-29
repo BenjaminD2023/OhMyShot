@@ -48,7 +48,7 @@ final class OverlayPanel: NSPanel {
         backgroundColor = .clear
         hasShadow = false
         level = Self.selectionLevel
-        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+        collectionBehavior = [.canJoinAllSpaces, .canJoinAllApplications, .stationary, .ignoresCycle]
         isFloatingPanel = true
         hidesOnDeactivate = false
         ignoresMouseEvents = false
