@@ -8,6 +8,12 @@ Each entry links its implementation commits or merged pull request and credits v
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-11-29
+
+### Guides & Layout
+
+- Live screen alignment guides, column grids and layout overlays across displays, with optional inclusion in captures. Accessible from Tools, shortcuts and automation.
+
 ### Security hardening and safer edits
 
 - **Hardened ShareX, Studio packages, and cloud settings.** Blocked XML external entity (XXE) expansion and negative regex group indexes in ShareX templates, rejected symlinks and reserved filenames in `.omsstudio` project packages, validated Amazon S3 regions and custom cloud endpoints, and required WebDAV passwords explicitly.
