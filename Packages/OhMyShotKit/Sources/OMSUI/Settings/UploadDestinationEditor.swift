@@ -41,6 +41,7 @@ struct UploadDestinationEditor: View {
     @State private var problem: String?
     @State private var test = SettingsTestState.idle
     @State private var testTask: Task<Void, Never>?
+    @State private var testID: UUID?
 
     #if DEBUG
     private let runsTestOnAppear: Bool
@@ -111,11 +112,14 @@ struct UploadDestinationEditor: View {
             .padding(.vertical, 12)
         }
         .frame(width: paneWidth)
-        .onDisappear { testTask?.cancel() }
+        .onDisappear { cancelTest() }
         #if DEBUG
         .onAppear { if runsTestOnAppear { runTest() } }
         #endif
-        .onChange(of: draft) { problem = nil }
+        .onChange(of: draft) {
+            problem = nil
+            cancelTest()
+        }
     }
 
     private func save() {
@@ -336,12 +340,14 @@ struct UploadDestinationEditor: View {
     }
 
     private func cancelTest() {
+        testID = nil
         testTask?.cancel()
         testTask = nil
         test = .idle
     }
 
     private func runTest() {
+        cancelTest()
         guard let built = draft.build() else {
             test = .failed(draft.firstIssue() ?? "")
             return
@@ -349,21 +355,26 @@ struct UploadDestinationEditor: View {
         test = .running
         let kind = draft.kind
         let uploader = Uploader(secrets: draft.secretStore(over: destinations.secrets))
-        testTask?.cancel()
+        let id = UUID(), testedDraft = draft
+        testID = id
         testTask = Task {
+            let outcome: SettingsTestState
             do {
                 let result = try await uploader.testUpload(to: built.destination)
-                guard !Task.isCancelled else { return }
                 if kind == .customHTTP {
-                    test = .succeeded(result.link.absoluteString)
+                    outcome = .succeeded(result.link.absoluteString)
                 } else {
-                    test = .succeeded(String(localized: "Test image uploaded and removed.", bundle: .module))
+                    outcome = .succeeded(String(localized: "Test image uploaded and removed.", bundle: .module))
                 }
             } catch is CancellationError {
-                test = .idle
+                outcome = .idle
             } catch {
-                test = .failed(error.localizedDescription)
+                outcome = .failed(error.localizedDescription)
             }
+            guard testID == id, draft == testedDraft, !Task.isCancelled else { return }
+            test = outcome
+            testTask = nil
+            testID = nil
         }
     }
 }

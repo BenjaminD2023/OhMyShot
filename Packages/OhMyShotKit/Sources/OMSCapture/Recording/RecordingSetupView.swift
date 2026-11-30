@@ -194,8 +194,8 @@ final class RecordingSetupView: AreaSetupView<RecordingBar> {
         var size = rect.size
         if let width { size.width = CGFloat(width) / scale }
         if let height { size.height = CGFloat(height) / scale }
-        size.width = max(size.width, AreaFrame.smallest)
-        size.height = max(size.height, AreaFrame.smallest)
+        size.width = max(size.width, minimumSide)
+        size.height = max(size.height, minimumSide)
         let sized = AreaFrame.sized(AreaFrame.local(rect, on: display), to: size, in: bounds)
         if setArea(sized) {
             adjustmentEnded()

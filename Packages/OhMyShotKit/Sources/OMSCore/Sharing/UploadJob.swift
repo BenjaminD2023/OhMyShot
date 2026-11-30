@@ -31,8 +31,14 @@ public final class UploadJob: Identifiable {
     @ObservationIgnored private let uploader: Uploader
     @ObservationIgnored private let originalName: String?
     @ObservationIgnored private var task: Task<Void, Never>?
+    @ObservationIgnored let multipartSource: MultipartSource
 
-    public init(fileURL: URL, destination: UploadDestination, originalName: String? = nil, uploader: Uploader) {
+    public convenience init(fileURL: URL, destination: UploadDestination, originalName: String? = nil, uploader: Uploader) {
+        self.init(fileURL: fileURL, destination: destination, originalName: originalName, uploader: uploader, multipartSource: MultipartSource())
+    }
+
+    init(fileURL: URL, destination: UploadDestination, originalName: String?, uploader: Uploader, multipartSource: MultipartSource) {
+        self.multipartSource = multipartSource
         self.fileURL = fileURL
         self.destination = destination
         self.originalName = originalName
@@ -43,15 +49,17 @@ public final class UploadJob: Identifiable {
     public func start() {
         guard task == nil else { return }
         state = .uploading(fraction: 0)
-        let uploader = uploader, fileURL = fileURL, destination = destination, originalName = originalName
+        let uploader = uploader, fileURL = fileURL, destination = destination, originalName = originalName, multipartSource = multipartSource
         task = Task { [weak self] in
             let outcome: State
             do {
-                let result = try await uploader.upload(fileAt: fileURL, to: destination, originalName: originalName) { fraction in
+                let result = try await uploader.upload(fileAt: fileURL, to: destination, originalName: originalName, progress: { fraction in
                     Task { @MainActor in self?.reportProgress(fraction) }
-                }
+                }, multipartSource: multipartSource)
+                multipartSource.release()
                 outcome = .finished(result)
             } catch is CancellationError {
+                multipartSource.release()
                 outcome = .cancelled
             } catch let error as UploadError {
                 outcome = .failed(error)

@@ -29,11 +29,17 @@ struct ModelPacksRow: View {
         SettingsRow(String(localized: "Model packs", bundle: .module), help: help) {
             VStack(alignment: .leading, spacing: 8) {
                 VStack(spacing: 0) {
-                    ForEach(Array(center.packs.enumerated()), id: \.element.id) { index, pack in
+                    if center.loadState != .loaded {
+                        ProgressView(String(localized: "Checking installed model packs…", bundle: .module))
+                            .controlSize(.small)
+                            .padding(10)
+                    }
+                    ForEach(Array((center.loadState == .loaded ? center.packs : []).enumerated()), id: \.element.id) { index, pack in
                         if index > 0 { Divider() }
                         ModelPackRow(
                             pack: pack,
                             state: center.state(of: pack),
+                            needsRepair: center.needsRepair(pack),
                             isEnabled: Binding(
                                 get: { settings.isModelPackEnabled(pack.id) },
                                 set: { settings.setModelPackEnabled($0, for: pack.id) }
@@ -67,7 +73,8 @@ struct ModelPacksRow: View {
         }
         #if DEBUG
         .onReceive(NotificationCenter.default.publisher(for: .debugOpenModelPackConsent)) { note in
-            consenting = (note.userInfo?["id"] as? String).flatMap { id in center.packs.first { $0.id == id } }
+            guard center.loadState == .loaded else { return }
+            consenting = (note.userInfo?["id"] as? String).flatMap { id in center.packs.first { $0.id == id && center.state(of: $0) == .available } }
         }
         .onReceive(NotificationCenter.default.publisher(for: .debugOpenModelPackLicense)) { note in
             reading = (note.userInfo?["id"] as? String).flatMap { id in center.packs.first { $0.id == id } }
@@ -111,6 +118,7 @@ struct ModelPacksRow: View {
 private struct ModelPackRow: View {
     let pack: ModelPack
     let state: ModelPackCenter.State
+    let needsRepair: Bool
     @Binding var isEnabled: Bool
     let download: () -> Void
     let pause: () -> Void
@@ -174,6 +182,7 @@ private struct ModelPackRow: View {
                             .foregroundStyle(.orange)
                             .lineLimit(2)
                             .fixedSize(horizontal: false, vertical: true)
+                            .help(Text(verbatim: reason))
                     }
                 }
             }
@@ -207,10 +216,16 @@ private struct ModelPackRow: View {
                 Button(role: .destructive, action: remove) { Text("Remove…", bundle: .module) }
             }
         case .paused, .failed:
-            Button(action: download) { Text("Resume", bundle: .module) }
+            Button(action: download) {
+                if needsRepair { Text(verbatim: String(localized: "Repair", bundle: .module)) } else { Text("Resume", bundle: .module) }
+            }
                 .controlSize(.small)
             SettingsMoreMenu {
-                Button(action: cancel) { Text("Cancel Download", bundle: .module) }
+                if needsRepair {
+                    Button(role: .destructive, action: remove) { Text("Remove…", bundle: .module) }
+                } else {
+                    Button(action: cancel) { Text("Cancel Download", bundle: .module) }
+                }
             }
         case .installed:
             Toggle(isOn: $isEnabled) {
@@ -241,7 +256,7 @@ private struct ModelPackRow: View {
         case .paused(let done):
             String(localized: "Paused · \(Self.size(done)) of \(Self.size(pack.size))", bundle: .module)
         case .failed(_, let done):
-            String(localized: "Couldn’t download · \(Self.size(done)) of \(Self.size(pack.size))", bundle: .module)
+            needsRepair ? String(localized: "Needs repair", bundle: .module) : String(localized: "Couldn’t download · \(Self.size(done)) of \(Self.size(pack.size))", bundle: .module)
         case .installed:
             isEnabled
                 ? String(localized: "Installed · \(Self.size(pack.size)) · \(pack.license.name)", bundle: .module)
@@ -388,6 +403,7 @@ private struct ModelPackConsent: View {
     let done: () -> Void
     @State private var license: Result<String, Error>?
     @State private var isFallbackLicense = false
+    @State private var attempt = 0
 
     private var configuredMirror: String? {
         settings.modelPackMirrorURL.isEmpty ? nil : settings.modelPackMirrorURL
@@ -433,7 +449,7 @@ private struct ModelPackConsent: View {
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-            LicenseWell(license: license) { Task { await load() } }
+            LicenseWell(license: license) { attempt += 1 }
             if isFallbackLicense {
                 HStack(spacing: 8) {
                     Text("Showing offline license preview. The pack’s own license is still verified during download.", bundle: .module)
@@ -441,17 +457,13 @@ private struct ModelPackConsent: View {
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 4)
-                    Button { Task { await load() } } label: { Text("Retry", bundle: .module) }
+                    Button { attempt += 1 } label: { Text("Retry", bundle: .module) }
                         .controlSize(.small)
                 }
             }
             HStack {
                 Spacer()
-                Button(role: .cancel) {
-                    // What came to show the license goes; nothing else was fetched.
-                    center.cancel(pack)
-                    done()
-                } label: {
+                Button(role: .cancel, action: done) {
                     Text("Cancel", bundle: .module)
                 }
                 .keyboardShortcut(.cancelAction)
@@ -467,7 +479,7 @@ private struct ModelPackConsent: View {
         }
         .padding(20)
         .frame(width: 440)
-        .task { await load() }
+        .task(id: attempt) { await load() }
     }
 
     private var hasLicense: Bool {
@@ -479,11 +491,12 @@ private struct ModelPackConsent: View {
         isFallbackLicense = false
         do {
             let loaded = try await center.licenseOrFallback(of: pack, customMirror: configuredMirror)
+            try Task.checkCancellation()
             license = .success(loaded.text)
             isFallbackLicense = loaded.isFallback
         } catch is CancellationError {
         } catch {
-            license = .failure(error)
+            if !Task.isCancelled { license = .failure(error) }
         }
     }
 }

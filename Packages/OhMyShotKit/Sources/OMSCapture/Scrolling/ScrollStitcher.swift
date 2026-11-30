@@ -32,6 +32,9 @@ import OMSCore
 ///
 /// Not thread-safe: one queue adds views and reads the picture.
 nonisolated public final class ScrollStitcher {
+    public static let maximumLength = 50_000
+    public static let maximumBytes = 1 << 30
+
     public enum Axis: Sendable, Equatable {
         case vertical
         case horizontal
@@ -81,9 +84,7 @@ nonisolated public final class ScrollStitcher {
 
     private let margin: Int
     private let colorSpace: CGColorSpace
-    /// The most lines the content may hold, scrolling down or up and sideways: as many as the bytes allow at a
-    /// line's size that way, and the picture's length allows with a view's worth of header and footer.
-    private let maxLines: (vertical: Int, horizontal: Int)
+    private let pictureLimits: (vertical: Int, horizontal: Int)
     /// The content's lines and the gaps in them, once `takePicture()` has moved them out, for the log.
     private var taken: (lines: Int, gaps: Int)?
     /// Each direction's views, both until the first scroll says which it is.
@@ -119,11 +120,16 @@ nonisolated public final class ScrollStitcher {
     private var band: Range<Int>?
     /// Whether the content last moved toward its start (scrolled up or left).
     private var movedTowardStart = false
-    /// Since the reference view was taken in: whether a view showed its part that scrolls all the one color the
-    /// picture ends in, a blank stretch taller than the view going by however far; whether a view that lined up with
-    /// nothing showed what the reference does not (something that could not be placed), which a view past a blank
-    /// stretch must never pass over; and that color and how many of the picture's last lines are it, once worked out.
+    /// Blank evidence at the edge the reference reached: the strip going by, any unplaced content that prevents
+    /// bridging it, and its color and length at the leading or trailing edge, cached until the reference changes.
     private var sinceReference: (blank: Bool, unplaced: Bool, end: (color: UInt32, lines: Int)?) = (false, false, nil)
+    private struct Stationary {
+        let axis: Axis
+        let repaints: [Lines.Repaint]
+        let observed: ContinuousClock.Instant
+    }
+    private var stationary: Stationary?
+    var now: () -> ContinuousClock.Instant = { .now }
     /// What the last view that lined up with nothing was found to do, for the log.
     public private(set) var lostBecause = ""
 
@@ -137,18 +143,16 @@ nonisolated public final class ScrollStitcher {
     ///   - maxLength: The most pixels the picture may be long.
     public init(
         width: Int, height: Int, pixelsPerPoint: CGFloat, colorSpace: CGColorSpace,
-        maxBytes: Int = 1 << 30, maxLength: Int = 50_000
+        maxBytes: Int = ScrollStitcher.maximumBytes, maxLength: Int = ScrollStitcher.maximumLength
     ) {
         self.width = max(1, width)
         self.height = max(1, height)
         // An overlay scroll bar's knob, its widest while the pointer is over it, with its edge.
         margin = Int((18 * pixelsPerPoint).rounded())
         self.colorSpace = colorSpace
-        // The views' ends come on top of the content.
-        maxLines = (
-            max(1, min(maxLength, maxBytes / (self.width * 4)) - self.height),
-            max(1, min(maxLength, maxBytes / (self.height * 4)) - self.width)
-        )
+        let pixels = max(0, min(maxBytes, Self.maximumBytes)) / 4
+        let length = max(0, min(maxLength, Self.maximumLength))
+        pictureLimits = (min(length, pixels / self.width), min(length, pixels / self.height))
     }
 
     /// Takes in a view: BGRA pixels, `width` × `height`, rows `bytesPerRow` apart.
@@ -157,30 +161,43 @@ nonisolated public final class ScrollStitcher {
         innerPart = nil
         viewsSinceMoved += 1
         guard !isFull, taken == nil else { return .full }
-        guard vertical != nil || horizontal != nil else {
-            vertical = Track(Lines.make(pixels, bytesPerRow: bytesPerRow, width: width, height: height, turned: false, margin: margin, corners: corners))
-            horizontal = Track(Lines.make(pixels, bytesPerRow: bytesPerRow, width: width, height: height, turned: true, margin: margin, corners: corners))
-            return .started
-        }
+        guard vertical != nil || horizontal != nil else { return startTracks(pixels, bytesPerRow: bytesPerRow) }
+        let previousStationary = stationary
+        stationary = nil
         // Down or up first; sideways while the axis is not known and the rows lined up with nothing, or once the
         // content is known to scroll that way.
         var verticalReason: String?
         if axis != .horizontal, preferredAxis != .horizontal, let track = vertical {
-            if let step = take(pixels, bytesPerRow: bytesPerRow, along: track, turned: false, verticalReason: nil) { return step }
+            if let step = take(pixels, bytesPerRow: bytesPerRow, along: track, turned: false, verticalReason: nil, previousStationary: previousStationary) { return step }
             verticalReason = lostBecause
         }
         guard preferredAxis != .vertical, let track = horizontal else { return .lost }
-        return take(pixels, bytesPerRow: bytesPerRow, along: track, turned: true, verticalReason: verticalReason) ?? .lost
+        return take(pixels, bytesPerRow: bytesPerRow, along: track, turned: true, verticalReason: verticalReason, previousStationary: previousStationary) ?? .lost
+    }
+
+    private func startTracks(_ pixels: UnsafeRawPointer, bytesPerRow: Int) -> Step {
+        let fitsVertical = preferredAxis != .horizontal && height <= pictureLimits.vertical
+        guard fitsVertical || preferredAxis != .vertical && width <= pictureLimits.horizontal else {
+            isFull = true
+            return .full
+        }
+        vertical = Track(Lines.make(pixels, bytesPerRow: bytesPerRow, width: width, height: height, turned: false, margin: margin, corners: corners))
+        horizontal = Track(Lines.make(pixels, bytesPerRow: bytesPerRow, width: width, height: height, turned: true, margin: margin, corners: corners))
+        return .started
     }
 
     /// Lines the view up with `track`'s last view, as its rows or (`turned`) its columns, and takes it in as that
     /// finds. Nil when it lined up with nothing while the axis is not known, what was found in `lostBecause`: after
     /// the rows, the columns are tried, told `verticalReason`, what the rows found.
-    private func take(_ pixels: UnsafeRawPointer, bytesPerRow: Int, along track: Track, turned: Bool, verticalReason: String?) -> Step? {
+    private func take(_ pixels: UnsafeRawPointer, bytesPerRow: Int, along track: Track, turned: Bool, verticalReason: String?, previousStationary: Stationary?) -> Step? {
         let kept: ReferenceWritableKeyPath<ScrollStitcher, Track?> = turned ? \.horizontal : \.vertical
         var track = track
         guard let view = track.take(pixels, bytesPerRow: bytesPerRow, width: width, height: height, turned: turned, margin: margin, corners: corners) else {
             return .lost
+        }
+        if sinceReference.blank, let step = pastBlank(view, track: &track) {
+            self[keyPath: kept] = track
+            return step
         }
         var why = ""
         let reference = track.reference
@@ -189,21 +206,17 @@ nonisolated public final class ScrollStitcher {
             avoiding: isDriven && drivenAt != nil ? { [unowned self] in innerScroller($0, view: view, old: reference, turned: turned) != nil } : nil,
             why: &why
         ) {
-        case .same:
-            count(view, reference: track.reference)
-            noteBlank(view, reference: track.reference)
+        case .same(let uncontested):
+            noteBlank(view, reference: reference)
+            if uncontested {
+                observeStationary(view, track: track, pixels: pixels, bytesPerRow: bytesPerRow, turned: turned, previous: previousStationary)
+                count(view, reference: reference)
+            }
             track.spare = view
             self[keyPath: kept] = track
             return .unchanged
         case .scrolled(let match):
-            if axis != nil, overscrolled(match, view: view, old: track.reference) {
-                track.spare = view
-                self[keyPath: kept] = track
-                return .unchanged
-            }
-            if let inner = innerScroller(match, view: view, old: track.reference, turned: turned) {
-                innerPart = inner.part
-                if inner.underGesture { heldInner = inner.part }
+            if leavesPageInPlace(match, view: view, old: reference, turned: turned) {
                 track.spare = view
                 self[keyPath: kept] = track
                 return .unchanged
@@ -217,9 +230,7 @@ nonisolated public final class ScrollStitcher {
                 lostBecause = "\(verticalReason ?? why); sideways only \(match.movingBands.count) of \(bands) bands moved"
                 return .lost
             }
-            axis = turned ? .horizontal : .vertical
-            if turned { vertical = nil } else { horizontal = nil }
-            let step = accept(match, view: view, track: &track)
+            let step = accept(match, view: view, track: &track, along: turned ? .horizontal : .vertical)
             self[keyPath: kept] = track
             return step
         case .lost:
@@ -233,6 +244,14 @@ nonisolated public final class ScrollStitcher {
             lostBecause = verticalReason.map { "\($0); sideways: \(why)" } ?? why
             return axis == nil ? nil : .lost
         }
+    }
+
+    private func leavesPageInPlace(_ match: Lines.Match, view: Lines, old: Lines, turned: Bool) -> Bool {
+        if axis != nil, overscrolled(match, view: view, old: old) { return true }
+        guard let inner = innerScroller(match, view: view, old: old, turned: turned) else { return false }
+        innerPart = inner.part
+        if inner.underGesture { heldInner = inner.part }
+        return true
     }
 
     /// The picture's size in pixels if it were made now.
@@ -315,7 +334,7 @@ nonisolated public final class ScrollStitcher {
     public func trimOverscroll() {
         guard let edge = overscroll, !edge.springing else { return }
         overscroll = (edge.line, edge.towardEnd, true, edge.from, edge.along)
-        canvas?.truncate(at: edge.line, towardEnd: edge.towardEnd)
+        canvas?.truncate(at: edge.line, toward: edge.towardEnd ? .trailing : .leading)
     }
 
     /// The picture's length along the axis, in pixels.
@@ -326,6 +345,7 @@ nonisolated public final class ScrollStitcher {
 
     /// The picture as it stands: the header, the content, and the footer, in a copy of its own.
     public func picture() -> CGImage? {
+        settleStationary()
         guard let track = axis == .horizontal ? horizontal : vertical else { return nil }
         let lines = segments(of: track.reference)
         let length = lines.reduce(0) { $0 + $1.count }
@@ -345,6 +365,8 @@ nonisolated public final class ScrollStitcher {
     /// at a time, each chunk let go as it is emptied: a long picture never needs its memory twice. Nothing more is
     /// taken in after it (`add` answers `.full`).
     public func takePicture() -> CGImage? {
+        settleStationary()
+        stationary = nil
         guard let track = axis == .horizontal ? horizontal : vertical else { return nil }
         let reference = track.reference
         let lineBytes = reference.lineBytes
@@ -377,6 +399,7 @@ nonisolated public final class ScrollStitcher {
     /// (its bottom at the preview's bottom while the content scrolls down, its top at the top while it scrolls
     /// up), so what just came into view is always in the preview.
     public func preview(across: Int, along: Int) -> CGImage? {
+        settleStationary()
         guard let track = axis == .horizontal ? horizontal : vertical, across > 0, along > 0 else { return nil }
         let reference = track.reference
         let scale = Double(across) / Double(reference.length)
@@ -453,6 +476,79 @@ nonisolated public final class ScrollStitcher {
 
     // MARK: - Taking views in
 
+    private func observeStationary(_ view: Lines, track: Track, pixels: UnsafeRawPointer, bytesPerRow: Int, turned: Bool, previous: Stationary?) {
+        guard overscroll == nil, heldInner == nil, !sinceReference.blank, !sinceReference.unplaced,
+              memcmp(view.hashes, track.reference.hashes, view.bands.count * view.count * 4) != 0 else { return }
+        if let axis, let canvas, let band {
+            guard let rows = canvas.stationaryInterior(view, by: track.reference, movingBands: track.movingBands, within: band) else { return }
+            let repaints = view.repaints(since: track.reference, within: rows, across: view.inset..<view.length - view.inset)
+            confirmStationary(repaints, view: view, reference: track.reference, along: axis, previous: previous)
+            return
+        }
+        let cross: ReferenceWritableKeyPath<ScrollStitcher, Track?> = turned ? \.vertical : \.horizontal
+        guard var other = self[keyPath: cross],
+              let orthogonal = other.take(pixels, bytesPerRow: bytesPerRow, width: width, height: height, turned: !turned, margin: margin, corners: corners)
+        else { return }
+        other.spare = orthogonal
+        self[keyPath: cross] = other
+        var why = ""
+        guard Lines.compare(orthogonal, with: other.reference, why: &why) == .same(uncontested: true) else { return }
+        let placed = turned ? orthogonal : view
+        let reference = turned ? other.reference : track.reference
+        let across = turned ? view : orthogonal, acrossReference = turned ? track.reference : other.reference
+        guard let rows = placed.stationaryInterior(by: reference, bands: Array(placed.bands.indices), within: 0..<height, canAnchor: { _, _ in true }),
+              let columns = across.stationaryInterior(by: acrossReference, bands: Array(across.bands.indices), within: 0..<width, canAnchor: { _, _ in true })
+        else { return }
+        let repaints = placed.repaints(since: reference, within: rows, across: columns).filter { repaint in
+            repaint.rows.count * repaint.columns.count >= width * height / 50
+        }
+        confirmStationary(repaints, view: placed, reference: reference, along: .vertical, previous: previous)
+    }
+
+    private func confirmStationary(_ repaints: [Lines.Repaint], view placed: Lines, reference: Lines, along direction: Axis, previous: Stationary?) {
+        guard !repaints.isEmpty else { return }
+        let material = repaints.filter { !placed.looksLikeCover($0, over: reference) }
+        let earlier = Set(previous.flatMap { $0.axis == direction ? $0.repaints : nil } ?? [])
+        let confirmed = material.filter { earlier.contains($0) }
+        if !confirmed.isEmpty { applyStationary(confirmed, view: placed, reference: reference) }
+        let pending = material.filter { !earlier.contains($0) }
+        if !pending.isEmpty { stationary = Stationary(axis: direction, repaints: pending, observed: now()) }
+    }
+
+    private func applyStationary(_ repaints: [Lines.Repaint], view: Lines, reference: Lines) {
+        if let canvas {
+            canvas.reconcile(repaints, view: view, reference: reference, at: position)
+            sinceReference.end = nil
+        } else {
+            view.apply(repaints, to: reference) { row, bytes in
+                memcpy(reference.line(row) + bytes.lowerBound, view.line(row) + bytes.lowerBound, bytes.count)
+                return true
+            }
+            horizontal?.reference.fill(reference.pixels.baseAddress, bytesPerRow: width * 4, width: width, height: height, turned: true)
+        }
+    }
+
+    /// The stream sends changes, not duplicate idle frames. A final stationary repaint can settle
+    /// during silence; there is no timer, and any intervening unplaced or moving frame discards it.
+    private func settleStationary() {
+        guard let stationary, now() - stationary.observed >= .milliseconds(400),
+              let track = stationary.axis == .horizontal ? horizontal : vertical, let view = track.spare else { return }
+        self.stationary = nil
+        applyStationary(stationary.repaints, view: view, reference: track.reference)
+        count(view, reference: track.reference)
+    }
+
+    private func canExtend(_ span: Range<Int>, to lines: Range<Int>, along axis: Axis, head: Int, tail: Int) -> Bool {
+        let limit = axis == .horizontal ? pictureLimits.horizontal : pictureLimits.vertical
+        let reserved = max(axis == .horizontal ? width : height, head + tail)
+        let count = max(span.upperBound, lines.upperBound) - min(span.lowerBound, lines.lowerBound)
+        guard count <= limit - reserved else {
+            isFull = true
+            return false
+        }
+        return true
+    }
+
     /// A view that lines up with nothing in the last one taken in, found in the picture so far instead: the last
     /// view may have caught a passing state, or the user scrolled back past it. It becomes the view the next
     /// one is lined up with; what it shows past the content's end (or before its start) is taken in as just come
@@ -461,11 +557,17 @@ nonisolated public final class ScrollStitcher {
     /// what it shows must be there: a phrase or a pattern a page repeats lines up in many places, around what does not.
     private func relocate(_ view: Lines, track: inout Track) -> Step? {
         let last = track.lastOffset ?? 0
-        guard let canvas, let found = canvas.locate(view, reference: track.reference, near: position + last),
+        guard let axis, let canvas, let range = canvas.range, let found = canvas.locate(view, reference: track.reference, near: position + last),
               found.position == position || abs(found.position - position - last) <= max(8, abs(last) / 2) || found.agreeing * 2 >= found.saying
         else { return nil }
         let offset = found.position - position
         let old = track.reference
+        let rows = min(head.lines, view.count / 3) ..< view.count - min(tail.lines, view.count / 3)
+        if offset != 0, !canExtend(range, to: found.position + rows.lowerBound ..< found.position + rows.upperBound,
+                                  along: axis, head: head.lines, tail: tail.lines) {
+            track.spare = view
+            return .full
+        }
         position = found.position
         band = found.lines
         canvas.settleTentative(view, at: position)
@@ -476,44 +578,37 @@ nonisolated public final class ScrollStitcher {
         track.lastVotes = nil
         sinceReference = (false, false, nil)
         guard offset != 0 else { return .unchanged }
-        extend(with: view, sameRows: old)
+        extend(with: view, sameRows: old, rows: rows)
         return .scrolled(offset: offset)
     }
 
-    /// A view past a blank stretch of the page taller than the view, which no view can measure: since the reference
-    /// view, which reached the picture's end where the picture ends in one color, views showed nothing but that color
-    /// between the bars; now this one shows the stretch down to what comes in after it, which lines up with nothing
-    /// (a grid of cards alike may seem to line up with the grid before the stretch, and must not). It comes in past
-    /// the stretch, as much of the stretch kept as the picture or this view shows of it. Never past something a view
-    /// since showed that could not be placed: that is no blank stretch going by. A view of nothing but the stretch, of
-    /// the content before it leaving and the stretch, or of the stretch and a line or two of what follows, shows nothing
-    /// to line up or take in, and nothing scrolled as far as anything tells: unchanged, as it is under a header that
-    /// stays put, not lost.
+    /// At the active frontier a spacer taller than the viewport has no measurable length. Bridge it only
+    /// after the blank itself was seen, keeping as much of it as either view shows. A previously unplaced
+    /// view blocks the bridge: it may have shown content the picture would otherwise silently skip.
     private func pastBlank(_ view: Lines, track: inout Track) -> Step? {
         let reference = track.reference
-        guard let canvas, let range = canvas.range, let end = pictureEnd() else { return nil }
+        guard let axis, let canvas, let range = canvas.range, let end = pictureEnd() else { return nil }
         let band = end.band
-        let top = blankTop(view, besides: reference, end: end)
-        if top == band.upperBound {
+        let blank = blankRun(view, besides: reference, canvas: canvas, end: end, fromStart: !movedTowardStart)
+        if blank == band {
             sinceReference.blank = true
             track.spare = view
             return .unchanged
         }
         let overlap = Lines.minimumOverlap(view.count)
-        // The content before the stretch leaving the view: a few of its last lines at the view's start, too few to line
-        // up with, and the stretch after them. Nothing comes into view but the stretch, however many views show it (the
-        // page may stand still between them): unchanged, the stretch begun.
-        if !movedTowardStart, top == band.lowerBound {
-            let blankFrom = blankBottom(view, besides: reference, end: end)
-            if blankFrom - band.lowerBound < overlap, view.lines(newIn: band.lowerBound ..< blankFrom, to: reference) == 0 {
+        // The last few lines of the departing content, too few to place, beside the blank going by.
+        if blank.isEmpty {
+            let leavingBlank = blankRun(view, besides: reference, canvas: canvas, end: end, fromStart: movedTowardStart)
+            let leaving = movedTowardStart ? leavingBlank.upperBound ..< band.upperBound : band.lowerBound ..< leavingBlank.lowerBound
+            if leaving.count < overlap, view.lines(newIn: leaving, to: reference) == 0 {
                 sinceReference.blank = true
                 track.spare = view
                 return .unchanged
             }
         }
-        // Too little of the stretch above what came in to tell it from a view that scrolled too far at once: what it
+        // Too little of the stretch beside what came in to tell it from a view that scrolled too far at once: what it
         // shows that the reference shows nowhere was not placed.
-        guard top - band.lowerBound >= overlap else {
+        guard blank.count >= overlap else {
             if view.lines(newIn: band, to: reference) >= 16 { sinceReference.unplaced = true }
             return nil
         }
@@ -521,27 +616,24 @@ nonisolated public final class ScrollStitcher {
         // two is waited out as the stretch going on, nothing scrolled as far as anything tells, however many views show
         // it (the page may stand still between them while something else on screen changes).
         guard sinceReference.blank, !sinceReference.unplaced, end.lines >= overlap else { return nil }
-        guard view.lines(saying: top ..< band.upperBound, besides: reference) >= 16 else {
+        let arriving = movedTowardStart ? band.lowerBound ..< blank.lowerBound : blank.upperBound ..< band.upperBound
+        guard view.lines(saying: arriving, besides: reference) >= 16 else {
             track.spare = view
             return .unchanged
         }
         // What came in follows as much of the stretch as either shows; this view's stretch overlaps the picture's, so no
         // line in between goes unwritten.
-        let next = range.upperBound - end.lines + max(end.lines, top - band.lowerBound) - top
-        guard next > position else { return nil }
-        let grown = range.lowerBound ..< max(range.upperBound, next + band.upperBound)
-        guard grown.count <= (axis == .horizontal ? maxLines.horizontal : maxLines.vertical) else {
-            isFull = true
+        let extra = max(0, blank.count - end.lines)
+        let next = movedTowardStart ? range.lowerBound - extra - blank.lowerBound : range.upperBound + extra - blank.upperBound
+        guard movedTowardStart ? next < position : next > position else { return nil }
+        guard canExtend(range, to: next + band.lowerBound ..< next + band.upperBound, along: axis, head: head.lines, tail: tail.lines) else {
             track.spare = view
             return .full
         }
         let offset = next - position
         position = next
         canvas.settleTentative(view, at: position)
-        for line in max(band.lowerBound, range.upperBound - position) ..< band.upperBound {
-            canvas.write(view.line(line), at: position + line, as: .arrived(sameRow: reference.line(line), inward: nil))
-        }
-        movedTowardStart = false
+        extend(with: view, sameRows: reference, rows: band)
         track.spare = reference
         track.reference = view
         track.movingBands = []
@@ -553,49 +645,33 @@ nonisolated public final class ScrollStitcher {
     /// Notes a view where nothing scrolled that shows a blank stretch going by: its part that scrolls all the one color
     /// the picture ends in.
     private func noteBlank(_ view: Lines, reference: Lines) {
-        guard !sinceReference.blank, let end = pictureEnd(), blankTop(view, besides: reference, end: end) == end.band.upperBound else { return }
+        guard !sinceReference.blank, let canvas, let end = pictureEnd(),
+              blankRun(view, besides: reference, canvas: canvas, end: end, fromStart: !movedTowardStart) == end.band else { return }
         sinceReference.blank = true
     }
 
-    /// Where the reference view reached the picture's end, when the picture ends in one color between the ends of its
-    /// lines, outside the columns that stay put: that color and how many of the picture's last lines are it (worked out
-    /// once for the reference), the reference's part that scrolls, and its line where the picture ends.
+    /// The blank edge reached by the reference, in viewport coordinates. Its line is inclusive at
+    /// the leading edge and exclusive at the trailing edge, like the canvas bounds.
     private func pictureEnd() -> (color: UInt32, lines: Int, band: Range<Int>, line: Int)? {
         guard axis != nil, overscroll == nil, heldInner == nil, let canvas, let range = canvas.range, let band else { return nil }
-        let line = range.upperBound - position
-        guard line > band.lowerBound, line <= band.upperBound else { return nil }
-        if sinceReference.end == nil { sinceReference.end = canvas.blankEnd(most: line - band.lowerBound) ?? (0, 0) }
+        let line = (movedTowardStart ? range.lowerBound : range.upperBound) - position
+        let available = movedTowardStart ? band.upperBound - line : line - band.lowerBound
+        guard available > 0, available <= band.count else { return nil }
+        if sinceReference.end == nil { sinceReference.end = canvas.blankEnd(most: available, at: movedTowardStart ? .leading : .trailing) ?? (0, 0) }
         guard let found = sinceReference.end, found.lines > 0 else { return nil }
         return (found.color, found.lines, band, line)
     }
 
-    /// The first line of `view`'s part that scrolls, from its start, that is not the color the picture ends in throughout
-    /// between its ends, outside the columns that stay put; on the lines where the picture's end showed that color, what
-    /// `other` shows at the same place too (a button fixed on screen) aside. The part's end when there is none.
-    private func blankTop(_ view: Lines, besides other: Lines, end: (color: UInt32, lines: Int, band: Range<Int>, line: Int)) -> Int {
-        guard let canvas else { return end.band.lowerBound }
-        // Above where the picture's end is that color, the reference showed the content before the stretch: what stays
-        // where it showed it is that content, not something fixed on screen.
-        let fixed = end.line - end.lines
+    private func blankRun(_ view: Lines, besides other: Lines, canvas: Canvas, end: (color: UInt32, lines: Int, band: Range<Int>, line: Int), fromStart: Bool) -> Range<Int> {
         let straddling = canvas.straddling(view.bands)
-        var line = end.band.lowerBound
-        while line < end.band.upperBound, isBlank(view, line: line, color: end.color, besides: line >= fixed ? other : nil, straddling: straddling) {
-            line += 1
+        var count = 0
+        while count < end.band.count {
+            let row = fromStart ? end.band.lowerBound + count : end.band.upperBound - 1 - count
+            let wasBlank = movedTowardStart ? row < end.line + end.lines : row >= end.line - end.lines
+            guard isBlank(view, line: row, color: end.color, besides: wasBlank ? other : nil, straddling: straddling) else { break }
+            count += 1
         }
-        return line
-    }
-
-    /// The first line of `view`'s part that scrolls from which on to its end every line is the color the picture ends in,
-    /// as `blankTop` tells it line by line. The part's start when it is that color throughout.
-    private func blankBottom(_ view: Lines, besides other: Lines, end: (color: UInt32, lines: Int, band: Range<Int>, line: Int)) -> Int {
-        guard let canvas else { return end.band.upperBound }
-        let fixed = end.line - end.lines
-        let straddling = canvas.straddling(view.bands)
-        var line = end.band.upperBound
-        while line > end.band.lowerBound, isBlank(view, line: line - 1, color: end.color, besides: line - 1 >= fixed ? other : nil, straddling: straddling) {
-            line -= 1
-        }
-        return line
+        return fromStart ? end.band.prefix(count) : end.band.suffix(count)
     }
 
     /// Whether line `index` of `view` is `color` throughout between its ends, outside the columns that stay put, but where
@@ -617,20 +693,10 @@ nonisolated public final class ScrollStitcher {
 
     /// Takes in what `view`, placed at `position`, shows past the content's end (or before its start), but what the
     /// bar at that end covers, as just come into view.
-    private func extend(with view: Lines, sameRows old: Lines) {
+    private func extend(with view: Lines, sameRows old: Lines, rows: Range<Int>) {
         guard let canvas, let range = canvas.range else { return }
-        let count = view.count
-        let footer = min(tail.lines, count / 3)
-        let header = min(head.lines, count / 3)
-        if position + count - footer > range.upperBound {
-            for line in max(range.upperBound - position, header) ..< count - footer {
-                canvas.write(view.line(line), at: position + line, as: .arrived(sameRow: old.line(line), inward: nil))
-            }
-        }
-        if position + header < range.lowerBound {
-            for line in header ..< min(range.lowerBound - position, count - footer) {
-                canvas.write(view.line(line), at: position + line, as: .arrived(sameRow: old.line(line), inward: nil))
-            }
+        for line in rows where !range.contains(position + line) {
+            canvas.write(view.line(line), at: position + line, as: .arrived(sameRow: old.line(line), inward: nil))
         }
     }
 
@@ -702,39 +768,18 @@ nonisolated public final class ScrollStitcher {
 
     /// Takes in a view that scrolled: the content it confirms and the lines it brought into view. When those
     /// would make the picture longer than its limit, nothing is taken and the picture stays as it was.
-    private func accept(_ match: Lines.Match, view: Lines, track: inout Track) -> Step {
+    private func accept(_ match: Lines.Match, view: Lines, track: inout Track, along direction: Axis) -> Step {
         let old = track.reference
         let arrived = match.arrived
         let band = match.band
         let next = position + match.offset
-        if let range = canvas?.range {
-            let grown = min(range.lowerBound, next + band.lowerBound) ..< max(range.upperBound, next + band.upperBound)
-            guard grown.count <= (axis == .horizontal ? maxLines.horizontal : maxLines.vertical) else {
-                isFull = true
-                track.spare = view
-                return .full
-            }
+        guard fitsCanvas(view, band: band, at: next, along: direction) else {
+            track.spare = view
+            return .full
         }
-        if canvas == nil {
-            // The first scroll: the first view's part that scrolls starts the content, between its ends. What
-            // stays put stays where it is, so that part is where this view's is.
-            let canvas = Canvas(lineBytes: old.lineBytes, endBytes: old.inset * 4, bands: old.bands)
-            self.canvas = canvas
-            canvas.takeGround(from: old, lines: band)
-            // A scroller inside the page left out since: this view shows it as it was left, not that one.
-            let held = heldInner.map { held in
-                let along = axis == .horizontal || preferredAxis == .horizontal ? held.minX ..< held.maxX : held.minY ..< held.maxY
-                return Int((along.lowerBound * CGFloat(old.count)).rounded(.down)) ..< Int((along.upperBound * CGFloat(old.count)).rounded(.up))
-            }
-            for line in band where !(held?.contains(line) == true && band.contains(line - match.offset)) {
-                canvas.write(old.line(line), at: line, as: .first, still: true,
-                    quality: UInt8(clamping: min(line - band.lowerBound, band.upperBound - 1 - line) + 1))
-            }
-            head.keep(old, lines: 0 ..< band.lowerBound)
-            headPosition = 0
-            tail.keep(old, lines: band.upperBound ..< old.count)
-            tailFrom = band.upperBound
-        }
+        axis = direction
+        if direction == .horizontal { vertical = nil } else { horizontal = nil }
+        if canvas == nil { seedCanvas(from: old, matching: match) }
         guard let canvas, let span = canvas.range else { return .lost }
         // Elastic overscroll: the content creeps a pixel or so past its end (or start), what comes into view one plain
         // color, the page's background pulled out; then springs back. None of it is content.
@@ -862,29 +907,7 @@ nonisolated public final class ScrollStitcher {
         }
         canvas.endView(fewestLines: 3 * margin)
         canvas.writeRestless(view, band: band, at: position, inset: margin)
-        // A view reaching as far as the content does keeps its ends too: when its part that scrolls was cut
-        // short by plain lines, what it shows past that part still follows the content.
-        if overscroll?.springing != true {
-            if position + band.lowerBound <= before.lowerBound { keepHead(view, lines: 0 ..< band.lowerBound) }
-            if let end = canvas.range?.upperBound {
-                // The content grown into what the tail held: those lines are the content's now (and cut short, the
-                // content has the tail follow it).
-                if end > tailFrom { tail.dropFirst(end - tailFrom) }
-                tailFrom = end
-                // A view reaching as far as the picture does keeps what it shows past the content: past its part
-                // that scrolls, or past where earlier views took the content to when that part fell short of it
-                // (something playing at the page's end, a GIF or a ticker, that no two views agree on), unless all
-                // it showed further is one color (the page's background pulled a pixel or two into view at its end).
-                if position + view.count >= end + tail.lines {
-                    let from = min(max(band.upperBound, end - position), view.count)
-                    let further = max(from, end + tail.lines - position) ..< view.count
-                    let says = further.contains { line in view.bands.indices.contains { !view.plain[$0 * view.count + line] } }
-                    if position + band.upperBound >= end || says {
-                        tail.keep(view, lines: from ..< view.count)
-                    }
-                }
-            }
-        }
+        keepViewportEnds(view, band: band, before: before, canvas: canvas)
         // A bar is what several views in a row showed staying put, as tall each time, while the content scrolled
         // under it; tiles a frame late stay put too, for a view or two, shrinking as they catch up.
         func seen(_ lines: Int, _ before: (views: Int, lines: Int)) -> (views: Int, lines: Int) {
@@ -896,6 +919,60 @@ nonisolated public final class ScrollStitcher {
             seen(Self.staysPut(view, old, lines: band.upperBound ..< view.count) ? view.count - band.upperBound : 0, barsSeen.tail)
         )
         return place(match, view: view, old: old, band: band, track: &track)
+    }
+
+    private func fitsCanvas(_ view: Lines, band: Range<Int>, at next: Int, along direction: Axis) -> Bool {
+        let held = canvas?.range ?? band
+        let keepsHead = next + band.lowerBound <= held.lowerBound
+        let lower = keepsHead && head.lines > band.lowerBound ? min(next, headPosition) + band.lowerBound : next + band.lowerBound
+        let projectedHead = canvas == nil || keepsHead ? max(head.lines, band.lowerBound) : head.lines
+        let projectedTail = canvas == nil || next + view.count >= held.upperBound ? max(tail.lines, view.count - band.upperBound) : tail.lines
+        return canExtend(held, to: lower ..< next + band.upperBound, along: direction, head: projectedHead, tail: projectedTail)
+    }
+
+    private func seedCanvas(from old: Lines, matching match: Lines.Match) {
+        let band = match.band
+        // The first scroll: the first view's part that scrolls starts the content, between its ends. What
+        // stays put stays where it is, so that part is where this view's is.
+        let canvas = Canvas(lineBytes: old.lineBytes, endBytes: old.inset * 4, bands: old.bands)
+        self.canvas = canvas
+        canvas.takeGround(from: old, lines: band)
+        // A scroller inside the page left out since: this view shows it as it was left, not that one.
+        let held = heldInner.map { held in
+            let along = axis == .horizontal || preferredAxis == .horizontal ? held.minX ..< held.maxX : held.minY ..< held.maxY
+            return Int((along.lowerBound * CGFloat(old.count)).rounded(.down)) ..< Int((along.upperBound * CGFloat(old.count)).rounded(.up))
+        }
+        for line in band where !(held?.contains(line) == true && band.contains(line - match.offset)) {
+            canvas.write(old.line(line), at: line, as: .first, still: true,
+                quality: UInt8(clamping: min(line - band.lowerBound, band.upperBound - 1 - line) + 1))
+        }
+        head.keep(old, lines: 0 ..< band.lowerBound)
+        headPosition = 0
+        tail.keep(old, lines: band.upperBound ..< old.count)
+        tailFrom = band.upperBound
+    }
+
+    // A view reaching as far as the content does keeps its ends too: when its part that scrolls was cut
+    // short by plain lines, what it shows past that part still follows the content.
+    private func keepViewportEnds(_ view: Lines, band: Range<Int>, before: Range<Int>, canvas: Canvas) {
+        guard overscroll?.springing != true else { return }
+        if position + band.lowerBound <= before.lowerBound { keepHead(view, lines: 0 ..< band.lowerBound) }
+        guard let end = canvas.range?.upperBound else { return }
+        // The content grown into what the tail held: those lines are the content's now (and cut short, the
+        // content has the tail follow it).
+        if end > tailFrom { tail.dropFirst(end - tailFrom) }
+        tailFrom = end
+        // A view reaching as far as the picture does keeps what it shows past the content: past its part
+        // that scrolls, or past where earlier views took the content to when that part fell short of it
+        // (something playing at the page's end, a GIF or a ticker, that no two views agree on), unless all
+        // it showed further is one color (the page's background pulled a pixel or two into view at its end).
+        guard position + view.count >= end + tail.lines else { return }
+        let from = min(max(band.upperBound, end - position), view.count)
+        let further = max(from, end + tail.lines - position) ..< view.count
+        let says = further.contains { line in view.bands.indices.contains { !view.plain[$0 * view.count + line] } }
+        if position + band.upperBound >= end || says {
+            tail.keep(view, lines: from ..< view.count)
+        }
     }
 
     /// Makes `view`, whose part that scrolls is `band`, the reference the next view lines up with: the content moved

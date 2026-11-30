@@ -98,6 +98,56 @@ final class GuidesPanel: NSPanel {
     override var canBecomeMain: Bool { false }
 }
 
+nonisolated private final class GuideElement: NSAccessibilityElement {
+    let id: UUID
+    private weak var canvas: GuidesCanvasView?
+
+    @MainActor init(id: UUID, canvas: GuidesCanvasView) {
+        self.id = id
+        self.canvas = canvas
+        super.init()
+        setAccessibilityRole(.layoutItem)
+        setAccessibilityParent(canvas)
+        setAccessibilityCustomActions([
+            NSAccessibilityCustomAction(name: String(localized: "Toggle Guide Lock", bundle: .module), target: self, selector: #selector(toggleLock)),
+        ])
+    }
+
+    override func accessibilityLabel() -> String? {
+        MainActor.assumeIsolated { [canvas, id] in
+            canvas?.guides.first { $0.id == id }.map { $0.axis == .horizontal ? ScreenGuidesController.Tool.horizontal.name : ScreenGuidesController.Tool.vertical.name }
+        }
+    }
+
+    override func accessibilityValue() -> Any? {
+        MainActor.assumeIsolated { [canvas, id] () -> String? in canvas?.accessibilityValue(of: id) }
+    }
+
+    override func accessibilityFrame() -> CGRect {
+        MainActor.assumeIsolated { [canvas, id] in canvas?.accessibilityFrame(of: id) ?? .zero }
+    }
+
+    override func isAccessibilitySelected() -> Bool {
+        MainActor.assumeIsolated { [canvas, id] in canvas?.selectedGuideID == id }
+    }
+
+    override func setAccessibilitySelected(_ selected: Bool) {
+        MainActor.assumeIsolated { [canvas, id] in _ = canvas?.selectAccessibleGuide(id, selected: selected) }
+    }
+
+    override func isAccessibilityFocused() -> Bool {
+        (canvas?.accessibilityFocusedUIElement as? GuideElement) === self
+    }
+
+    override func accessibilityPerformPress() -> Bool {
+        MainActor.assumeIsolated { [canvas, id] in canvas?.selectAccessibleGuide(id, selected: true) ?? false }
+    }
+
+    @objc private func toggleLock() -> Bool {
+        MainActor.assumeIsolated { [canvas, id] in canvas?.toggleAccessibleGuideLock(id) ?? false }
+    }
+}
+
 /// Renders layout grids, column/row overlays, alignment guide lines, coordinate capsules, and inter-guide spacing,
 /// and handles direct manipulation (placing, dragging, snapping, edge-deletion, context menus, and keyboard nudging).
 @MainActor
@@ -107,17 +157,38 @@ final class GuidesCanvasView: NSView {
     private(set) var backingScale: CGFloat
 
     var guides: [ScreenGuide] = [] {
-        didSet { needsDisplay = true }
+        didSet {
+            needsDisplay = true
+            if !oldValue.elementsEqual(guides, by: { $0.id == $1.id }) {
+                let ids = Set(guides.map(\.id))
+                guideElements = guideElements.filter { ids.contains($0.key) }
+                NSAccessibility.post(element: self, notification: .layoutChanged)
+            }
+        }
     }
 
     var selectedGuideID: UUID? {
         didSet {
-            if selectedGuideID != oldValue { needsDisplay = true }
+            guard selectedGuideID != oldValue else { return }
+            needsDisplay = true
+            NSAccessibility.post(element: self, notification: .selectedChildrenChanged)
+            if let element = selectedElement {
+                if window?.firstResponder === self {
+                    NSAccessibility.post(element: element, notification: .focusedUIElementChanged)
+                } else {
+                    announceGuide(element.id)
+                }
+            }
         }
     }
 
     private weak var controller: ScreenGuidesController?
-    private var pointer: CGPoint?
+    private var pointer: CGPoint? {
+        didSet {
+            if (pointer == nil) != (oldValue == nil) { controller?.previewChanged(on: display, visible: pointer != nil) }
+        }
+    }
+    private var guideElements: [UUID: GuideElement] = [:]
     private var hoveredGuideID: UUID?
     private var draggingGuideID: UUID?
     private var draggingDidRecordUndo = false
@@ -156,6 +227,81 @@ final class GuidesCanvasView: NSView {
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { true }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    private func guideElement(_ id: UUID) -> GuideElement {
+        if let cached = guideElements[id] { return cached }
+        let element = GuideElement(id: id, canvas: self)
+        guideElements[id] = element
+        return element
+    }
+
+    private var selectedElement: GuideElement? {
+        guard let id = selectedGuideID, guides.contains(where: { $0.id == id }) else { return nil }
+        return guideElement(id)
+    }
+
+    override func accessibilityChildren() -> [Any]? {
+        (super.accessibilityChildren() ?? []) + guides.map { guideElement($0.id) }
+    }
+
+    override func accessibilitySelectedChildren() -> [Any]? {
+        selectedElement.map { [$0] } ?? []
+    }
+
+    override func setAccessibilitySelectedChildren(_ children: [Any]?) {
+        if let element = children?.compactMap({ $0 as? GuideElement }).first {
+            _ = selectAccessibleGuide(element.id, selected: true)
+        } else if let id = selectedGuideID {
+            _ = selectAccessibleGuide(id, selected: false)
+        }
+    }
+
+    nonisolated override var accessibilityFocusedUIElement: Any? {
+        nonisolated(unsafe) var element: GuideElement?
+        MainActor.assumeIsolated {
+            if window?.firstResponder === self { element = selectedElement }
+        }
+        return element ?? super.accessibilityFocusedUIElement
+    }
+
+    fileprivate func selectAccessibleGuide(_ id: UUID, selected: Bool) -> Bool {
+        guard let controller, !controller.clicksThrough, guides.contains(where: { $0.id == id }) else { return false }
+        if selected {
+            window?.makeFirstResponder(self)
+            controller.selectGuide(id, on: display)
+        } else if selectedGuideID == id {
+            controller.clearSelection()
+        }
+        return true
+    }
+
+    fileprivate func accessibilityValue(of id: UUID) -> String? {
+        guard let guide = guides.first(where: { $0.id == id }) else { return nil }
+        let reading = ScreenGuidesGeometry.format(guide.position, unit: controller?.unit ?? .points, backingScale: backingScale)
+        return guide.isLocked ? String(localized: "\(reading), locked", bundle: .module) : String(localized: "\(reading), unlocked", bundle: .module)
+    }
+
+    fileprivate func accessibilityFrame(of id: UUID) -> CGRect {
+        guard let window, let guide = guides.first(where: { $0.id == id }) else { return .zero }
+        let width = max(1, controller?.lineWidth.points(backingScale: backingScale) ?? 1)
+        let frame = guide.axis == .horizontal
+            ? CGRect(x: bounds.minX, y: guide.position - width / 2, width: bounds.width, height: width)
+            : CGRect(x: guide.position - width / 2, y: bounds.minY, width: width, height: bounds.height)
+        return window.convertToScreen(convert(frame.intersection(bounds), to: nil))
+    }
+
+    fileprivate func toggleAccessibleGuideLock(_ id: UUID) -> Bool {
+        guard let controller, !controller.clicksThrough, guides.contains(where: { $0.id == id }) else { return false }
+        controller.toggleLock(for: id, on: display)
+        return true
+    }
+
+    func announceGuide(_ id: UUID) {
+        let element = guideElement(id)
+        guard let label = element.accessibilityLabel(), let value = element.accessibilityValue() as? String else { return }
+        NSAccessibility.post(element: element, notification: .valueChanged)
+        VoiceOver.announce(String(localized: "\(label), \(value)", bundle: .module), from: element)
+    }
 
     func updateDisplayMetrics(safeArea: CGRect, backingScale: CGFloat) {
         self.safeArea = safeArea
@@ -208,7 +354,7 @@ final class GuidesCanvasView: NSView {
     /// Places a guide (or crosshair pair) at the current preview point (Space / Return).
     @discardableResult
     func commitPreviewGuide() -> Bool {
-        guard let controller, controller.tool != .select else { return false }
+        guard let controller, !controller.clicksThrough, controller.tool != .select, draggingGuideID == nil else { return false }
         let base = pointer ?? CGPoint(x: bounds.midX, y: bounds.midY)
         let resolved = resolvedPreviewPosition(at: base, snap: shouldSnapNow)
         switch effectivePlacementMode(for: controller.tool) {
@@ -243,6 +389,10 @@ final class GuidesCanvasView: NSView {
     }
 
     override func mouseExited(with event: NSEvent) {
+        clearPreview()
+    }
+
+    func clearPreview() {
         pointer = nil
         hoveredGuideID = nil
         needsDisplay = true
@@ -306,11 +456,6 @@ final class GuidesCanvasView: NSView {
         return controller.snapsToGrid || shiftHeld
     }
 
-    private var activeSnapStep: CGFloat {
-        guard let controller else { return 8 }
-        return controller.layout.isEnabled ? controller.layout.clamped.gridSpacing : 8
-    }
-
     private func effectivePlacementMode(for tool: ScreenGuidesController.Tool) -> ScreenGuidesController.Tool {
         guard optionHeld else { return tool }
         switch tool {
@@ -323,9 +468,11 @@ final class GuidesCanvasView: NSView {
     private func resolvedPreviewPosition(at raw: CGPoint, snap: Bool) -> CGPoint {
         let x: CGFloat
         let y: CGFloat
-        if snap {
-            x = ScreenGuidesGeometry.snapped(raw.x, step: activeSnapStep, within: bounds.width)
-            y = ScreenGuidesGeometry.snapped(raw.y, step: activeSnapStep, within: bounds.height)
+        if snap, let layout = controller?.layout {
+            let origin = layout.isEnabled ? ScreenGuidesGeometry.containerRect(in: bounds, safeArea: safeArea, config: layout).origin : .zero
+            let step = layout.isEnabled ? layout.clamped.gridSpacing : 8
+            x = ScreenGuidesGeometry.snapped(raw.x, step: step, within: bounds.width, origin: origin.x)
+            y = ScreenGuidesGeometry.snapped(raw.y, step: step, within: bounds.height, origin: origin.y)
         } else {
             x = ScreenGuidesGeometry.deviceAligned(ScreenGuidesGeometry.clamp(raw.x, within: bounds.width), backingScale: backingScale)
             y = ScreenGuidesGeometry.deviceAligned(ScreenGuidesGeometry.clamp(raw.y, within: bounds.height), backingScale: backingScale)
@@ -354,7 +501,6 @@ final class GuidesCanvasView: NSView {
         // In Select mode, always interact with existing guides; in Horizontal/Vertical mode, grab an existing unlocked
         // guide when directly over it (just like Red Lines Tools), otherwise place a new guide.
         if let hit, controller.tool == .select || (!hit.isLocked && (controller.tool == .horizontal || controller.tool == .vertical)) {
-            selectedGuideID = hit.id
             controller.selectGuide(hit.id, on: display)
             if !hit.isLocked {
                 draggingGuideID = hit.id
@@ -409,10 +555,9 @@ final class GuidesCanvasView: NSView {
         let nextPosition: CGFloat
         if draggingWillDelete {
             nextPosition = clampedRaw
-        } else if shouldSnapNow {
-            nextPosition = ScreenGuidesGeometry.snapped(clampedRaw, step: activeSnapStep, within: extent)
         } else {
-            nextPosition = ScreenGuidesGeometry.deviceAligned(clampedRaw, backingScale: backingScale)
+            let resolved = resolvedPreviewPosition(at: point, snap: shouldSnapNow)
+            nextPosition = axis == .horizontal ? resolved.y : resolved.x
         }
         guides[index].position = nextPosition
         needsDisplay = true

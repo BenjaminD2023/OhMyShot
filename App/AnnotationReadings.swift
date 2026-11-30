@@ -11,19 +11,24 @@ import OSLog
 nonisolated enum AnnotationReadings {
     static func reading(of image: CGImage) -> CaptureReading {
         let recognition = TextRecognition(image)
+        let scanWithCoverage: @Sendable () async throws -> RedactionScanResult = {
+            let probe = LatencyProbe("annotate.redactions")
+            defer { probe.end() }
+            do {
+                let scan = try await SensitiveTextScanner().scanWithCoverage(recognition)
+                Log.app.notice("Redaction suggestions: \(scan.matches.count, privacy: .public) found (partial=\(scan.isPartial, privacy: .public))")
+                let suggestions = scan.matches.map { RedactionSuggestion(rect: $0.box, label: label(for: $0.kind)) }
+                return RedactionScanResult(suggestions: suggestions, isPartial: scan.isPartial)
+            } catch {
+                logUnread("Redaction suggestions", error)
+                throw error
+            }
+        }
         return CaptureReading(
             redactionSuggestions: {
-                let probe = LatencyProbe("annotate.redactions")
-                defer { probe.end() }
-                do {
-                    let found = try await SensitiveTextScanner().scan(recognition)
-                    Log.app.notice("Redaction suggestions: \(found.count, privacy: .public) found")
-                    return found.map { RedactionSuggestion(rect: $0.box, label: label(for: $0.kind)) }
-                } catch {
-                    logUnread("Redaction suggestions", error)
-                    throw error
-                }
+                try await scanWithCoverage().suggestions
             },
+            redactionScan: scanWithCoverage,
             textLines: {
                 let probe = LatencyProbe("annotate.textlines")
                 defer { probe.end() }

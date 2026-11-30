@@ -46,7 +46,7 @@ public struct CloudModel: Codable, Hashable, Identifiable, Sendable {
     public var endpoint: URL? {
         guard var components = URLComponents(string: address.trimmingCharacters(in: .whitespacesAndNewlines)),
               let scheme = components.scheme?.lowercased(), scheme == "https" || scheme == "http",
-              let host = components.host, !host.isEmpty
+              let host = components.host, !host.isEmpty, components.user == nil, components.password == nil
         else { return nil }
         var path = components.path
         while path.hasSuffix("/") { path.removeLast() }
@@ -71,6 +71,19 @@ public struct CloudModel: Codable, Hashable, Identifiable, Sendable {
     /// The host pictures are sent to, as the panel names it before sending: "api.anthropic.com".
     public var host: String? {
         endpoint?.host()
+    }
+
+    public var origin: String? {
+        endpoint.flatMap(Self.origin(of:))
+    }
+
+    static func origin(of url: URL) -> String? {
+        guard let scheme = url.scheme?.lowercased(), scheme == "https" || scheme == "http",
+              let host = url.host()?.lowercased(), !host.isEmpty, url.user() == nil, url.password() == nil
+        else { return nil }
+        let port = url.port ?? (scheme == "https" ? 443 : 80)
+        guard (1...65535).contains(port) else { return nil }
+        return "\(scheme)://\(host):\(port)"
     }
 
     /// Whether the service runs on this Mac or a private network, where a plain `http://` address is allowed and a
@@ -107,7 +120,7 @@ public struct CloudModel: Codable, Hashable, Identifiable, Sendable {
 
     /// Why the model can't be used as it is, in a sentence for the person; nil when it can.
     public func issue(hasKey: Bool) -> String? {
-        guard let endpoint else {
+        guard let endpoint, origin != nil else {
             return String(localized: "The address must start with https://.", bundle: .module)
         }
         if endpoint.scheme?.lowercased() == "http", !isLocal {

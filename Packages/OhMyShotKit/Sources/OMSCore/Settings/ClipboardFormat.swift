@@ -1,7 +1,7 @@
 import Foundation
 
 /// What a screenshot puts on the clipboard.
-public enum ClipboardFormat: String, CaseIterable, Sendable {
+public enum ClipboardFormat: String, CaseIterable, Codable, Sendable {
     /// The picture alone, as PNG (and TIFF for older apps). An app that takes both a file and a picture
     /// pastes the picture.
     case pictureOnly

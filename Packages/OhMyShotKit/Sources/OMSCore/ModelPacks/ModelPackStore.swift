@@ -43,6 +43,7 @@ public struct ModelPackStore: Sendable {
     }
 
     static let receiptName = "Receipt.json"
+    static let repairMarker = "NeedsRepair.json"
     static let updateOriginName = "UpdatedFrom.txt"
 
     /// The previously installed version that `pack`'s staged download replaces, if an update cleared it away.
@@ -70,6 +71,29 @@ public struct ModelPackStore: Sendable {
               receipt.id == pack.id, receipt.version == pack.version
         else { return nil }
         return receipt
+    }
+
+    func needsRepair(_ pack: ModelPack) -> Bool {
+        [folder(of: pack), downloadFolder(of: pack)].contains {
+            FileManager.default.fileExists(atPath: $0.appending(path: Self.repairMarker).path(percentEncoded: false))
+        }
+    }
+
+    public func invalidateInstalledPack(_ pack: ModelPack) throws {
+        if let problem = pack.problem { throw ModelPackError.invalid(problem) }
+        let folder = folder(of: pack), manager = FileManager.default
+        let receipt = folder.appending(path: Self.receiptName)
+        let marker = folder.appending(path: Self.repairMarker)
+        guard manager.fileExists(atPath: folder.path(percentEncoded: false)) else { return }
+        if manager.fileExists(atPath: receipt.path(percentEncoded: false)) {
+            try manager.moveItem(at: receipt, to: marker)
+        } else if !manager.fileExists(atPath: marker.path(percentEncoded: false)) {
+            try Data("{}".utf8).write(to: marker, options: .atomic)
+        }
+        let staging = downloadFolder(of: pack)
+        if !manager.fileExists(atPath: staging.path(percentEncoded: false)) {
+            try manager.moveItem(at: folder, to: staging)
+        }
     }
 
     /// Where one of the pack's files is, once the pack is installed.
@@ -102,6 +126,10 @@ public struct ModelPackStore: Sendable {
     func prepareDownload(of pack: ModelPack) throws -> URL {
         let staging = downloadFolder(of: pack)
         let manager = FileManager.default
+        if manager.fileExists(atPath: staging.appending(path: Self.repairMarker).path(percentEncoded: false)) {
+            do { try manager.removeItem(at: staging.appending(path: "Compiled", directoryHint: .isDirectory)) }
+            catch CocoaError.fileNoSuchFile {}
+        }
         for file in pack.files {
             try manager.createDirectory(at: Self.place(file.path, under: staging).deletingLastPathComponent(), withIntermediateDirectories: true)
         }
@@ -113,6 +141,10 @@ public struct ModelPackStore: Sendable {
     func install(_ pack: ModelPack, now: Date = .now) throws -> Receipt {
         let staging = downloadFolder(of: pack), target = folder(of: pack)
         clearUpdateOrigin(of: pack)
+        let marker = staging.appending(path: Self.repairMarker)
+        if FileManager.default.fileExists(atPath: marker.path(percentEncoded: false)) {
+            try FileManager.default.removeItem(at: marker)
+        }
         // To the second, as the receipt keeps it.
         let installed = Date(timeIntervalSince1970: now.timeIntervalSince1970.rounded(.down))
         let receipt = Receipt(id: pack.id, version: pack.version, size: pack.size, installed: installed)
@@ -128,19 +160,19 @@ public struct ModelPackStore: Sendable {
     /// Removes the pack: every version, installed or on its way.
     public func remove(_ pack: ModelPack) throws {
         let folder = root.appending(path: pack.id, directoryHint: .isDirectory)
-        guard FileManager.default.fileExists(atPath: folder.path(percentEncoded: false)) else { return }
-        try FileManager.default.removeItem(at: folder)
+        do { try FileManager.default.removeItem(at: folder) }
+        catch CocoaError.fileNoSuchFile {}
     }
 
     /// Removes the pack's download in progress, and nothing installed; the pack's folder too when nothing else is in it.
     public func removeDownload(of pack: ModelPack) throws {
         let manager = FileManager.default
         let staging = downloadFolder(of: pack)
-        guard manager.fileExists(atPath: staging.path(percentEncoded: false)) else { return }
-        try manager.removeItem(at: staging)
+        do { try manager.removeItem(at: staging) }
+        catch CocoaError.fileNoSuchFile { return }
         let folder = staging.deletingLastPathComponent()
-        if (try? manager.contentsOfDirectory(atPath: folder.path(percentEncoded: false)))?.isEmpty == true {
-            try? manager.removeItem(at: folder)
+        if try manager.contentsOfDirectory(atPath: folder.path(percentEncoded: false)).isEmpty {
+            try manager.removeItem(at: folder)
         }
     }
 
@@ -203,8 +235,13 @@ public struct ModelPackStore: Sendable {
         guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
         defer { try? handle.close() }
         var hasher = SHA256()
-        while let chunk = try? handle.read(upToCount: 1 << 20), !chunk.isEmpty {
-            hasher.update(data: chunk)
+        do {
+            while let chunk = try handle.read(upToCount: 1 << 20), !chunk.isEmpty {
+                if Task.isCancelled { return nil }
+                hasher.update(data: chunk)
+            }
+        } catch {
+            return nil
         }
         return hasher.finalize().map { String(format: "%02x", $0) }.joined()
     }

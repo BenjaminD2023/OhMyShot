@@ -104,6 +104,88 @@ struct ScreenGuidesTests {
         #expect(ScreenGuidesGeometry.format(30.5, unit: .pixels, backingScale: 2) == "61 px")
     }
 
+    @Test func placementAndDraggingSnapToTheDrawnGridOrigin() throws {
+        let (controller, defaults, suite) = makeController()
+        defer { controller.stop(); defaults.removePersistentDomain(forName: suite) }
+        let safe = CGRect(x: 11, y: 27, width: 565, height: 365)
+        let view = controller.debugAttachBoard(frame: CGRect(x: -9000, y: -9000, width: 600, height: 400), safeArea: safe, display: 1)
+        let config = LayoutOverlayConfig(isEnabled: true, kind: .grid, gridSpacing: 16, maxContainerWidth: 250)
+        controller.updateLayout(config)
+        controller.toggleSnapToGrid()
+        controller.choose(.crosshair)
+        let container = ScreenGuidesGeometry.containerRect(in: view.bounds, safeArea: safe, config: config)
+        let grid = ScreenGuidesGeometry.gridLines(in: container, config: config)
+        func mouse(_ type: NSEvent.EventType, _ point: CGPoint) throws -> NSEvent {
+            try #require(NSEvent.mouseEvent(with: type, location: view.convert(point, to: nil), modifierFlags: [], timestamp: 0,
+                windowNumber: view.window?.windowNumber ?? 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+        }
+        let target = CGPoint(x: grid.vertical[3].position, y: grid.horizontal[4].position)
+        view.mouseMoved(with: try mouse(.mouseMoved, CGPoint(x: target.x + 2, y: target.y + 3)))
+        #expect(view.commitPreviewGuide())
+        #expect(view.guides.map(\.position) == [target.y, target.x])
+        controller.choose(.select)
+        let down = CGPoint(x: target.x, y: target.y + 30)
+        view.mouseDown(with: try mouse(.leftMouseDown, down))
+        let drag = CGPoint(x: grid.vertical[5].position + 3, y: down.y)
+        view.mouseDragged(with: try mouse(.leftMouseDragged, drag))
+        view.mouseUp(with: try mouse(.leftMouseUp, drag))
+        #expect(view.guides[1].position == grid.vertical[5].position)
+    }
+
+    @Test(arguments: [UInt16(49), 36, 76])
+    func placementFollowsThePreviewEvenWhenAnotherDisplayHasTheKeyboard(code: UInt16) throws {
+        let (controller, defaults, suite) = makeController()
+        defer { controller.stop(); defaults.removePersistentDomain(forName: suite) }
+        let first = controller.debugAttachBoard(frame: CGRect(x: -9000, y: -9000, width: 500, height: 300), display: 1)
+        let second = controller.debugAttachBoard(frame: CGRect(x: -8500, y: -9000, width: 500, height: 300), display: 2)
+        controller.choose(.vertical)
+        _ = controller.addGuide(on: 1, axis: .vertical, position: 75)
+        let point = CGPoint(x: 132, y: 26)
+        let move = try #require(NSEvent.mouseEvent(with: .mouseMoved, location: second.convert(point, to: nil), modifierFlags: [], timestamp: 0,
+            windowNumber: second.window?.windowNumber ?? 0, context: nil, eventNumber: 0, clickCount: 0, pressure: 0))
+        second.mouseMoved(with: move)
+        let key = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil,
+            characters: code == 49 ? " " : "\r", charactersIgnoringModifiers: code == 49 ? " " : "\r", isARepeat: false, keyCode: code))
+        #expect(controller.handle(key, onDisplay: 1))
+        #expect(first.guides.map(\.position) == [75])
+        #expect(second.guides.map(\.position) == [132])
+        #expect(second.selectedGuideID == second.guides.first?.id)
+    }
+
+    @Test func accessibleGuideChildrenRetainIdentityAndReportLiveValuesAndFocus() throws {
+        let (controller, defaults, suite) = makeController()
+        defer { controller.stop(); defaults.removePersistentDomain(forName: suite) }
+        let view = controller.debugAttachBoard(frame: CGRect(x: -9000, y: -9000, width: 400, height: 250), backingScale: 2, display: 2)
+        let window = try #require(view.window)
+        window.makeFirstResponder(view)
+        let horizontal = try #require(controller.addGuide(on: 2, axis: .horizontal, position: 75))
+        _ = controller.addGuide(on: 2, axis: .vertical, position: 125)
+        let children = try #require(view.accessibilityChildren()).compactMap { $0 as? NSAccessibilityElement }
+        #expect(children.count == 2)
+        let item = try #require(children.first)
+        #expect(item.accessibilityRole() == .layoutItem)
+        #expect(item.accessibilityLabel() == ScreenGuidesController.Tool.horizontal.name)
+        #expect((item.accessibilityValue() as? String)?.contains("75 pt") == true)
+        #expect(children.last?.isAccessibilitySelected() == true)
+        #expect(controller.selectAdjacentGuide(on: 2, forward: true))
+        #expect(item.isAccessibilitySelected() && item.isAccessibilityFocused())
+        #expect(view.accessibilitySelectedChildren()?.first as? NSAccessibilityElement === item)
+        let frame = item.accessibilityFrame()
+        let expected = window.convertPoint(toScreen: view.convert(CGPoint(x: 200, y: 75), to: nil))
+        #expect(frame.width == 400 && frame.contains(expected))
+        #expect(controller.nudgeSelected(dx: 0, dy: 1))
+        let unlocked = item.accessibilityValue() as? String
+        #expect(unlocked?.contains("76 pt") == true && item.accessibilityFrame().midY == frame.midY - 1)
+        controller.toggleLock(for: horizontal.id, on: 2)
+        #expect(item.accessibilityValue() as? String != unlocked)
+        #expect(!controller.nudgeSelected(dx: 0, dy: 1))
+        controller.setUnit(.pixels)
+        #expect((item.accessibilityValue() as? String)?.contains("152 px") == true)
+        #expect(view.accessibilityChildren()?.first as? NSAccessibilityElement === item)
+        #expect(children.last?.accessibilityPerformPress() == true)
+        #expect(!item.isAccessibilitySelected())
+    }
+
     // MARK: Controller, Keyboard, Undo/Redo, Sets & Persistence
 
     @Test func toolbarMatchesCapsuleHeightAndTracksState() {
@@ -260,12 +342,16 @@ struct ScreenGuidesTests {
             panel.orderOut(nil)
             panel.close()
         }
-        try await Task.sleep(for: .milliseconds(200))
         let mid = CGPoint(x: frame.midX, y: frame.midY)
+        for _ in 0..<100 where NSWindow.windowNumber(at: mid, belowWindowWithWindowNumber: 0) != panel.windowNumber {
+            try await Task.sleep(for: .milliseconds(20))
+        }
         #expect(NSWindow.windowNumber(at: mid, belowWindowWithWindowNumber: 0) == panel.windowNumber)
 
         panel.ignoresMouseEvents = true
-        try await Task.sleep(for: .milliseconds(100))
+        for _ in 0..<100 where NSWindow.windowNumber(at: mid, belowWindowWithWindowNumber: 0) == panel.windowNumber {
+            try await Task.sleep(for: .milliseconds(20))
+        }
         #expect(NSWindow.windowNumber(at: mid, belowWindowWithWindowNumber: 0) != panel.windowNumber)
     }
 }

@@ -63,7 +63,8 @@ struct StudioDocumentStateTests {
         let document = document(project: StudioProject(cuts: [0...4]))
         defer { document.releasePreview(); try? FileManager.default.removeItem(at: document.folder) }
         #expect(document.movieTime(2) == 0)
-        #expect(document.recordingTime(0) == document.duration)
+        #expect(abs(document.recordingTime(0) - (document.duration - 0.05)) < 1e-9)
+        #expect(abs(document.movieTime(document.duration) - 0.05) < 1e-9)
     }
 
     @Test func aCutJoinsTheCutsItMeetsAndIsChosen() {

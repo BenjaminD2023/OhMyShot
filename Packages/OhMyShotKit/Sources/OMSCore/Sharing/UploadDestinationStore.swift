@@ -17,6 +17,7 @@ public final class UploadDestinationStore {
 
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored public let secrets: any SecretStore
+    @ObservationIgnored private var pendingMigrations: [UUID: UploadDestination] = [:]
 
     private enum Key {
         static let destinations = "uploadDestinations"
@@ -31,6 +32,20 @@ public final class UploadDestinationStore {
         destinations = saved
         let chosen = defaults.string(forKey: Key.defaultDestinationID).flatMap(UUID.init(uuidString:))
         defaultDestinationID = saved.contains { $0.id == chosen } ? chosen : saved.first?.id
+        var migrated = false
+        for index in destinations.indices {
+            let clean = Self.separatingQuery(in: destinations[index])
+            guard clean.destination != destinations[index] else { continue }
+            do {
+                for (field, value) in clean.secrets { try secrets.setSecret(value, field: field, of: clean.destination.id) }
+                migrated = true
+            } catch {
+                // Keep only the existing legacy record until the Keychain accepts it. The uploader sees only the clean address.
+                pendingMigrations[clean.destination.id] = destinations[index]
+            }
+            destinations[index] = clean.destination
+        }
+        if migrated { persist() }
     }
 
     public var defaultDestination: UploadDestination? {
@@ -48,20 +63,67 @@ public final class UploadDestinationStore {
     ///   belongs to the destination is removed. The first destination becomes the default.
     /// - Throws: `SecretStoreError` if the Keychain refuses; the destination is then not saved.
     public func save(_ destination: UploadDestination, secrets values: [String: String] = [:]) throws {
-        let kept = Set(destination.secretFields)
-        for (field, value) in values where kept.contains(field) {
-            try secrets.setSecret(value, field: field, of: destination.id)
-        }
-        if let old = self.destination(id: destination.id) {
-            secrets.removeSecrets(old.secretFields.filter { !kept.contains($0) }, of: destination.id)
-        }
+        let clean = Self.separatingQuery(in: destination)
+        let destination = clean.destination
+        let embedded = pendingMigrations[destination.id].map(Self.separatingQuery)?.secrets ?? [:]
+        let values = embedded.merging(clean.secrets) { _, edited in edited }.merging(values) { _, typed in typed }
+        try validate(destination, secrets: values)
+        try updateSecrets(values, of: destination)
         if let index = destinations.firstIndex(where: { $0.id == destination.id }) {
             destinations[index] = destination
         } else {
             destinations.append(destination)
         }
         if defaultDestinationID == nil { defaultDestinationID = destination.id }
+        pendingMigrations[destination.id] = nil
         persist()
+    }
+
+    private func validate(_ destination: UploadDestination, secrets values: [String: String]) throws {
+        switch destination.configuration {
+        case .s3(let settings):
+            guard destination.storageIdentity != nil, settings.publicBaseURL.map({ UploadAddress.base($0) != nil }) ?? true else {
+                throw UploadError.invalidConfiguration(String(localized: "Enter the endpoint, such as https://s3.example.com.", bundle: .module))
+            }
+        case .webDAV(let settings):
+            try validateWebDAV(settings, of: destination, password: values[SecretField.webDAVPassword])
+        case .customHTTP(let settings):
+            guard let url = UploadAddress.http(settings.requestURL), url.fragment == nil else {
+                throw UploadError.invalidConfiguration(String(localized: "the request URL isn’t an http or https address", bundle: .module))
+            }
+        }
+    }
+
+    private func validateWebDAV(_ settings: WebDAVSettings, of destination: UploadDestination, password: String?) throws {
+        guard destination.storageIdentity != nil, settings.publicBaseURL.map({ UploadAddress.base($0) != nil }) ?? true else {
+            throw UploadError.invalidConfiguration(String(localized: "Enter the folder’s address, starting with http:// or https://.", bundle: .module))
+        }
+        if case .webDAV(let old)? = self.destination(id: destination.id)?.configuration,
+           UploadAddress.origin(old.baseURL) != UploadAddress.origin(settings.baseURL),
+           password?.isEmpty != false {
+            throw UploadError.secretMissing(field: SecretField.webDAVPassword)
+        }
+    }
+
+    private func updateSecrets(_ values: [String: String], of destination: UploadDestination) throws {
+        let kept = Set(destination.secretFields)
+        for (field, value) in values where kept.contains(field) {
+            try saveSecret(value, field: field, of: destination)
+        }
+        guard let old = self.destination(id: destination.id) else { return }
+        secrets.removeSecrets(old.secretFields.filter { !kept.contains($0) }, of: destination.id)
+        if case .webDAV = old.configuration, !kept.contains(SecretField.webDAVPassword) {
+            secrets.removeSecret(StoredWebDAVPassword.field, of: destination.id)
+        }
+    }
+
+    private func saveSecret(_ value: String, field: String, of destination: UploadDestination) throws {
+        if field == SecretField.webDAVPassword, case .webDAV(let settings) = destination.configuration,
+           let origin = UploadAddress.origin(settings.baseURL) {
+            try StoredWebDAVPassword(origin: origin, password: value).save(id: destination.id, to: secrets)
+        } else {
+            try secrets.setSecret(value, field: field, of: destination.id)
+        }
     }
 
     /// Adds a destination read from a ShareX file, with the secrets that came with it.
@@ -72,8 +134,10 @@ public final class UploadDestinationStore {
     public func remove(id: UUID) {
         guard let destination = destination(id: id) else { return }
         secrets.removeSecrets(destination.secretFields, of: id)
+        if case .webDAV = destination.configuration { secrets.removeSecret(StoredWebDAVPassword.field, of: id) }
         destinations.removeAll { $0.id == id }
         if defaultDestinationID == id { defaultDestinationID = destinations.first?.id }
+        pendingMigrations[id] = nil
         persist()
     }
 
@@ -115,10 +179,26 @@ public final class UploadDestinationStore {
 
     /// Whether a secret is saved, without reading its value into the interface.
     public func hasSecret(_ field: String, of destination: UploadDestination) -> Bool {
-        secrets.secret(field, of: destination.id) != nil
+        if field == SecretField.webDAVPassword, case .webDAV(let settings) = destination.configuration {
+            guard let origin = UploadAddress.origin(settings.baseURL) else { return false }
+            return StoredWebDAVPassword.read(at: origin, id: destination.id, from: secrets) != nil
+        }
+        return secrets.secret(field, of: destination.id) != nil
     }
 
     private func persist() {
-        defaults.set(try? JSONEncoder().encode(destinations), forKey: Key.destinations)
+        defaults.set(try? JSONEncoder().encode(destinations.map { pendingMigrations[$0.id] ?? $0 }), forKey: Key.destinations)
+    }
+
+    private static func separatingQuery(in destination: UploadDestination) -> (destination: UploadDestination, secrets: [String: String]) {
+        guard case .customHTTP(var settings) = destination.configuration else { return (destination, [:]) }
+        let query = UploadAddress.splitQuery(settings.requestURL)
+        guard query.address != settings.requestURL else { return (destination, [:]) }
+        let inline = query.parameters.filter { !settings.parameterNames.contains($0.key) }
+        settings.requestURL = query.address
+        settings.parameterNames += inline.keys.sorted()
+        var clean = destination
+        clean.configuration = .customHTTP(settings)
+        return (clean, Dictionary(uniqueKeysWithValues: inline.map { (SecretField.parameter($0.key), $0.value) }))
     }
 }

@@ -17,6 +17,7 @@ public final class TextSelectionHighlight {
     private(set) var currentStatus: String?
     private var breathing: Task<Void, Never>?
     private var slowNotice: Task<Void, Never>?
+    private var fade: Task<Void, Never>?
     private var windowLease: ActiveResources.Lease?
     private lazy var escape = EscapeHotKey { [weak self] in self?.escapePressed() }
     /// Room around the reading capsule for its shadow: twice the blur (8) plus the drop (2).
@@ -30,11 +31,14 @@ public final class TextSelectionHighlight {
 
     public init() {}
 
+    isolated deinit { cancel() }
+
     /// Shows the highlight over `selection`, in AppKit's global coordinates, until `finish`. When `status` is given,
     /// a non-intrusive reading capsule appears beside the selection (for example, while sending a capture to a cloud
     /// model, so automatic Cloud OCR is explicit and cancellable with Escape). When the text takes more than a second
     /// to read (a model's first use), the highlight breathes slowly so it does not look stuck.
     public func show(_ selection: CGRect, status: String? = nil) {
+        if fade != nil { cancel() }
         let panel = self.panel ?? makePanel()
         selectionRect = selection.integral
         panel.setFrame(selectionRect, display: false)
@@ -48,7 +52,7 @@ public final class TextSelectionHighlight {
         panel.alphaValue = 1
         panel.orderFrontRegardless()
         if windowLease == nil { windowLease = ActiveResources.shared.acquire(.window) }
-        if onCancel != nil { escape.arm() }
+        if onCancel != nil { escape.arm() } else { escape.disarm() }
         updateStatus(status)
 
         slowNotice?.cancel()
@@ -62,7 +66,12 @@ public final class TextSelectionHighlight {
             }
         }
 
+        startBreathing()
+    }
+
+    private func startBreathing() {
         breathing?.cancel()
+        shape?.removeAnimation(forKey: "breathe")
         guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
         breathing = Task { [weak self] in
             try? await Task.sleep(for: .seconds(1))
@@ -81,7 +90,7 @@ public final class TextSelectionHighlight {
     /// Shows, updates, or clears the reading capsule beside the active selection highlight.
     public func updateStatus(_ status: String?) {
         let previous = currentStatus
-        guard panel != nil, let status, !status.isEmpty else {
+        guard panel != nil, fade == nil, let status, !status.isEmpty else {
             currentStatus = nil
             statusPanel?.orderOut(nil)
             statusPanel = nil
@@ -145,11 +154,7 @@ public final class TextSelectionHighlight {
     /// empty result, for when no card does; `formula` says what Capture Formula copied, or didn't;
     /// `announcement` overrides the default VoiceOver message when provided (for example, barcode fallback).
     public func finish(copied text: String?, announces: Bool, formula: Bool = false, announcement: String? = nil) {
-        escape.disarm()
-        slowNotice?.cancel()
-        slowNotice = nil
-        breathing?.cancel()
-        breathing = nil
+        stopFeedback()
         currentStatus = nil
         if text == nil { NSSound.beep() }
         if announces {
@@ -163,14 +168,7 @@ public final class TextSelectionHighlight {
             VoiceOver.announce(message)
         }
         let statusPanel = self.statusPanel
-        self.statusPanel = nil
-        guard let panel else {
-            statusPanel?.orderOut(nil)
-            return
-        }
-        self.panel = nil
-        shape?.removeAnimation(forKey: "breathe")
-        shape = nil
+        guard let panel, fade == nil else { return }
         let duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : (text == nil ? 0.15 : 0.35)
         NSAnimationContext.runAnimationGroup { context in
             context.duration = duration
@@ -178,35 +176,39 @@ public final class TextSelectionHighlight {
             panel.animator().alphaValue = 0
             statusPanel?.animator().alphaValue = 0
         }
-        Task { [weak self] in
+        fade = Task { [weak self] in
             if duration > 0 { try? await Task.sleep(for: .seconds(duration)) }
-            panel.orderOut(nil)
-            statusPanel?.orderOut(nil)
-            if self?.panel == nil {
-                self?.windowLease = nil
-                // The reading is done by now, and what it used freed (the selection's pixels, a TIFF's buffers): its
-                // pages go back, as the card's do when it goes.
-                MemoryRelief.returnFreedPages()
-            }
+            guard !Task.isCancelled else { return }
+            self?.cancel()
+            MemoryRelief.returnFreedPages()
         }
     }
 
     /// Takes the highlight away at once, without a sound: something else now shows the result, over it.
     public func hide() {
+        cancel()
+    }
+
+    public func cancel() {
+        stopFeedback()
+        fade?.cancel()
+        fade = nil
+        currentStatus = nil
+        statusPanel?.orderOut(nil)
+        statusPanel = nil
+        panel?.orderOut(nil)
+        panel = nil
+        shape = nil
+        windowLease = nil
+    }
+
+    private func stopFeedback() {
         escape.disarm()
         slowNotice?.cancel()
         slowNotice = nil
         breathing?.cancel()
         breathing = nil
-        currentStatus = nil
-        statusPanel?.orderOut(nil)
-        statusPanel = nil
-        guard let panel else { return }
-        self.panel = nil
         shape?.removeAnimation(forKey: "breathe")
-        shape = nil
-        panel.orderOut(nil)
-        windowLease = nil
     }
 
     /// Escape while the highlight shows: it goes at once, without a sound, and what it waited for is told to stop.

@@ -47,6 +47,24 @@ struct WindowPickerTests {
         #expect(detached.display(in: DisplayLayout(displays: [])) == nil)
     }
 
+    @Test func theNonactivatingChooserStaysAboveTheHighestVisibleGameEvenDuringMenus() async throws {
+        let level = NSWindow.Level.screenSaver.rawValue + 3
+        let visible = WindowCatalog.Choice(target: game.target, processID: game.processID, isOnScreen: true, layer: level)
+        let offSpace = WindowCatalog.Choice(target: browser.target, processID: browser.processID, isOnScreen: false, layer: level + 20)
+        let image = try frame()
+        let picker = WindowPickerController(layout: layout, recording: nil, load: { [offSpace, visible] }, preview: { _ in image })
+        defer { picker.close() }
+        let panel = try #require(picker.window)
+        #expect(panel.styleMask.contains(.nonactivatingPanel))
+        await picker.reload().value
+        #expect(panel.level.rawValue == level + 1)
+        let menu = NSMenu()
+        picker.menuWillOpen(menu)
+        #expect(panel.level.rawValue > level)
+        picker.menuDidClose(menu)
+        #expect(panel.level.rawValue == level + 1)
+    }
+
     @Test func upAndDownGoThroughTheChosenAppsWindowsAndAreRemembered() {
         let second = WindowCatalog.Choice(target: WindowTarget(id: 101, frame: main.frame, ownerName: "Safari", title: "Swift reference"), processID: 998, isOnScreen: true)
         let third = WindowCatalog.Choice(target: WindowTarget(id: 102, frame: main.frame, ownerName: "Safari", title: "Downloads"), processID: 998, isOnScreen: true)

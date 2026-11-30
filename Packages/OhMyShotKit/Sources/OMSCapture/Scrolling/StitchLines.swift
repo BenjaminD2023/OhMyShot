@@ -28,7 +28,7 @@ nonisolated final class Lines {
     }
 
     enum Comparison: Equatable {
-        case same
+        case same(uncontested: Bool)
         case scrolled(Match)
         case lost
     }
@@ -95,6 +95,169 @@ nonisolated final class Lines {
         pixels.baseAddress + index * lineBytes
     }
 
+    func rehash(_ row: Int) {
+        for (band, range) in bands.enumerated() {
+            (hashes[band * count + row], plain[band * count + row]) = Self.hash(line(row), band: range)
+        }
+        indexes = nil
+    }
+
+    /// Interior rows bracketed by distinctive, uniquely placed content, not by a bar or a control.
+    func stationaryInterior(by reference: Lines, bands movable: [Int], within rows: Range<Int>, canAnchor: (Int, Range<Int>) -> Bool) -> Range<Int>? {
+        guard !movable.isEmpty else { return nil }
+        let anchors = rows.filter { row in
+            guard movable.allSatisfy({ hashes[$0 * count + row] == reference.hashes[$0 * count + row] }) else { return false }
+            return movable.contains { band in
+                let slot = band * count + row
+                return !plain[slot] && canAnchor(row, bands[band]) && reference.line(band: band, hash: hashes[slot]) == row
+            }
+        }
+        return interior(between: anchors)
+    }
+
+    func interior(between anchors: [Int]) -> Range<Int>? {
+        guard anchors.count >= max(8, Self.minimumOverlap(count)) else { return nil }
+        return anchors[3] + 1 ..< anchors[anchors.count - 4]
+    }
+
+    struct Repaint: Hashable {
+        struct Tile: Hashable {
+            let rows: Range<Int>
+            let columns: Range<Int>
+            let hash: UInt32
+
+            func connects(to next: Self) -> Bool {
+                next.columns.lowerBound <= columns.upperBound + 4 && columns.lowerBound <= next.columns.upperBound + 4
+                    && next.rows.lowerBound <= rows.upperBound + 4 && rows.lowerBound <= next.rows.upperBound + 4
+            }
+        }
+        let rows: Range<Int>
+        let columns: Range<Int>
+        let tiles: [Tile]
+    }
+
+    private static let tileSize = 16
+
+    /// A connected repaint is confirmed as a whole so a live image is not assembled from different
+    /// animation frames. A simultaneous change elsewhere does not prevent a lazy image from settling.
+    func repaints(since reference: Lines, within rows: Range<Int>, across columns: Range<Int>) -> [Repaint] {
+        let stride = (length + Self.tileSize - 1) / Self.tileSize
+        var changed = Set<Int>()
+        for row in rows {
+            markChangedTiles(in: row, across: columns, since: reference, stride: stride, in: &changed)
+        }
+        var cells: [Int: Repaint.Tile] = [:]
+        for tile in changed {
+            let x = tile % stride * Self.tileSize, y = tile / stride * Self.tileSize
+            let from = max(x, columns.lowerBound, inset), to = min(x + Self.tileSize, columns.upperBound, length - inset)
+            cells[tile] = repaintTile(since: reference, rows: max(y, rows.lowerBound)..<min(y + Self.tileSize, rows.upperBound),
+                                      columns: from..<to)
+        }
+        var result: [Repaint] = []
+        while let seed = changed.popFirst() {
+            if let repaint = connectedRepaint(from: seed, cells: cells, stride: stride, remaining: &changed) {
+                result.append(repaint)
+            }
+        }
+        return result
+    }
+
+    private func markChangedTiles(in row: Int, across columns: Range<Int>, since reference: Lines, stride: Int, in changed: inout Set<Int>) {
+        for (band, part) in bands.enumerated() where hashes[band * count + row] != reference.hashes[band * count + row] {
+            let slice = part.clamped(to: columns)
+            var x = slice.lowerBound
+            while x < slice.upperBound {
+                let tile = x / Self.tileSize, next = min(slice.upperBound, (tile + 1) * Self.tileSize)
+                if memcmp(line(row) + x * 4, reference.line(row) + x * 4, (next - x) * 4) != 0 {
+                    changed.insert(row / Self.tileSize * stride + tile)
+                }
+                x = next
+            }
+        }
+    }
+
+    private func repaintTile(since reference: Lines, rows: Range<Int>, columns: Range<Int>) -> Repaint.Tile {
+        var left = length, right = 0, top = count, bottom = 0, hash: uLong = 0
+        for row in rows {
+            let old = reference.line(row).assumingMemoryBound(to: UInt32.self), new = line(row).assumingMemoryBound(to: UInt32.self)
+            hash = crc32(hash, (line(row) + columns.lowerBound * 4).assumingMemoryBound(to: UInt8.self), uInt(columns.count * 4))
+            var start = columns.lowerBound, end = columns.upperBound
+            guard memcmp(new + start, old + start, columns.count * 4) != 0 else { continue }
+            while new[start] == old[start] { start += 1 }
+            while new[end - 1] == old[end - 1] { end -= 1 }
+            left = min(left, start); right = max(right, end)
+            top = min(top, row); bottom = max(bottom, row + 1)
+        }
+        return Repaint.Tile(rows: top..<bottom, columns: left..<right, hash: UInt32(truncatingIfNeeded: hash))
+    }
+
+    private func connectedRepaint(from seed: Int, cells: [Int: Repaint.Tile], stride: Int, remaining: inout Set<Int>) -> Repaint? {
+        var region = [seed], visit = 0
+        var left = length, right = 0, top = count, bottom = 0
+        while visit < region.count {
+            let tile = region[visit], part = cells[tile]!
+            visit += 1
+            left = min(left, part.columns.lowerBound); right = max(right, part.columns.upperBound)
+            top = min(top, part.rows.lowerBound); bottom = max(bottom, part.rows.upperBound)
+            for neighbor in [tile - 1, tile + 1, tile - stride, tile + stride] where remaining.contains(neighbor) {
+                guard let next = cells[neighbor], part.connects(to: next) else { continue }
+                remaining.remove(neighbor)
+                region.append(neighbor)
+            }
+        }
+        guard right - left >= Self.tileSize, bottom - top >= Self.tileSize / 2 else { return nil }
+        return Repaint(rows: top..<bottom, columns: left..<right, tiles: region.sorted().map { cells[$0]! })
+    }
+
+    @discardableResult
+    func apply(_ repaints: [Repaint], to reference: Lines, copying: (Int, Range<Int>) -> Bool) -> IndexSet {
+        var touched = IndexSet()
+        for repaint in repaints {
+            for tile in repaint.tiles {
+                let bytes = tile.columns.lowerBound * 4 ..< tile.columns.upperBound * 4
+                for row in tile.rows where copying(row, bytes) {
+                    touched.insert(row)
+                }
+            }
+        }
+        for row in touched { reference.rehash(row) }
+        return touched
+    }
+
+    /// One flat color newly covering text or unbroken page background is an overlay, not evidence
+    /// of a loaded image. A bounded, already-flat placeholder can itself settle to a flat color.
+    func looksLikeCover(_ repaint: Repaint, over reference: Lines) -> Bool {
+        var colors = CoverColors()
+        for tile in repaint.tiles {
+            for row in tile.rows {
+                let old = reference.line(row).assumingMemoryBound(to: UInt32.self), new = line(row).assumingMemoryBound(to: UInt32.self)
+                guard colors.hasUniformCover(in: tile.columns, old: old, new: new) else { return false }
+            }
+        }
+        guard !colors.mixed, let before = colors.before else { return true }
+        let x = (repaint.columns.lowerBound + repaint.columns.upperBound) / 2, y = (repaint.rows.lowerBound + repaint.rows.upperBound) / 2
+        return [(x, repaint.rows.lowerBound - 1), (x, repaint.rows.upperBound), (repaint.columns.lowerBound - 1, y), (repaint.columns.upperBound, y)]
+            .allSatisfy { column, row in
+                column < 0 || column >= length || row < 0 || row >= count || reference.line(row).load(fromByteOffset: column * 4, as: UInt32.self) == before
+            }
+    }
+
+    nonisolated private struct CoverColors {
+        var before: UInt32?
+        var after: UInt32?
+        var mixed = false
+
+        mutating func hasUniformCover(in columns: Range<Int>, old: UnsafePointer<UInt32>, new: UnsafePointer<UInt32>) -> Bool {
+            for x in columns {
+                if let after, after != new[x] { return false }
+                after = new[x]
+                if let before, before != old[x] { mixed = true }
+                before = old[x]
+            }
+            return true
+        }
+    }
+
     /// Takes a view of `width` × `height` pixels as these lines: its rows, or its columns turned a quarter
     /// clockwise (each column then reads from the bottom up); past a window's rounded `corners`, filled.
     func fill(_ source: UnsafeRawPointer, bytesPerRow: Int, width: Int, height: Int, turned: Bool, corners: ViewCorners? = nil) {
@@ -113,16 +276,21 @@ nonisolated final class Lines {
                 if !kept[row] { memcpy(line(row), from, lineBytes) }
             }
         }
-        if let corners, !corners.isEmpty {
-            corners.fill(width: width, height: height) { x, y in turned ? line(x) + (height - 1 - y) * 4 : line(y) + x * 4 }
-            // Filled from the lines further in, which may have changed: hashed again.
-            if !turned {
-                let rows = corners.rows
-                for row in 0 ..< min(rows.top, count) { kept[row] = false }
-                for row in max(0, count - rows.bottom) ..< count { kept[row] = false }
-            }
-        }
+        if let corners, !corners.isEmpty { fillCorners(corners, width: width, height: height, turned: turned) }
         filled = true
+        rehashChangedLines()
+    }
+
+    private func fillCorners(_ corners: ViewCorners, width: Int, height: Int, turned: Bool) {
+        corners.fill(width: width, height: height) { x, y in turned ? line(x) + (height - 1 - y) * 4 : line(y) + x * 4 }
+        // Filled from the lines further in, which may have changed: hashed again.
+        guard !turned else { return }
+        let rows = corners.rows
+        for row in 0 ..< min(rows.top, count) { kept[row] = false }
+        for row in max(0, count - rows.bottom) ..< count { kept[row] = false }
+    }
+
+    private func rehashChangedLines() {
         for (band, range) in bands.enumerated() {
             for index in 0..<count where !kept[index] {
                 (hashes[band * count + index], plain[band * count + index]) = Self.hash(line(index), band: range)
@@ -191,10 +359,10 @@ nonisolated final class Lines {
     ) -> Comparison {
         let count = new.count
         let bandCount = new.bands.count
-        if memcmp(new.hashes, old.hashes, bandCount * count * 4) == 0 { return .same }
+        if memcmp(new.hashes, old.hashes, bandCount * count * 4) == 0 { return .same(uncontested: true) }
         // Each line that is not plain votes for the offset it is found at.
         let reach = count - minimumOverlap(count)
-        guard reach > 0 else { return still(new, old, offset: 0) ? .same : .lost }
+        guard reach > 0 else { return still(new, old, offset: 0) ? .same(uncontested: true) : .lost }
         var votes = [Int32](repeating: 0, count: 2 * count + 1)
         // Votes for moving at all: lines that stayed put (bars, a sidebar) say nothing about how far.
         var moved = 0
@@ -279,7 +447,7 @@ nonisolated final class Lines {
         why = "best offset \(best) with \(most) votes of \(moved) for moving, \(failure ?? behind ?? "verified false"), still \(isStill); telling line parts \(tellingNew) new, \(tellingOld) old"
         // Bands moved by an offset that then failed to line up: something scrolled, which is never still.
         if failure != nil { return .lost }
-        return isStill ? .same : .lost
+        return isStill ? .same(uncontested: most < 6) : .lost
     }
 
     /// The offset that holds best, by how many lines that say something agree in how many bands; or one nearly as

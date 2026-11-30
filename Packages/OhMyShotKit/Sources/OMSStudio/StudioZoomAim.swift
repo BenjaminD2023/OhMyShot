@@ -53,6 +53,7 @@ struct StudioZoomAim: View {
         }
         .focusable(chosen != nil)
         .focused($focused)
+        .onDeleteCommand { if focused { document.deleteSelection() } }
         .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow], phases: [.down, .repeat]) { press in
             guard let id = document.selectedZoom else { return .ignored }
             let step = press.modifiers.contains(.shift) ? Self.longStep : Self.step

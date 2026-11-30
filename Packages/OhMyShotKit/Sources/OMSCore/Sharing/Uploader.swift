@@ -66,27 +66,34 @@ public final class Uploader: Sendable {
         originalName: String? = nil,
         progress: (@Sendable (Double) -> Void)? = nil
     ) async throws -> UploadResult {
+        try await upload(fileAt: fileURL, to: destination, originalName: originalName, progress: progress, multipartSource: MultipartSource())
+    }
+
+    @concurrent
+    func upload(
+        fileAt fileURL: URL, to destination: UploadDestination, originalName: String? = nil,
+        progress: (@Sendable (Double) -> Void)? = nil, multipartSource: MultipartSource, isProbe: Bool = false
+    ) async throws -> UploadResult {
         let lease = resources.acquire(.upload)
         defer { lease.end() }
 
-        let attributes = try? FileManager.default.attributesOfItem(atPath: fileURL.path(percentEncoded: false))
-        guard let size = (attributes?[.size] as? NSNumber)?.int64Value else { throw UploadError.fileUnreadable }
-        let name = UploadNaming.name(for: fileURL, originalName: originalName, naming: destination.fileNaming)
+        let name = isProbe ? fileURL.lastPathComponent : UploadNaming.name(for: fileURL, originalName: originalName, naming: destination.fileNaming)
 
         let session = URLSession(configuration: makeConfiguration())
         defer { session.finishTasksAndInvalidate() }
         let transport = Transport(session: session, progress: progress)
 
-        Log.upload.notice("Upload to \(destination.kindName, privacy: .public) started, \(size, privacy: .public) bytes")
+        Log.upload.notice("Upload to \(destination.kindName, privacy: .public) started")
         do {
             let result: UploadResult
             switch destination.configuration {
             case .s3(let settings):
-                result = try await uploadToS3(fileURL, size: size, name: name, destination: destination, settings: settings, transport: transport)
+                result = try await uploadToS3(fileURL, name: name, destination: destination, settings: settings, transport: transport,
+                                              multipartSource: multipartSource, isProbe: isProbe)
             case .webDAV(let settings):
-                result = try await uploadToWebDAV(fileURL, name: name, destination: destination, settings: settings, transport: transport)
+                result = try await uploadToWebDAV(fileURL, name: name, destination: destination, settings: settings, transport: transport, isProbe: isProbe)
             case .customHTTP(let settings):
-                result = try await uploadWithCustomHTTP(fileURL, size: size, name: name, destination: destination, settings: settings, transport: transport)
+                result = try await uploadWithCustomHTTP(fileURL, name: name, destination: destination, settings: settings, transport: transport, isProbe: isProbe)
             }
             Log.upload.notice("Upload to \(destination.kindName, privacy: .public) finished")
             return result
@@ -108,6 +115,9 @@ public final class Uploader: Sendable {
         guard let key = record.remoteKey else {
             throw UploadError.invalidConfiguration(String(localized: "this kind of destination can’t delete files itself", bundle: .module))
         }
+        guard let identity = record.storageIdentity, record.destinationID == destination.id, identity == destination.storageIdentity else {
+            throw UploadError.invalidConfiguration(String(localized: "The original storage location can’t be verified. No file was deleted.", bundle: .module))
+        }
         let lease = resources.acquire(.upload)
         defer { lease.end() }
         let session = URLSession(configuration: makeConfiguration())
@@ -128,6 +138,11 @@ public final class Uploader: Sendable {
     // MARK: Helpers shared by the backends
 
     func secret(_ field: String, of destination: UploadDestination) throws -> String {
+        if field == SecretField.webDAVPassword, case .webDAV(let settings) = destination.configuration {
+            guard let origin = UploadAddress.origin(settings.baseURL),
+                  let value = StoredWebDAVPassword.read(at: origin, id: destination.id, from: secrets) else { throw UploadError.secretMissing(field: field) }
+            return value
+        }
         guard let value = secrets.secret(field, of: destination.id) else { throw UploadError.secretMissing(field: field) }
         return value
     }
@@ -213,6 +228,18 @@ private final class ProgressDelegate: NSObject, URLSessionTaskDelegate, Sendable
 
     init(report: (@Sendable (Double) -> Void)?) {
         self.report = report
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
+        guard task.originalRequest?.httpMethod != "DELETE" else { completionHandler(nil); return }
+        if task.originalRequest?.value(forHTTPHeaderField: "Authorization") != nil,
+           let from = task.originalRequest?.url, let to = request.url,
+           UploadAddress.origin(from) != UploadAddress.origin(to) {
+            completionHandler(nil)
+        } else {
+            completionHandler(request)
+        }
     }
 
     func urlSession(

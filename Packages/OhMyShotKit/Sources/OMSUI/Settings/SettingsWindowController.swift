@@ -50,6 +50,7 @@ extension SettingsTab {
 /// What the settings screens read and change.
 public struct SettingsDependencies {
     public let settings: SettingsStore
+    public let customShortcuts: CustomCaptureShortcutStore
     public let permissions: PermissionCenter
     public let urlScheme: String
     public let relaunch: () -> Void
@@ -159,6 +160,7 @@ public struct SettingsDependencies {
 
     public init(
         settings: SettingsStore,
+        customShortcuts: CustomCaptureShortcutStore? = nil,
         permissions: PermissionCenter,
         urlScheme: String,
         relaunch: @escaping () -> Void,
@@ -175,6 +177,7 @@ public struct SettingsDependencies {
         acknowledgments: URL? = nil
     ) {
         self.settings = settings
+        self.customShortcuts = customShortcuts ?? CustomCaptureShortcutStore()
         self.permissions = permissions
         self.urlScheme = urlScheme
         self.relaunch = relaunch
@@ -343,17 +346,27 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
         if dependencies.acknowledgments == nil {
             hidden.insert(String(localized: "Acknowledgments", bundle: .module))
         }
-        let hasDestination = !dependencies.destinations.destinations.isEmpty
+        let hasDestination = dependencies.destinations.defaultDestination != nil
+        if !hasDestination { hidden.insert(String(localized: "Upload", bundle: .module)) }
+        hidden.formUnion(hiddenShortcutTitles(for: dependencies, hasDestination: hasDestination))
+        return hidden
+    }
+
+    private static func hiddenShortcutTitles(for dependencies: SettingsDependencies, hasDestination: Bool) -> Set<String> {
         let hasFormulaPack = dependencies.modelPacks?.installedFolder(of: ModelPackCatalog.ppFormulaNetPlusL) != nil
             && dependencies.settings.isModelPackEnabled(ModelPackCatalog.ppFormulaNetPlusL.id)
+        var hidden = Set<String>()
         for shortcut in CaptureShortcut.allCases where shortcut.isAvailable {
-            let shown = (!shortcut.needsUploadDestination || hasDestination || KeyboardShortcuts.getShortcut(for: shortcut.name) != nil)
-                && (!shortcut.needsFormulaPack || hasFormulaPack || KeyboardShortcuts.getShortcut(for: shortcut.name) != nil)
-            if !shown {
+            if !shows(shortcut, hasDestination: hasDestination, hasFormulaPack: hasFormulaPack) {
                 hidden.insert(shortcut.title)
             }
         }
         return hidden
+    }
+
+    private static func shows(_ shortcut: CaptureShortcut, hasDestination: Bool, hasFormulaPack: Bool) -> Bool {
+        (!shortcut.needsUploadDestination || hasDestination || KeyboardShortcuts.getShortcut(for: shortcut.name) != nil)
+            && (!shortcut.needsFormulaPack || hasFormulaPack || KeyboardShortcuts.getShortcut(for: shortcut.name) != nil)
     }
 
     private static func makeContent(
@@ -393,7 +406,12 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
                 records: dependencies.uploadRecords, actions: dependencies.recordActions
             ))
         case .shortcuts:
-            host(ShortcutsSettingsView(destinations: dependencies.destinations) { [modelPacks = dependencies.modelPacks, settings = dependencies.settings] in
+            host(ShortcutsSettingsView(
+                settings: dependencies.settings,
+                customShortcuts: dependencies.customShortcuts,
+                destinations: dependencies.destinations,
+                backgrounds: dependencies.backgrounds
+            ) { [modelPacks = dependencies.modelPacks, settings = dependencies.settings] in
                 modelPacks?.installedFolder(of: ModelPackCatalog.ppFormulaNetPlusL) != nil
                     && settings.isModelPackEnabled(ModelPackCatalog.ppFormulaNetPlusL.id)
             })

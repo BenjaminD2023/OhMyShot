@@ -9,6 +9,7 @@ import OMSDesign
 /// Reduce Transparency on, the capsule is a solid window-colored panel instead.
 final class AllInOneBar: NSView {
     enum Choice: CaseIterable {
+        case auto
         case area
         case window
         case fullscreen
@@ -31,7 +32,7 @@ final class AllInOneBar: NSView {
             case .scroll: "s"
             case .record: "r"
             case .measure: "m"
-            case .cancel: nil
+            case .auto, .cancel: nil
             }
         }
 
@@ -47,7 +48,7 @@ final class AllInOneBar: NSView {
             case .text: .text
             case .scroll: .scroll
             case .record: .record
-            case .area, .window, .fullscreen, .measure, .cancel: nil
+            case .auto, .area, .window, .fullscreen, .measure, .cancel: nil
             }
         }
 
@@ -79,7 +80,7 @@ final class AllInOneBar: NSView {
     private let backing = NSView()
     private var buttons: [Choice: BarButton] = [:]
     private let modesDivider = NSBox()
-    private var selected: Choice = .area
+    private var selected: Set<Choice> = [.area]
     /// All-In-One's purpose for the next area, shown as a second on-state beside the area or window.
     private var purpose: Choice?
     private var hovered: Choice?
@@ -111,7 +112,8 @@ final class AllInOneBar: NSView {
         stack.edgeInsets = NSEdgeInsets(top: Self.inset, left: Self.inset, bottom: Self.inset, right: Self.inset)
         stack.addArrangedSubview(handle)
         handle.onMove = { [weak self] delta, point in self?.onMove?(delta, point) }
-        for choice in [Choice.area, .window, .fullscreen] {
+        stack.makeRoom()
+        for choice in [Choice.auto, .area, .window, .fullscreen] {
             stack.addArrangedSubview(makeButton(choice))
         }
         modesDivider.boxType = .separator
@@ -166,7 +168,7 @@ final class AllInOneBar: NSView {
         setAccessibilityElement(true)
         setAccessibilityRole(.toolbar)
         setAccessibilityLabel(String(localized: "Capture modes", bundle: .module))
-        applyAppearance()
+        restyle()
     }
 
     @available(*, unavailable)
@@ -210,23 +212,24 @@ final class AllInOneBar: NSView {
     /// tooltips name them.
     func showModes(_ shows: Bool) {
         stack.rearrange(in: stack.frame) {
-            for choice in [Choice.text, .scroll, .record, .measure] { buttons[choice]?.isHidden = !shows }
+            for choice in [Choice.auto, .text, .scroll, .record, .measure] { buttons[choice]?.isHidden = !shows }
             modesDivider.isHidden = !shows
         }
-        setHelp(shows ? String(localized: "Drag to capture an area (A)", bundle: .module)
+        setHelp(shows ? String(localized: "Select only an area (A)", bundle: .module)
             : String(localized: "Drag to capture an area", bundle: .module), for: .area)
         setHelp(shows ? String(localized: "Capture this whole screen (F)", bundle: .module)
             : String(localized: "Capture this whole screen", bundle: .module), for: .fullscreen)
         needsLayout = true
     }
 
-    /// Window means an app preview for independent captures, direct pointing for visible-region tools. W chooses it
-    /// whenever `takesW`: All-In-One's Text and Scrolling point at a window with it as with Space.
-    func usesWindowPreview(_ usesPreview: Bool, takesW: Bool) {
-        let help = if usesPreview {
+    /// Window opens the picker for independent captures and points directly for visible-region tools.
+    func usesWindowPreview(_ usesPreview: Bool, allInOne: Bool) {
+        let help = if purpose == .text || purpose == .scroll {
+            String(localized: "Select a window on screen (W)", bundle: .module)
+        } else if allInOne {
+            String(localized: "Open the window chooser (W)", bundle: .module)
+        } else if usesPreview {
             String(localized: "All Windows (W) · Space selects on screen", bundle: .module)
-        } else if takesW {
-            String(localized: "Click a window to capture it (W or Space)", bundle: .module)
         } else {
             String(localized: "Click a window to capture it (Space)", bundle: .module)
         }
@@ -243,11 +246,29 @@ final class AllInOneBar: NSView {
         buttons[choice]?.toolTip
     }
 
-    /// Marks how the next capture is chosen: an area or a window (the screen is taken at once, never held).
-    func select(_ choice: Choice) {
-        guard choice == .area || choice == .window else { return }
-        selected = choice
+    /// Automatic selection can highlight both its mode and the window under the pointer.
+    func select(_ choice: Choice, highlightingWindow: Bool = false) {
+        guard choice == .auto || choice == .area || choice == .window else { return }
+        let next: Set<Choice> = choice == .auto && highlightingWindow ? [.auto, .window] : [choice]
+        guard next != selected else { return }
+        selected = next
         restyle()
+    }
+
+    #if DEBUG
+    func debugClick(_ choice: Choice) {
+        buttons[choice]?.performClick(nil)
+    }
+    #endif
+
+    private(set) var areaOnly = false
+
+    func markAreaOnly(_ locked: Bool) {
+        guard locked != areaOnly, let button = buttons[.area] else { return }
+        areaOnly = locked
+        let symbol = locked ? "lock" : "rectangle.dashed"
+        button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: 13, weight: .medium))
     }
 
     /// Marks what All-In-One's next area is for (text, scrolling, recording), apart from how it is chosen; nil for
@@ -269,7 +290,7 @@ final class AllInOneBar: NSView {
 
     private func restyle() {
         for (candidate, button) in buttons where candidate != .cancel {
-            let isSelected = candidate == selected || candidate == purpose
+            let isSelected = selected.contains(candidate) || candidate == purpose
             button.state = isSelected ? .on : .off
             // The symbol carries the accent; the label stays in the label color so it reads on any tint.
             button.contentTintColor = isSelected ? .controlAccentColor : .labelColor
@@ -305,7 +326,7 @@ final class AllInOneBar: NSView {
                 : NSColor.separatorColor.cgColor
             let (highlight, hover) = CapsuleBar.chipFills(dark: dark, increasedContrast: contrast)
             for (candidate, button) in buttons {
-                button.layer?.backgroundColor = (candidate == selected || candidate == purpose) && candidate != .cancel ? highlight
+                button.layer?.backgroundColor = (selected.contains(candidate) || candidate == purpose) && candidate != .cancel ? highlight
                     : candidate == hovered ? hover
                     : .clear
             }
@@ -314,24 +335,7 @@ final class AllInOneBar: NSView {
     }
 
     private func makeButton(_ choice: Choice) -> NSButton {
-        let (symbol, title, help): (String, String, String) = switch choice {
-        case .area:
-            ("rectangle.dashed", String(localized: "Area", bundle: .module), String(localized: "Drag to capture an area", bundle: .module))
-        case .window:
-            ("macwindow", String(localized: "Window", bundle: .module), String(localized: "All Windows (W) · Space selects on screen", bundle: .module))
-        case .fullscreen:
-            ("display", String(localized: "Screen", bundle: .module), String(localized: "Capture this whole screen", bundle: .module))
-        case .text:
-            ("text.viewfinder", String(localized: "Text", bundle: .module), String(localized: "Drag over text to copy it (O)", bundle: .module))
-        case .scroll:
-            ("arrow.up.and.down.text.horizontal", String(localized: "Scrolling", bundle: .module), String(localized: "Drag over the part that scrolls to capture all of it (S)", bundle: .module))
-        case .record:
-            ("record.circle", String(localized: "Record", bundle: .module), String(localized: "Drag over an area to record it (R)", bundle: .module))
-        case .measure:
-            ("ruler", String(localized: "Measure", bundle: .module), String(localized: "Point at something to measure it (M)", bundle: .module))
-        case .cancel:
-            ("xmark", String(localized: "Cancel", bundle: .module), String(localized: "Cancel (Esc)", bundle: .module))
-        }
+        let (symbol, title, help) = buttonLabels(for: choice)
         let image = NSImage(systemSymbolName: symbol, accessibilityDescription: title)?
             .withSymbolConfiguration(.init(pointSize: 13, weight: .medium))
         let button = BarButton(title: title, image: image ?? NSImage(), target: self, action: #selector(clicked(_:)))
@@ -363,16 +367,40 @@ final class AllInOneBar: NSView {
         case .text, .scroll, .record, .measure:
             // As wide as their labels plus the chips' padding, so the gaps on both sides of the separator match.
             button.widthAnchor.constraint(equalToConstant: ceil(button.intrinsicContentSize.width) + 22).isActive = true
-        case .area, .window, .fullscreen:
+        case .auto, .area, .window, .fullscreen:
             button.widthAnchor.constraint(greaterThanOrEqualToConstant: 84).isActive = true
         }
         buttons[choice] = button
         return button
     }
 
+    private func buttonLabels(for choice: Choice) -> (symbol: String, title: String, help: String) {
+        switch choice {
+        case .auto:
+            ("cursorarrow", String(localized: "Auto", bundle: .module), String(localized: "Select windows or areas automatically (Space)", bundle: .module))
+        case .area:
+            ("rectangle.dashed", String(localized: "Area", bundle: .module), String(localized: "Drag to capture an area", bundle: .module))
+        case .window:
+            ("macwindow", String(localized: "Window", bundle: .module), String(localized: "All Windows (W) · Space selects on screen", bundle: .module))
+        case .fullscreen:
+            ("display", String(localized: "Screen", bundle: .module), String(localized: "Capture this whole screen", bundle: .module))
+        case .text:
+            ("text.viewfinder", String(localized: "Text", bundle: .module), String(localized: "Drag over text to copy it (O)", bundle: .module))
+        case .scroll:
+            ("arrow.up.and.down.text.horizontal", String(localized: "Scrolling", bundle: .module), String(localized: "Drag over the part that scrolls to capture all of it (S)", bundle: .module))
+        case .record:
+            ("record.circle", String(localized: "Record", bundle: .module), String(localized: "Drag over an area to record it (R)", bundle: .module))
+        case .measure:
+            ("ruler", String(localized: "Measure", bundle: .module), String(localized: "Point at something to measure it (M)", bundle: .module))
+        case .cancel:
+            ("xmark", String(localized: "Cancel", bundle: .module), String(localized: "Cancel (Esc)", bundle: .module))
+        }
+    }
+
     @objc private func clicked(_ sender: NSButton) {
         guard let choice = buttons.first(where: { $0.value === sender })?.key else { return }
         onSelect?(choice)
+        restyle()
     }
 
     @objc private func hideClicked() { onHide?() }

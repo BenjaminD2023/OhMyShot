@@ -33,6 +33,7 @@ nonisolated public final class PictureStore: @unchecked Sendable {
     public static let backgroundLimit = 4096
     /// Combined images keep every pixel they have, up to this.
     public static let imageLimit = 16384
+    static let importedPrefix = "imported-"
 
     public let directory: URL
     private let lock = NSLock()
@@ -44,8 +45,8 @@ nonisolated public final class PictureStore: @unchecked Sendable {
     }
 
     /// Copies the picture at `url` into the folder; returns the name it is kept under.
-    public func add(_ url: URL) throws -> String {
-        try add(Data(contentsOf: url), fileExtension: url.pathExtension)
+    public func add(_ url: URL, prefix: String = "") throws -> String {
+        try add(Data(contentsOf: url), fileExtension: url.pathExtension, prefix: prefix)
     }
 
     /// Keeps encoded picture data (PNG, JPEG, HEIC, TIFF…); returns the name it is kept under, which starts with
@@ -58,6 +59,8 @@ nonisolated public final class PictureStore: @unchecked Sendable {
         let suffix = fileExtension.isEmpty ? "png" : fileExtension.lowercased()
         let name = prefix + String(format: "%016llx", digest) + "." + suffix
         let destination = url(named: name)
+        lock.lock()
+        defer { lock.unlock() }
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         if FileManager.default.fileExists(atPath: destination.path(percentEncoded: false)) {
             // Added again: as new to `removeUnused` as a picture just made.
@@ -73,20 +76,30 @@ nonisolated public final class PictureStore: @unchecked Sendable {
     /// many went.
     @discardableResult
     public func removeUnused(prefix: String, used: Set<String>, olderThan age: TimeInterval, now: Date = .now) -> Int {
+        lock.lock()
+        defer { lock.unlock() }
         guard !prefix.isEmpty, let names = try? FileManager.default.contentsOfDirectory(atPath: directory.path(percentEncoded: false)) else { return 0 }
         var removed = 0
         for name in names where name.hasPrefix(prefix) && !used.contains(name) {
             let file = url(named: name)
-            let added = (try? file.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? now
+            guard let values = try? file.resourceValues(forKeys: [.contentModificationDateKey, .isRegularFileKey, .isSymbolicLinkKey]),
+                  values.isRegularFile == true, values.isSymbolicLink != true, let added = values.contentModificationDate else { continue }
             guard now.timeIntervalSince(added) > age else { continue }
             if (try? FileManager.default.removeItem(at: file)) != nil { removed += 1 }
         }
+        if removed > 0 { cache.removeAllObjects() }
         return removed
     }
 
+    /// Sweeps only pasted or dropped pictures. Include History documents, presets and open sessions' retained picture names.
+    @discardableResult
+    public func removeUnusedImported(keeping names: Set<String>, olderThan age: TimeInterval = 600, now: Date = .now) -> Int {
+        removeUnused(prefix: Self.importedPrefix, used: names, olderThan: age, now: now)
+    }
+
     /// Keeps an image, as PNG; returns the name it is kept under.
-    public func add(_ image: CGImage) throws -> String {
-        try add(ImageExporter.encoded(image, as: .png), fileExtension: "png")
+    public func add(_ image: CGImage, prefix: String = "") throws -> String {
+        try add(ImageExporter.encoded(image, as: .png), fileExtension: "png", prefix: prefix)
     }
 
     public func url(named name: String) -> URL {
@@ -131,7 +144,7 @@ nonisolated public final class PictureStore: @unchecked Sendable {
             ] as CFDictionary)
         else { return nil }
         lock.lock()
-        cache.setObject(image, forKey: key, cost: image.bytesPerRow * image.height)
+        if contains(name) { cache.setObject(image, forKey: key, cost: image.bytesPerRow * image.height) }
         lock.unlock()
         return image
     }

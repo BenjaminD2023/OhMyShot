@@ -396,7 +396,8 @@ struct CloudReaderTests {
         let resources = ActiveResources()
         let reader = CloudReader(secrets: secrets, resources: resources, sessionConfiguration: CloudStubProtocol.configuration)
         let model = CloudModel(kind: .anthropic, name: "Claude", address: "https://api.anthropic.com", model: "claude-opus-5-5")
-        try secrets.setSecret("sk-ant-test", field: CloudModelStore.keyField, of: model.id)
+        let field = try #require(CloudModelStore.keyField(for: model))
+        try secrets.setSecret("sk-ant-test", field: field, of: model.id)
         let body = """
         event: message_start
         data: {"type":"message_start","message":{"model":"claude-opus-5-5","usage":{"input_tokens":70}}}
@@ -482,11 +483,18 @@ struct CloudReaderTests {
         let resources = ActiveResources()
         let reader = CloudReader(secrets: secrets, resources: resources, sessionConfiguration: CloudStubProtocol.configuration)
         let model = CloudModel(kind: .openAICompatible, name: "E", address: "https://\(host)/v1", model: "m")
+        CloudStubProtocol.install(host: host, .init(status: 401, body: #"{"error":{"message":"Incorrect API key provided","type":"invalid_request_error"}}"#))
         await #expect(throws: CloudReadingError.keyMissing) { try await reader.read(try picture(), with: model) }
 
-        try secrets.setSecret("bad", field: CloudModelStore.keyField, of: model.id)
-        CloudStubProtocol.install(host: host, .init(status: 401, body: #"{"error":{"message":"Incorrect API key provided","type":"invalid_request_error"}}"#))
+        try secrets.setSecret("legacy", field: CloudModelStore.keyField, of: model.id)
+        await #expect(throws: CloudReadingError.keyMissing) { try await reader.read(try picture(), with: model) }
+        #expect(CloudStubProtocol.requests(host: host).isEmpty)
+
+        let field = try #require(CloudModelStore.keyField(for: model))
+        try secrets.setSecret("bad", field: field, of: model.id)
         await #expect(throws: CloudReadingError.keyRejected("Incorrect API key provided")) { try await reader.read(try picture(), with: model) }
+        let sent = try #require(CloudStubProtocol.requests(host: host).first)
+        #expect(sent.request.value(forHTTPHeaderField: "Authorization") == "Bearer bad")
         #expect(resources.isIdle)
     }
 
@@ -502,7 +510,8 @@ struct CloudReaderTests {
         let resources = ActiveResources()
         let reader = CloudReader(secrets: secrets, resources: resources, sessionConfiguration: CloudStubProtocol.configuration)
         let model = CloudModel(kind: .openAICompatible, name: "S", address: "https://\(host)/v1", model: "m")
-        try secrets.setSecret("k", field: CloudModelStore.keyField, of: model.id)
+        let field = try #require(CloudModelStore.keyField(for: model))
+        try secrets.setSecret("k", field: field, of: model.id)
         CloudStubProtocol.install(host: host, .init(status: 0, body: ""))
         let image = try picture()
         let task = Task { try await reader.read(image, with: model) }
@@ -529,6 +538,7 @@ struct CloudModelStoreTests {
         #expect(store.model == nil && store.usableModel == nil)
         store.choose(.anthropic)
         let claude = try #require(store.model)
+        let field = try #require(CloudModelStore.keyField(for: claude))
         #expect(claude.model == "claude-opus-5-5")
         // Without its key it can't read yet.
         #expect(store.usableModel == nil)
@@ -539,60 +549,75 @@ struct CloudModelStoreTests {
         #expect(saved.contains("claude-opus-5-5"))
         #expect(!saved.contains("sk-ant-secret"))
 
-        // Edited, it keeps its key; an empty key keeps the saved one.
+        // Changing the model name keeps its origin and key; an empty key keeps the saved one.
+        store.readsInPanel = true
+        store.readsCaptureText = true
         var edited = claude
         edited.model = "claude-sonnet-5-5"
         store.update(edited)
         try store.setKey("  ")
-        #expect(secrets.secret(CloudModelStore.keyField, of: claude.id) == "sk-ant-secret")
+        #expect(secrets.secret(field, of: claude.id) == "sk-ant-secret")
+        #expect(secrets.secret(CloudModelStore.keyField, of: claude.id) == nil)
+        #expect(store.readsInPanel && store.captureTextModel == edited)
         #expect(CloudModelStore(defaults: defaults, secrets: secrets).model == edited)
+
+        edited.address = "https://another.example/v1"
+        store.update(edited)
+        #expect(!store.hasKey && store.usableModel == nil)
+        #expect(!store.readsInPanel && !store.readsCaptureText)
     }
 
     @Test func switchingServicesOrOffPreservesKeysAndClearKeyRemovesActiveKey() throws {
         let (store, defaults, secrets, cleanup) = try makeStore()
         defer { cleanup() }
         store.choose(.anthropic)
-        let claudeID = try #require(store.model?.id)
+        let claude = try #require(store.model)
+        let claudeField = try #require(CloudModelStore.keyField(for: claude))
         try store.setKey("k1")
         store.readsInPanel = true
         store.readsCaptureText = true
 
         store.choose(.qwen)
-        let qwenID = try #require(store.model?.id)
-        #expect(store.model?.model == "qwen3-vl-plus")
+        let qwen = try #require(store.model)
+        let qwenField = try #require(CloudModelStore.keyField(for: qwen))
+        #expect(qwen.model == "qwen3-vl-plus")
         #expect(!store.hasKey)
         // Claude's key is preserved in Keychain when switching to Qwen.
-        #expect(secrets.secret(CloudModelStore.keyField, of: claudeID) == "k1")
-        #expect(store.readsCaptureText)
+        #expect(secrets.secret(claudeField, of: claude.id) == "k1")
+        #expect(!store.readsInPanel && !store.readsCaptureText)
         try store.setKey("k2")
         #expect(store.hasKey)
+        #expect(!store.readsInPanel && store.captureTextModel == nil)
 
         // Switching Off preserves both keys while clearing active toggles.
+        store.readsInPanel = true
+        store.readsCaptureText = true
         store.choose(nil)
         #expect(store.model == nil)
         #expect(!store.hasKey)
         #expect(!store.readsInPanel && !store.readsCaptureText)
-        #expect(secrets.secret(CloudModelStore.keyField, of: claudeID) == "k1")
-        #expect(secrets.secret(CloudModelStore.keyField, of: qwenID) == "k2")
+        #expect(secrets.secret(claudeField, of: claude.id) == "k1")
+        #expect(secrets.secret(qwenField, of: qwen.id) == "k2")
 
         // Switching back to Claude restores its model and saved key.
         store.choose(.anthropic)
-        #expect(store.model?.id == claudeID)
+        #expect(store.model?.id == claude.id)
         #expect(store.hasKey)
-        #expect(store.usableModel?.id == claudeID)
+        #expect(store.usableModel?.id == claude.id)
+        #expect(!store.readsInPanel && !store.readsCaptureText)
 
         // Explicit clearKey removes only the active service's key.
         store.clearKey()
         #expect(!store.hasKey)
         #expect(store.usableModel == nil)
-        #expect(secrets.secret(CloudModelStore.keyField, of: claudeID) == nil)
-        #expect(secrets.secret(CloudModelStore.keyField, of: qwenID) == "k2")
+        #expect(secrets.secret(claudeField, of: claude.id) == nil)
+        #expect(secrets.secret(qwenField, of: qwen.id) == "k2")
 
         let reopened = CloudModelStore(defaults: defaults, secrets: secrets)
-        #expect(reopened.model?.id == claudeID && !reopened.hasKey)
+        #expect(reopened.model?.id == claude.id && !reopened.hasKey)
     }
 
-    @Test func theFirstCutsModelUsedLastIsKeptWithItsKey() throws {
+    @Test func theFirstCutsModelUsedLastIsKeptButItsUnscopedKeyIsNotUsed() throws {
         let suite = "OMSCoreTests-\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -608,12 +633,20 @@ struct CloudModelStoreTests {
         let store = CloudModelStore(defaults: defaults, secrets: secrets)
         #expect(store.model?.id == claude.id)
         #expect(store.model?.preset == .anthropic)
-        #expect(store.hasKey)
-        #expect(store.usableModel != nil)
+        #expect(!store.hasKey && store.usableModel == nil)
+        #expect(!store.readsInPanel && !store.readsCaptureText)
+        let field = try #require(CloudModelStore.keyField(for: claude))
+        #expect(secrets.secret(field, of: claude.id) == nil)
+        #expect(secrets.secret(CloudModelStore.keyField, of: qwen.id) == nil)
         #expect(secrets.count == 1)
         #expect(defaults.object(forKey: "cloudModels") == nil && defaults.object(forKey: "cloudModelPreferred") == nil && defaults.object(forKey: "cloudModelsAgreed") == nil)
         // Opened again, it stays as it is.
-        #expect(CloudModelStore(defaults: defaults, secrets: secrets).model?.id == claude.id)
+        let reopened = CloudModelStore(defaults: defaults, secrets: secrets)
+        #expect(reopened.model?.id == claude.id && !reopened.hasKey)
+        try reopened.setKey("reentered")
+        #expect(reopened.usableModel?.id == claude.id)
+        #expect(secrets.secret(field, of: claude.id) == "reentered")
+        #expect(secrets.secret(CloudModelStore.keyField, of: claude.id) == nil)
         #expect(CloudModelStore.preset(of: qwen) == .qwen)
         #expect(CloudModelStore.preset(of: CloudModel(kind: .openAICompatible, name: "", address: "https://openrouter.ai/api/v1", model: "m")) == .other)
     }

@@ -225,8 +225,8 @@ struct CaptureLauncherView: View {
                     .scrollBounceBehavior(.basedOnSize)
                     .frame(width: 420)
                     .frame(maxHeight: maxHeight)
-                    .onChange(of: highlight.cell) { _, cell in
-                        if highlight.fromKeys, let cell { proxy.scrollTo(cell) }
+                    .onChange(of: highlight.fromKeys ? highlight.cell : nil) { _, cell in
+                        if let cell { proxy.scrollTo(cell) }
                     }
             }
             .coordinateSpace(.named(Self.space))
@@ -355,6 +355,7 @@ private struct LauncherTile: View {
             .disabled(!isEnabled)
             .help(title)
             .accessibilityLabel(Text(verbatim: title))
+            .modifier(LauncherCommandFocus(selected: isRinged, title: title))
             if let shortcut = entry.shortcut {
                 ShortcutButton(shortcut: shortcut, title: title) { editShortcut(shortcut) }
                     .padding(.horizontal, 4).padding(.bottom, 7)
@@ -492,11 +493,35 @@ private struct LauncherRow: View {
         }
         .buttonStyle(LauncherButtonStyle(cornerRadius: 6, filled: emphasized, highlighted: isHighlighted, ringed: isRinged))
         .disabled(!isEnabled)
+        .modifier(LauncherCommandFocus(selected: isRinged, title: title))
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(CaptureLauncherView.space)) } action: { frame = $0 }
         .onHover { hover($0 && isEnabled) }
         .onChange(of: presses) { if isHighlighted, isEnabled { press() } }
         .help(title)
         .commandKey(entry.keyEquivalent)
+    }
+}
+
+private struct LauncherCommandFocus: ViewModifier {
+    let selected: Bool
+    let title: String
+    @FocusState private var focused: Bool
+    @AccessibilityFocusState(for: .voiceOver) private var voiceOverFocused: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .focused($focused)
+            .accessibilityFocused($voiceOverFocused)
+            .accessibilityAddTraits(selected ? .isSelected : [])
+            .onChange(of: selected, initial: true) { _, selected in
+                guard selected else { return }
+                focused = true
+                if voiceOverFocused {
+                    VoiceOver.announce(title)
+                } else {
+                    voiceOverFocused = true
+                }
+            }
     }
 }
 

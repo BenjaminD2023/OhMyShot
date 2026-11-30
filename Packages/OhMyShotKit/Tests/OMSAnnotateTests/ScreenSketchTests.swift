@@ -12,6 +12,30 @@ struct ScreenSketchTests {
         ScreenSketchController(defaults: UserDefaults(suiteName: "ohmyshot.tests.sketch.\(UUID().uuidString)")!)
     }
 
+    @Test func fadedLaserPausesWhileHeldAndRestartsOnMotion() throws {
+        let controller = makeController()
+        let view = controller.debugAttachBoard(frame: CGRect(x: -9000, y: -9000, width: 400, height: 300))
+        defer { controller.stop() }
+        controller.choose(.laser)
+        let start = ProcessInfo.processInfo.systemUptime
+        func event(_ type: NSEvent.EventType, x: CGFloat, time: TimeInterval) throws -> NSEvent {
+            try #require(NSEvent.mouseEvent(with: type, location: CGPoint(x: x, y: 50), modifierFlags: [], timestamp: start + time,
+                windowNumber: view.window?.windowNumber ?? 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+        }
+        view.mouseDown(with: try event(.leftMouseDown, x: 20, time: 0))
+        #expect(view.frames == nil)
+        view.mouseDragged(with: try event(.leftMouseDragged, x: 40, time: 0.02))
+        #expect(view.frames != nil)
+        view.refreshLaser(at: start + 1)
+        #expect(view.frames == nil)
+        view.mouseDragged(with: try event(.leftMouseDragged, x: 60, time: 1.1))
+        view.refreshLaser(at: start + 1.11)
+        #expect(view.frames != nil)
+        view.mouseUp(with: try event(.leftMouseUp, x: 60, time: 1.12))
+        view.refreshLaser(at: start + 2)
+        #expect(view.frames == nil)
+    }
+
     @Test func theBarIsACapsuleOfRoundChipsMarkingTheToolInHand() {
         let controller = makeController()
         controller.choose(.arrow)
@@ -61,8 +85,11 @@ struct ScreenSketchTests {
             panel.orderOut(nil)
             panel.close()
         }
-        try await Task.sleep(for: .milliseconds(200))
-        #expect(NSWindow.windowNumber(at: CGPoint(x: frame.midX, y: frame.midY), belowWindowWithWindowNumber: 0) == panel.windowNumber)
+        let point = CGPoint(x: frame.midX, y: frame.midY)
+        for _ in 0..<100 where NSWindow.windowNumber(at: point, belowWindowWithWindowNumber: 0) != panel.windowNumber {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        #expect(NSWindow.windowNumber(at: point, belowWindowWithWindowNumber: 0) == panel.windowNumber)
     }
 
     /// The pen, arrow, box, oval, and counter show the editor's own symbols and names; the laser has its own.

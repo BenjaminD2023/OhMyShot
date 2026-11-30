@@ -6,12 +6,12 @@ import Testing
 /// Scrolling capture's stitching, on made-up pages scrolled as a person would: the picture must be the page
 /// itself, pixel for pixel, with what stays put on screen kept once.
 struct ScrollStitcherTests {
-    private static let space = CGColorSpace(name: CGColorSpace.sRGB)!
-    private static let white: UInt32 = 0xFFFF_FFFF
+    static let space = CGColorSpace(name: CGColorSpace.sRGB)!
+    static let white: UInt32 = 0xFFFF_FFFF
 
     /// A page of made-up text: lines of word-like marks on white, each row a little different, blank rows
     /// between the lines. Pixels are BGRA in memory, 0xAARRGGBB as numbers.
-    private struct Page {
+    struct Page {
         let width: Int
         let height: Int
         var pixels: [UInt32]
@@ -55,7 +55,7 @@ struct ScrollStitcherTests {
 
     /// A view of `page` scrolled to `offset` (rows, or columns when `sideways`), `size` long along the
     /// scroll, with bars that stay put over its ends and anything else drawn over it.
-    private static func view(
+    static func view(
         _ page: Page, at offset: Int, size: Int, sideways: Bool = false, header: Int = 0, footer: Int = 0,
         draw: ((inout [UInt32], Int, Int) -> Void)? = nil
     ) -> [UInt32] {
@@ -83,17 +83,17 @@ struct ScrollStitcherTests {
         return pixels
     }
 
-    private static func stitcher(width: Int, height: Int, maxLength: Int = 50_000) -> ScrollStitcher {
+    static func stitcher(width: Int, height: Int, maxLength: Int = 50_000) -> ScrollStitcher {
         ScrollStitcher(width: width, height: height, pixelsPerPoint: 1, colorSpace: space, maxLength: maxLength)
     }
 
     @discardableResult
-    private static func add(_ view: [UInt32], to stitcher: ScrollStitcher) -> ScrollStitcher.Step {
+    static func add(_ view: [UInt32], to stitcher: ScrollStitcher) -> ScrollStitcher.Step {
         view.withUnsafeBytes { stitcher.add($0.baseAddress!, bytesPerRow: stitcher.width * 4) }
     }
 
     /// The picture's pixels, BGRA, as numbers.
-    private static func pixels(of image: CGImage) -> [UInt32] {
+    static func pixels(of image: CGImage) -> [UInt32] {
         var pixels = [UInt32](repeating: 0, count: image.width * image.height)
         pixels.withUnsafeMutableBytes { buffer in
             let context = CGContext(
@@ -106,7 +106,7 @@ struct ScrollStitcherTests {
     }
 
     /// The rows of a picture `width` wide that differ from `expected`, ignoring the columns in `skipping`.
-    private static func differingRows(_ pixels: [UInt32], _ expected: [UInt32], width: Int, skipping: Range<Int>? = nil) -> [Int] {
+    static func differingRows(_ pixels: [UInt32], _ expected: [UInt32], width: Int, skipping: Range<Int>? = nil) -> [Int] {
         guard pixels.count == expected.count else { return [-1] }
         return (0..<pixels.count / width).filter { y in
             (0..<width).contains { x in
@@ -1262,7 +1262,7 @@ struct ScrollStitcherTests {
 
     /// A page of text in three blocks `block` rows tall with `blank` rows of blank page between them: taller than the
     /// view, as the space between a shop's grids can be.
-    private static func blankStretches(width: Int, block: Int, blank: Int) -> Page {
+    static func blankStretches(width: Int, block: Int, blank: Int) -> Page {
         var page = Page(width: width, height: 3 * block + 2 * blank, seed: 11)
         for y in 0..<page.height where y % (block + blank) >= block {
             for x in 0..<width { page.pixels[y * width + x] = white }
@@ -1272,7 +1272,7 @@ struct ScrollStitcherTests {
 
     /// Where `rows` of `page` are in `picture`, whole and in one run, at `from` or after: their first row that shows
     /// something is looked for, then all of them checked there. Columns in `skipping` are left out.
-    private static func find(_ rows: Range<Int>, of page: Page, in picture: [UInt32], from: Int, skipping: Range<Int>? = nil) -> Int? {
+    static func find(_ rows: Range<Int>, of page: Page, in picture: [UInt32], from: Int, skipping: Range<Int>? = nil) -> Int? {
         let width = page.width
         let height = picture.count / width
         guard let first = rows.first(where: { y in page.row(y).contains { $0 != white } }) else { return nil }

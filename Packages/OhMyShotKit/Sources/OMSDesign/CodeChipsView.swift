@@ -79,6 +79,7 @@ public final class CodeChipsView: NSView {
     /// The group whose card is open, so the keyboard goes on to the next.
     private var cardGroup: Int?
     private let outline = CAShapeLayer()
+    private var displayOptions: NSObjectProtocol?
 
     public init(wording: Wording) {
         self.wording = wording
@@ -98,8 +99,37 @@ public final class CodeChipsView: NSView {
         fatalError("init(coder:) is not supported")
     }
 
+    isolated deinit {
+        if let displayOptions { NSWorkspace.shared.notificationCenter.removeObserver(displayOptions) }
+    }
+
     public override var isFlipped: Bool { true }
     public override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    public override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        let center = NSWorkspace.shared.notificationCenter
+        if let displayOptions { center.removeObserver(displayOptions) }
+        displayOptions = nil
+        guard window != nil else { return }
+        displayOptions = center.addObserver(forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.applyAppearance() }
+        }
+        applyAppearance()
+    }
+
+    public override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        applyAppearance()
+    }
+
+    private func applyAppearance() {
+        let dark = effectiveAppearance.isDark
+        let contrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+        for chip in chips { chip.applyAppearance(dark: dark, contrast: contrast) }
+        card?.applyAppearance(dark: dark, contrast: contrast)
+        outline.strokeColor = Theme.cgColor(.controlAccentColor, for: effectiveAppearance)
+    }
 
     /// Shows chips for `codes` (this view's points) found in `area`, the selection in this view's points, replacing
     /// any shown; no codes clears them.
@@ -339,10 +369,7 @@ private final class ChipButton: HoverTagButton {
         image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?.withSymbolConfiguration(config)
         let text = title ?? count.map { "×\($0)" }
         if let text {
-            attributedTitle = NSAttributedString(string: text, attributes: [
-                .font: NSFont.systemFont(ofSize: 12, weight: .semibold),
-                .foregroundColor: dark ? NSColor(white: 1, alpha: 0.92) : NSColor(white: 0, alpha: 0.85),
-            ])
+            self.title = text
             imagePosition = .imageLeading
         } else {
             imagePosition = .imageOnly
@@ -352,15 +379,24 @@ private final class ChipButton: HoverTagButton {
         contentTintColor = .controlAccentColor
         hoverTagEdge = .minY
         hoverTagGap = 6
-        let contrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
-        layer?.backgroundColor = Theme.Material.capsuleFill(dark: dark)
-        layer?.borderWidth = Theme.Material.edgeWidth(contrast: contrast)
-        layer?.borderColor = Theme.Material.edge(dark: dark, contrast: contrast)
+        applyAppearance(dark: dark, contrast: NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast)
         layer?.cornerRadius = CodeChipsView.chipHeight / 2
         layer?.shadowOpacity = 0.28
         layer?.shadowRadius = 6
         layer?.shadowOffset = CGSize(width: 0, height: -2)
         layer?.masksToBounds = false
+    }
+
+    func applyAppearance(dark: Bool, contrast: Bool) {
+        layer?.backgroundColor = Theme.Material.capsuleFill(dark: dark)
+        layer?.borderWidth = Theme.Material.edgeWidth(contrast: contrast)
+        layer?.borderColor = Theme.Material.edge(dark: dark, contrast: contrast)
+        if imagePosition != .imageOnly {
+            attributedTitle = NSAttributedString(string: title, attributes: [
+                .font: NSFont.systemFont(ofSize: 12, weight: .semibold),
+                .foregroundColor: NSColor(white: dark ? 1 : 0, alpha: contrast ? 1 : (dark ? 0.92 : 0.85)),
+            ])
+        }
     }
 
     @available(*, unavailable)
@@ -439,16 +475,12 @@ private final class CodeCard: NSView {
             widthAnchor.constraint(greaterThanOrEqualToConstant: 180),
         ])
         wantsLayer = true
-        let contrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
-        layer?.backgroundColor = Theme.Material.cardFill(dark: dark)
-        layer?.borderWidth = Theme.Material.edgeWidth(contrast: contrast)
-        layer?.borderColor = Theme.Material.edge(dark: dark, contrast: contrast)
+        applyAppearance(dark: dark, contrast: NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast)
         layer?.cornerRadius = Theme.Radius.card
         layer?.shadowOpacity = 0.22
         layer?.shadowRadius = 12
         layer?.shadowOffset = CGSize(width: 0, height: -4)
         layer?.masksToBounds = false
-        appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
         setAccessibilityLabel(CodeChipsView.shortened(payload, to: 200))
@@ -460,6 +492,12 @@ private final class CodeCard: NSView {
     }
 
     override var isFlipped: Bool { true }
+
+    func applyAppearance(dark: Bool, contrast: Bool) {
+        layer?.backgroundColor = Theme.Material.cardFill(dark: dark)
+        layer?.borderWidth = Theme.Material.edgeWidth(contrast: contrast)
+        layer?.borderColor = Theme.Material.edge(dark: dark, contrast: contrast)
+    }
 
     @objc private func copyPayload() {
         let pasteboard = NSPasteboard.general

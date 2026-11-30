@@ -360,8 +360,7 @@ struct OCRPanelCloudTests {
         let service = Service()
         let model = Self.model(service.cloud(Self.store(everyPicture: true)))
         let seeded = CloudReading(text: "Seeded from Capture Text", model: "claude", isComplete: true)
-        TextRecognitionWindowController.seedNextCloudReading(seeded)
-        model.load(image: Self.image(), scale: 2, analyze: Self.analysis())
+        model.load(image: Self.image(), scale: 2, analyze: Self.analysis(), seededCloudReading: seeded)
         await Self.settle { model.phase == .ready && model.source == .cloud }
         try? await Task.sleep(for: .milliseconds(30))
         #expect(model.text == "Seeded from Capture Text")

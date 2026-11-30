@@ -241,10 +241,19 @@ public enum CollageRenderer {
         public var image: CGImage
         /// Its size in points.
         public var size: CGSize
+        /// Optional backing image file decoded one picture at a time during final full-resolution rendering.
+        public var fileURL: URL?
 
-        public init(image: CGImage, size: CGSize) {
+        public init(image: CGImage, size: CGSize, fileURL: URL? = nil) {
             self.image = image
             self.size = size
+            self.fileURL = fileURL
+        }
+
+        public init(preview: CGImage, size: CGSize, fileURL: URL) {
+            self.image = preview
+            self.size = size
+            self.fileURL = fileURL
         }
     }
 
@@ -297,15 +306,18 @@ public enum CollageRenderer {
             let rect = CollageLayout.pictureRect(of: picture.size, in: cell, fitting: fitting)
             let shown = rect.intersection(cell)
             guard !shown.isNull, shown.width > 0, shown.height > 0 else { continue }
-            context.saveGState()
-            let radius = min(max(cornerRadius, 0), shown.width / 2, shown.height / 2)
-            context.addPath(CGPath(roundedRect: shown, cornerWidth: radius, cornerHeight: radius, transform: nil))
-            context.clip()
-            // Images draw y up: flip about the picture's rect.
-            context.translateBy(x: 0, y: rect.minY + rect.maxY)
-            context.scaleBy(x: 1, y: -1)
-            context.draw(picture.image, in: rect)
-            context.restoreGState()
+            autoreleasepool {
+                let sourceImage = picture.fileURL.flatMap { ImageLoader.load(contentsOf: $0)?.image } ?? picture.image
+                context.saveGState()
+                let radius = min(max(cornerRadius, 0), shown.width / 2, shown.height / 2)
+                context.addPath(CGPath(roundedRect: shown, cornerWidth: radius, cornerHeight: radius, transform: nil))
+                context.clip()
+                // Images draw y up: flip about the picture's rect.
+                context.translateBy(x: 0, y: rect.minY + rect.maxY)
+                context.scaleBy(x: 1, y: -1)
+                context.draw(sourceImage, in: rect)
+                context.restoreGState()
+            }
         }
         return context.makeImage()
     }

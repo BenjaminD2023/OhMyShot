@@ -166,9 +166,9 @@ final class UpdateController: NSObject, SPUUpdaterDelegate, NSMenuItemValidation
     }
 
     func showReleaseNotesAfterUpdate(onboardingPending: Bool = false) {
-        guard feedOverride == nil else { return }
+        guard feedOverride == nil, !onboardingPending else { return }
         let previous = UserDefaults.standard.string(forKey: Self.seenBuildKey)
-        if ReleaseNotes.shouldShow(previousBuild: previous, currentBuild: currentBuild, onboardingPending: onboardingPending) {
+        if ReleaseNotes.shouldShow(previousBuild: previous, currentBuild: currentBuild) {
             showReleaseNotes()
         }
         UserDefaults.standard.set(currentBuild, forKey: Self.seenBuildKey)

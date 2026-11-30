@@ -245,10 +245,10 @@ nonisolated public enum ScreenGuidesGeometry {
         return (value * scale).rounded() / scale
     }
 
-    /// Snaps `value` to the nearest multiple of `step` (clamped inside `0...extent`).
-    public static func snapped(_ value: CGFloat, step: CGFloat, within extent: CGFloat) -> CGFloat {
+    /// Snaps to the nearest grid line measured from `origin`, clamped inside `0...extent`.
+    public static func snapped(_ value: CGFloat, step: CGFloat, within extent: CGFloat, origin: CGFloat = 0) -> CGFloat {
         guard step > 0 else { return clamp(value, within: extent) }
-        let snapped = (value / step).rounded() * step
+        let snapped = origin + ((value - origin) / step).rounded() * step
         return clamp(snapped, within: extent)
     }
 

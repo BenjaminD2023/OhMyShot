@@ -41,6 +41,9 @@ nonisolated final class PinArchive: Sendable {
         var borderOverride: Bool?
         /// Whether a picture pin was rotated or flipped in place (its archived PNG already holds the transformed image).
         var isTransformed: Bool?
+        var imageRevision: UInt64?
+        var output: ScreenshotOutput?
+        var clipboardFormat: ClipboardFormat?
     }
 
     struct Manifest: Codable, Equatable, Sendable {
@@ -58,7 +61,10 @@ nonisolated final class PinArchive: Sendable {
 
     private var manifestURL: URL { folder.appending(path: "Pins.json") }
 
-    private func pictureURL(_ id: UUID) -> URL { folder.appending(path: "\(id.uuidString).png") }
+    private func pictureURL(_ id: UUID, revision: UInt64?) -> URL {
+        let suffix = revision.flatMap { $0 == 0 ? nil : "-\($0)" } ?? ""
+        return folder.appending(path: "\(id.uuidString)\(suffix).png")
+    }
 
     private func backgroundURL(_ id: UUID) -> URL { folder.appending(path: "\(id.uuidString)-background.png") }
 
@@ -73,12 +79,12 @@ nonisolated final class PinArchive: Sendable {
 
     /// Writes a pin's picture, and its capture on its background when it has one (`PinController.Pin.onBackground`),
     /// once, as it opens or as keeping begins.
-    func keepPicture(_ image: CGImage, onBackground: Data? = nil, id: UUID) {
-        queue.async { [self] in writePicture(image, onBackground: onBackground, id: id) }
+    func keepPicture(_ image: CGImage, onBackground: Data? = nil, id: UUID, revision: UInt64 = 0) {
+        queue.async { [self] in writePicture(image, onBackground: onBackground, id: id, revision: revision) }
     }
 
     /// On the queue: writes a pin's picture, its capture on its background first, so a picture on disk has it beside it.
-    private func writePicture(_ image: CGImage, onBackground: Data?, id: UUID) {
+    private func writePicture(_ image: CGImage, onBackground: Data?, id: UUID, revision: UInt64?) {
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             if let onBackground {
@@ -86,7 +92,7 @@ nonisolated final class PinArchive: Sendable {
             } else {
                 try? FileManager.default.removeItem(at: backgroundURL(id))
             }
-            try ImageExporter.write(ImageExporter.encoded(image, as: .png), to: pictureURL(id))
+            try ImageExporter.write(ImageExporter.encoded(image, as: .png), to: pictureURL(id, revision: revision))
         } catch {
             Log.app.error("Could not keep a pin's picture: \(error.localizedDescription, privacy: .public)")
         }
@@ -110,18 +116,14 @@ nonisolated final class PinArchive: Sendable {
                 try? FileManager.default.removeItem(at: folder)
                 return
             }
-            for (id, image) in pictures {
-                let pictureMissing = !FileManager.default.fileExists(atPath: pictureURL(id).path(percentEncoded: false))
-                let background = onBackground[id]
-                if pictureMissing {
-                    writePicture(image, onBackground: background, id: id)
-                } else if let background, !hasReadableBackground(id) {
-                    writeBackground(background, id: id)
-                }
+            for record in manifest.pins {
+                guard let image = pictures[record.id] else { continue }
+                guard ensurePicture(image, for: record, background: onBackground[record.id]) else { return }
             }
             do {
                 try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
                 try JSONEncoder.records.encode(manifest).write(to: manifestURL, options: .atomic)
+                removeUnreferencedPictures(in: manifest)
             } catch {
                 Log.app.error("Could not keep the pins: \(error.localizedDescription, privacy: .public)")
             }
@@ -129,10 +131,24 @@ nonisolated final class PinArchive: Sendable {
         if waits { queue.sync(execute: write) } else { queue.async(execute: write) }
     }
 
+    private func ensurePicture(_ image: CGImage, for record: Record, background: Data?) -> Bool {
+        let path = pictureURL(record.id, revision: record.imageRevision).path(percentEncoded: false)
+        guard FileManager.default.fileExists(atPath: path) else {
+            writePicture(image, onBackground: background, id: record.id, revision: record.imageRevision)
+            return FileManager.default.fileExists(atPath: path)
+        }
+        if let background, !hasReadableBackground(record.id) { writeBackground(background, id: record.id) }
+        return true
+    }
+
     /// Removes a closed pin's picture, and its capture on its background; the list follows with the next save.
     func forget(_ id: UUID) {
-        let urls = [pictureURL(id), backgroundURL(id)]
-        queue.async { urls.forEach { try? FileManager.default.removeItem(at: $0) } }
+        queue.async { [self] in
+            for file in (try? FileManager.default.contentsOfDirectory(atPath: folder.path(percentEncoded: false))) ?? []
+                where file.hasPrefix(id.uuidString) && file.hasSuffix(".png") {
+                try? FileManager.default.removeItem(at: folder.appending(path: file))
+            }
+        }
     }
 
     /// Removes everything kept.
@@ -183,19 +199,23 @@ nonisolated final class PinArchive: Sendable {
         var pictures: [UUID: CGImage] = [:], onBackground: [UUID: Data] = [:]
         manifest.pins.removeAll { record in
             guard case .picture = record.content else { return false }
-            guard let source = CGImageSourceCreateWithURL(pictureURL(record.id) as CFURL, nil),
+            guard let source = CGImageSourceCreateWithURL(pictureURL(record.id, revision: record.imageRevision) as CFURL, nil),
                   let image = CGImageSourceCreateImageAtIndex(source, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary)
             else { return true }
             pictures[record.id] = image
             onBackground[record.id] = try? Data(contentsOf: backgroundURL(record.id))
             return false
         }
-        let named = Set(manifest.pins.flatMap { [pictureURL($0.id).lastPathComponent, backgroundURL($0.id).lastPathComponent] })
+        removeUnreferencedPictures(in: manifest)
+        return manifest.pins.isEmpty ? nil : (manifest, pictures, onBackground)
+    }
+
+    private func removeUnreferencedPictures(in manifest: Manifest) {
+        let named = Set(manifest.pins.flatMap { [pictureURL($0.id, revision: $0.imageRevision).lastPathComponent, backgroundURL($0.id).lastPathComponent] })
         let files = (try? FileManager.default.contentsOfDirectory(atPath: folder.path(percentEncoded: false))) ?? []
         for file in files where file.hasSuffix(".png") && !named.contains(file) {
             try? FileManager.default.removeItem(at: folder.appending(path: file))
         }
-        return manifest.pins.isEmpty ? nil : (manifest, pictures, onBackground)
     }
 }
 
@@ -223,7 +243,8 @@ extension PinArchive.Record {
         self.init(
             id: pin.id, content: content, origin: pin.origin, frame: frame, zoom: zoom, opacity: opacity, locked: locked,
             pinnedAt: pin.pinnedAt.timeIntervalSinceReferenceDate, requiresBackground: pin.requiresBackground,
-            shadowOverride: shadowOverride, borderOverride: borderOverride, isTransformed: isTransformed
+            shadowOverride: shadowOverride, borderOverride: borderOverride, isTransformed: isTransformed, imageRevision: pin.imageRevision,
+            output: pin.output, clipboardFormat: pin.clipboardFormat
         )
     }
 
@@ -236,7 +257,9 @@ extension PinArchive.Record {
         let pinnedAt = pinnedAt.map(Date.init(timeIntervalSinceReferenceDate:)) ?? .distantPast
         return PinController.Pin(
             id: id, content: content, origin: origin, pinnedAt: pinnedAt, onBackground: onBackground,
-            requiresBackground: requiresBackground ?? (onBackground != nil)
+            requiresBackground: requiresBackground ?? (onBackground != nil),
+            imageRevision: imageRevision ?? (picture == nil ? 0 : UInt64.random(in: (1 << 63)...UInt64.max)),
+            output: output, clipboardFormat: clipboardFormat
         )
     }
 

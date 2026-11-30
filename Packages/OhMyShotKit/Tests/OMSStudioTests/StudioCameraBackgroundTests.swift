@@ -110,8 +110,11 @@ struct StudioCameraBackgroundTests {
         #expect(room[3] == 0, "cut out: \(room)")
         let soft = try Self.color(of: blurred, x: 50, y: 24)
         #expect(soft[0] > 60 && soft[2] > 60 && soft[3] > 250, "blurred: \(soft)")
-        // As it was without a matte, or with the Original background.
-        #expect(StudioRenderer.treated(frame, background: .cutout, matte: nil) === frame)
+        let hidden = try #require(Self.context.createCGImage(StudioRenderer.treated(frame, background: .cutout, matte: nil), from: extent))
+        let softened = try #require(Self.context.createCGImage(StudioRenderer.treated(frame, background: .blur, matte: nil), from: extent))
+        #expect(try Self.color(of: hidden, x: 10, y: 24)[3] == 0)
+        let fallback = try Self.color(of: softened, x: 10, y: 24)
+        #expect(fallback[0] > 60 && fallback[2] > 60 && fallback[3] > 250)
         #expect(StudioRenderer.treated(frame, background: .original, matte: matte) === frame)
     }
 
@@ -133,11 +136,10 @@ struct StudioCameraBackgroundTests {
             #expect(edge[0] > 200 && edge[1] > 200 && edge[2] > 200, "\(background) ring: \(edge)")
             #expect(Self.isRed(try Self.color(of: image, x: bubble.minX + bubble.width * 0.75, y: bubble.midY)), "\(background)")
         }
-        // Where the person can't be found, the camera shows as it was, in its bubble.
-        let (lost, _) = try Self.frame(of: Self.project(.pictureInPicture, background: .cutout), segmenter: { _, _ in nil })
-        let edge = try Self.color(of: lost, x: ring.x, y: ring.y)
-        #expect(edge[0] > 200 && edge[1] > 200 && edge[2] > 200, "ring: \(edge)")
-        #expect(Self.isRed(try Self.color(of: lost, x: bubble.minX + bubble.width * 0.75, y: bubble.midY)))
+        let (lost, failed) = try Self.frame(of: Self.project(.pictureInPicture, background: .cutout), segmenter: { _, _ in nil })
+        #expect(failed.hadCameraMatteFallback)
+        #expect(Self.isGreen(try Self.color(of: lost, x: ring.x, y: ring.y)))
+        #expect(Self.isGreen(try Self.color(of: lost, x: bubble.minX + bubble.width * 0.75, y: bubble.midY)))
     }
 
     @Test func aCutOutPersonFillingTheMovieStandsOnItsBackground() throws {

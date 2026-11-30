@@ -12,9 +12,9 @@ final class CaptureRetention {
     private let settings: SettingsStore
     private let history: HistoryStore
     private let cards: (HistoryRetention) -> Set<UUID>
-    /// The captures open in the editor, which also keeps the wallpaper sweep off while any is: its Undo may bring a
-    /// background back.
+    /// The captures open in the editor, including those still opening.
     private let editors: () -> Set<UUID>
+    private let retainedPictureNames: () -> Set<String>
     /// The recordings with a window open (a Studio one included).
     private let recordingWindows: () -> Set<UUID>
     /// The captures being uploaded.
@@ -23,6 +23,7 @@ final class CaptureRetention {
     private let historyChanged: ([UUID]) -> Void
     private var pictureSweep: Task<Void, Never>?
     private var expiry: Task<Void, Never>?
+    private var deliveryHolds: [UUID: Int] = [:]
     /// The captures shortcuts hold until they have read their files.
     private(set) lazy var shortcutHolds = ShortcutCaptureHolds(released: { [weak self] in self?.releaseIfUnheld($0) })
     private lazy var clipboard = RecordingClipboardHold(
@@ -32,12 +33,14 @@ final class CaptureRetention {
 
     init(
         settings: SettingsStore, history: HistoryStore, cards: @escaping (HistoryRetention) -> Set<UUID>, editors: @escaping () -> Set<UUID>,
-        recordingWindows: @escaping () -> Set<UUID>, uploads: @escaping () -> Set<UUID>, historyChanged: @escaping ([UUID]) -> Void
+        recordingWindows: @escaping () -> Set<UUID>, uploads: @escaping () -> Set<UUID>,
+        retainedPictureNames: @escaping () -> Set<String> = { [] }, historyChanged: @escaping ([UUID]) -> Void
     ) {
         self.settings = settings
         self.history = history
         self.cards = cards
         self.editors = editors
+        self.retainedPictureNames = retainedPictureNames
         self.recordingWindows = recordingWindows
         self.uploads = uploads
         self.historyChanged = historyChanged
@@ -52,6 +55,31 @@ final class CaptureRetention {
             .union(uploads())
             .union(clipboard.heldIDs)
             .union(shortcutHolds.heldIDs)
+            .union(deliveryHolds.keys)
+    }
+
+    func holdForDelivery(_ id: UUID) {
+        deliveryHolds[id, default: 0] += 1
+    }
+
+    func acquireDeliveryLease(_ id: UUID) -> () -> Void {
+        holdForDelivery(id)
+        var released = false
+        return { [weak self] in
+            guard !released else { return }
+            released = true
+            self?.releaseDelivery(id)
+        }
+    }
+
+    func releaseDelivery(_ id: UUID) {
+        guard let count = deliveryHolds[id] else { return }
+        if count > 1 {
+            deliveryHolds[id] = count - 1
+            return
+        }
+        deliveryHolds[id] = nil
+        releaseIfUnheld(id)
     }
 
     /// With history off, a capture lives as long as something holds it (`heldCaptureIDs`); deletes it once nothing does.
@@ -106,35 +134,35 @@ final class CaptureRetention {
         await history.loadRetentionPreview(retention: retention, keeping: { self.heldCaptureIDs(for: retention) })
     }
 
-    /// Takes away the desktop pictures' pieces kept for window screenshots once nothing uses them: no capture's
-    /// marks in the history (the Trash keeps a capture's picture, not its marks), no saved background, not the
-    /// last picture chosen for one. Never while an editor is open, as its Undo may bring a background back.
-    /// Captures going one after another are swept once.
+    /// Sweeps wallpaper pieces and imported pictures not used by History, presets, or open editors (including Undo).
     func sweepWallpaperPictures() {
         pictureSweep?.cancel()
         pictureSweep = Task { [weak self] in
             try? await Task.sleep(for: .seconds(2))
-            guard let self, !Task.isCancelled, editors().isEmpty else { return }
-            let marks = await history.loadItems().map { history.annotationsURL(for: $0) }
-            var used = BackdropPresets.shared.pictureNames
-            used.formUnion(await Self.wallpaperPictures(namedIn: marks))
-            guard !Task.isCancelled, editors().isEmpty else { return }
-            // A piece just made may not be in a capture's marks yet.
-            let removed = PictureStore.shared.removeUnused(prefix: CaptureBackground.wallpaperPrefix, used: used, olderThan: 10 * 60)
+            guard let self, !Task.isCancelled, !Relauncher.otherInstancesAreRunning else { return }
+            var used = retainedPictureNames()
+            guard let fromHistory = try? await Self.historyPictureNames(in: history.directory), !Task.isCancelled else { return }
+            used.formUnion(fromHistory)
+            used.formUnion(retainedPictureNames())
+            used.formUnion(BackdropPresets.shared.pictureNames)
+            let store = PictureStore.shared
+            let removed = store.removeUnusedImported(keeping: used)
+                + store.removeUnused(prefix: CaptureBackground.wallpaperPrefix, used: used, olderThan: 10 * 60)
             if removed > 0 {
-                Log.capture.notice("Removed \(removed, privacy: .public) desktop picture piece(s) no capture uses")
+                Log.capture.notice("Removed \(removed, privacy: .public) unused annotation picture(s)")
             }
         }
     }
 
-    /// The desktop pictures' pieces named in the marks files at `urls`.
-    @concurrent private nonisolated static func wallpaperPictures(namedIn urls: [URL]) async -> Set<String> {
-        guard let name = try? Regex(CaptureBackground.wallpaperPrefix + "[0-9a-f]{16}\\.jpg") else { return [] }
+    /// A failed listing or an unreadable document is not evidence that its pictures are unused.
+    @concurrent private nonisolated static func historyPictureNames(in directory: URL) async throws -> Set<String> {
+        let urls = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+        let decoder = JSONDecoder()
         var names = Set<String>()
-        for url in urls {
-            guard let data = try? Data(contentsOf: url) else { continue }
-            let text = String(decoding: data, as: UTF8.self)
-            for match in text.matches(of: name) { names.insert(String(text[match.range])) }
+        for url in urls where url.pathExtension == "annotations" {
+            try Task.checkCancellation()
+            let document = try decoder.decode(AnnotationDocument.self, from: Data(contentsOf: url))
+            names.formUnion(AnnotationProject.pictureNames(of: document))
         }
         return names
     }

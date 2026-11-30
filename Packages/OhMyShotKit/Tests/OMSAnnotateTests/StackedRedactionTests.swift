@@ -71,6 +71,56 @@ struct StackedRedactionTests {
         #expect(redness(pixels, CGRect(x: 0, y: 0, width: 120, height: 90)) <= 2)
     }
 
+    @Test(arguments: [Redaction.Method.blur, .pixelate])
+    func spotlightKeepsFilteredRedactionsBetweenEarlierAndLaterMarks(method: Redaction.Method) throws {
+        let base = try picture(secret: .zero)
+        let early = Annotation(shape: .rectangle(Box(rect: CGRect(x: 5, y: 10, width: 90, height: 48), filled: true)),
+                               style: Style(color: RGBA(red: 1, green: 0, blue: 0), shadow: false))
+        let filter = redaction(CGRect(x: 0, y: 0, width: 70, height: 66), method)
+        let late = Annotation(shape: .rectangle(Box(rect: CGRect(x: 25, y: 15, width: 20, height: 30), filled: true)),
+                              style: Style(color: ink, shadow: false))
+        let spot = Annotation(shape: .spotlight(Spot(rect: CGRect(x: 50, y: 12, width: 18, height: 45))), style: Style())
+        let backdrop = Backdrop(fill: .color(RGBA(red: 0, green: 1, blue: 0)), padding: 0.12, cornerRadius: 18, shadow: 0)
+        let doc = document(base, [early, filter, late, spot], backdrop: backdrop)
+        let session = AnnotationSession(image: base, scale: 1, document: doc, tool: .select, defaults: scratch.make())
+        let output = try #require(session.backdropLayout).output.integral
+        let size = CGRect(origin: .zero, size: output.size)
+        let window = NSWindow(contentRect: size, styleMask: [.borderless], backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let canvas = AnnotationCanvasView(session: session)
+        canvas.contentInsets = NSEdgeInsetsZero
+        canvas.frame = size
+        window.contentView = canvas
+        canvas.layoutSubtreeIfNeeded()
+        let first = try #require(canvas.markLayer(for: early.id)), middle = try #require(canvas.markLayer(for: filter.id))
+        let last = try #require(canvas.markLayer(for: late.id))
+        #expect(first.superlayer === middle.superlayer && middle.superlayer === last.superlayer)
+        #expect(first.zPosition < middle.zPosition && middle.zPosition < last.zPosition)
+
+        let bitmap = try #require(canvas.bitmapImageRepForCachingDisplay(in: size))
+        canvas.cacheDisplay(in: size, to: bitmap)
+        let shown = Pixels(try #require(bitmap.cgImage))
+        let exported = Pixels(try #require(AnnotationRenderer.flatten(doc, base: base)))
+        verifyPreview(shown, matches: exported, output: output)
+        let hidden = exported[Int(15 - output.minX), Int(25 - output.minY)]
+        let above = exported[Int(35 - output.minX), Int(25 - output.minY)]
+        #expect(abs(hidden.r - hidden.g) < 8 && (105...145).contains(hidden.r))
+        #expect(above.r < 8 && above.b > 248)
+    }
+
+
+    private func verifyPreview(_ shown: Pixels, matches exported: Pixels, output: CGRect) {
+        let scale = CGFloat(shown.width) / output.width
+        for point in [CGPoint(x: 1, y: 1), CGPoint(x: 15, y: 25), CGPoint(x: 35, y: 25), CGPoint(x: 60, y: 25), CGPoint(x: 85, y: 25)] {
+            let x = point.x - output.minX, y = point.y - output.minY
+            let actual = shown[Int((x + 0.5) * scale), Int((y + 0.5) * scale)]
+            let expected = exported[Int(x), Int(y)]
+            #expect(abs(actual.r - expected.r) < 8 && abs(actual.g - expected.g) < 8 && abs(actual.b - expected.b) < 8,
+                    "Preview \(actual) vs export \(expected) at \(point)")
+        }
+    }
+
     /// A pixelation over a blur pixelates the blur, as it is drawn on the picture.
     @Test func aPixelationOverABlurPixelatesTheBlur() throws {
         let base = makeBase()

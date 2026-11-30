@@ -293,6 +293,11 @@ public final class SettingsStore {
     }
 
     /// The magnifier at the capture target before the first press; Small leaves more of the screen visible.
+
+    public var captureLoupeStyle: CaptureLoupeStyle {
+        didSet { defaults.set(captureLoupeStyle.rawValue, forKey: Key.captureLoupeStyle) }
+    }
+
     public var captureLoupeSize: CaptureLoupeSize {
         didSet { defaults.set(captureLoupeSize.rawValue, forKey: Key.captureLoupeSize) }
     }
@@ -644,6 +649,7 @@ public final class SettingsStore {
             .screenshotShowsCursor: false,
             .captureLoupeMagnification: CaptureLoupeMagnification.four.rawValue,
             .colorCopyGesture: ColorCopyGesture.option.rawValue,
+            .captureLoupeStyle: Default.captureLoupeStyle.rawValue,
             .captureLoupeSize: Default.captureLoupeSize.rawValue,
             .areaShape: Default.areaShape,
             .snapSelectionToText: false,
@@ -700,6 +706,7 @@ public final class SettingsStore {
             ?? URL.desktopDirectory
         freezeScreen = defaults.bool(forKey: Key.freezeScreen)
         screenshotShowsCursor = defaults.bool(forKey: Key.screenshotShowsCursor)
+        captureLoupeStyle = defaults.string(forKey: Key.captureLoupeStyle).flatMap(CaptureLoupeStyle.init(rawValue:)) ?? Default.captureLoupeStyle
         captureLoupeSize = defaults.string(forKey: Key.captureLoupeSize).flatMap(CaptureLoupeSize.init(rawValue:)) ?? .small
         captureLoupeMagnification = defaults.string(forKey: Key.captureLoupeMagnification).flatMap(CaptureLoupeMagnification.init(rawValue:)) ?? .four
         // Only a shape the picker lists is kept; anything else, a square included, is a square.
@@ -871,6 +878,7 @@ public final class SettingsStore {
         screenshotShowsCursor = fresh.screenshotShowsCursor
         captureLoupeMagnification = fresh.captureLoupeMagnification
         colorCopyGesture = fresh.colorCopyGesture
+        captureLoupeStyle = fresh.captureLoupeStyle
         captureLoupeSize = fresh.captureLoupeSize
         areaShape = fresh.areaShape
         snapSelectionToText = fresh.snapSelectionToText
@@ -938,6 +946,7 @@ public final class SettingsStore {
         static let textResultPosition = TextResultPosition.belowSelection
         /// Automatic.
         static let translationTarget = ""
+        static let captureLoupeStyle = CaptureLoupeStyle.actualSize
         static let captureLoupeSize = CaptureLoupeSize.small
         /// A square.
         static let areaShape = ""
@@ -981,6 +990,7 @@ public final class SettingsStore {
         case screenshotShowsCursor
         case captureLoupeMagnification
         case colorCopyGesture
+        case captureLoupeStyle
         case captureLoupeSize
         case areaShape
         case snapSelectionToText

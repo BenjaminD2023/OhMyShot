@@ -68,6 +68,46 @@ nonisolated enum DesktopIconsOption: String, AppEnum {
     ]
 }
 
+nonisolated struct CustomCaptureShortcutEntity: AppEntity {
+    static let typeDisplayRepresentation: TypeDisplayRepresentation = "Custom Capture Shortcut"
+    static let defaultQuery = CustomCaptureShortcutQuery()
+
+    let id: UUID
+    let name: String
+    let mode: CustomCaptureShortcut.Mode
+
+    init(_ preset: CustomCaptureShortcut) {
+        id = preset.id
+        name = preset.displayTitle
+        mode = preset.mode
+    }
+
+    var displayRepresentation: DisplayRepresentation {
+        DisplayRepresentation(title: "\(name)", subtitle: "\(mode.title)", image: .init(systemName: mode.symbolName))
+    }
+}
+
+nonisolated struct CustomCaptureShortcutQuery: EntityStringQuery {
+    @MainActor
+    func entities(for identifiers: [UUID]) async throws -> [CustomCaptureShortcutEntity] {
+        let store = CustomCaptureShortcutStore()
+        return identifiers.compactMap { store.shortcut(id: $0).map(CustomCaptureShortcutEntity.init) }
+    }
+
+    @MainActor
+    func suggestedEntities() async throws -> [CustomCaptureShortcutEntity] {
+        CustomCaptureShortcutStore().shortcuts.map(CustomCaptureShortcutEntity.init)
+    }
+
+    @MainActor
+    func entities(matching string: String) async throws -> [CustomCaptureShortcutEntity] {
+        let query = string.trimmingCharacters(in: .whitespacesAndNewlines)
+        return CustomCaptureShortcutStore().shortcuts
+            .filter { query.isEmpty || $0.displayTitle.localizedStandardContains(query) }
+            .map(CustomCaptureShortcutEntity.init)
+    }
+}
+
 /// What an action tells Shortcuts when it cannot run.
 nonisolated enum ShortcutFailure: Error, CustomLocalizedStringResourceConvertible {
     case needsScreenRecording
@@ -75,6 +115,7 @@ nonisolated enum ShortcutFailure: Error, CustomLocalizedStringResourceConvertibl
     case unreadableImage
     case needsFormulaPack
     case unsupportedMacOS
+    case missingCustomShortcut
 
     var localizedStringResource: LocalizedStringResource {
         switch self {
@@ -83,6 +124,7 @@ nonisolated enum ShortcutFailure: Error, CustomLocalizedStringResourceConvertibl
         case .unreadableImage: "The image couldn’t be read."
         case .needsFormulaPack: "Reading formulas needs the Math Formulas model pack. Download it in OhMyShot’s Settings › Text › Model packs."
         case .unsupportedMacOS: "Replay requires macOS 27 or later."
+        case .missingCustomShortcut: "This custom capture shortcut no longer exists. Choose another one in Shortcuts."
         }
     }
 }
@@ -94,6 +136,37 @@ nonisolated enum ShortcutFailure: Error, CustomLocalizedStringResourceConvertibl
 private func capture(_ command: AutomationCommand) async throws -> some IntentResult & ReturnsValue<IntentFile?> {
     guard let file = try await ShortcutsBridge.current().capture(command) else { return .result(value: nil) }
     return .result(value: IntentFile(data: file.data, filename: file.name, type: file.type))
+}
+
+struct AllInOneCaptureIntent: AppIntent {
+    static let title: LocalizedStringResource = "All-In-One"
+    static let description = IntentDescription("Open All-In-One to choose what to capture and what to do with it.")
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        try await run(.allInOne(AutomationRegion()))
+        return .result()
+    }
+}
+
+struct RunCustomCaptureShortcutIntent: AppIntent {
+    static let title: LocalizedStringResource = "Run Custom Capture Shortcut"
+    static let description = IntentDescription("Run a capture preset saved in OhMyShot’s Settings › Shortcuts.")
+
+    @Parameter(title: "Custom Capture Shortcut")
+    var shortcut: CustomCaptureShortcutEntity
+
+    static var parameterSummary: some ParameterSummary {
+        Summary("Run \(\.$shortcut)")
+    }
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        let actions = await ShortcutsBridge.current()
+        try Task.checkCancellation()
+        try actions.runCustomCaptureShortcut(id: shortcut.id)
+        return .result()
+    }
 }
 
 struct CaptureAreaIntent: AppIntent {
@@ -230,7 +303,7 @@ struct RecognizeTextIntent: AppIntent {
 
 struct CaptureFormulaIntent: AppIntent {
     static let title: LocalizedStringResource = "Capture Formula"
-    static let description = IntentDescription("Drag over a formula on screen to copy it as LaTeX. The LaTeX is passed to the next action. Needs the Math Formulas model pack.")
+    static let description = IntentDescription("Read a formula on screen. The next action receives raw LaTeX; the clipboard uses the formula delimiters in Settings. Needs the Math Formulas model pack.")
 
     @MainActor
     func perform() async throws -> some IntentResult & ReturnsValue<String?> {
@@ -241,7 +314,7 @@ struct CaptureFormulaIntent: AppIntent {
 
 struct RecognizeFormulaIntent: AppIntent {
     static let title: LocalizedStringResource = "Recognize Formula in Image"
-    static let description = IntentDescription("Read the formula in an image on this Mac as LaTeX, as Capture Formula reads the screen. Nothing is copied. Needs the Math Formulas model pack.")
+    static let description = IntentDescription("Read a formula in an image on this Mac and return raw LaTeX. Nothing is copied. Needs the Math Formulas model pack.")
 
     @Parameter(title: "Image", supportedContentTypes: [.image])
     var image: IntentFile
@@ -465,13 +538,27 @@ struct DesktopIconsIntent: AppIntent {
 
 @MainActor
 private func run(_ command: AutomationCommand) async throws {
-    try await ShortcutsBridge.current().perform(command)
+    let actions = await ShortcutsBridge.current()
+    try Task.checkCancellation()
+    try actions.perform(command)
 }
 
 // MARK: - Spotlight and Siri
 
 nonisolated struct OhMyShotShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
+        AppShortcut(
+            intent: RunCustomCaptureShortcutIntent(),
+            phrases: ["Run a capture preset with \(.applicationName)"],
+            shortTitle: "Run Custom Capture Shortcut",
+            systemImageName: "rectangle.stack"
+        )
+        AppShortcut(
+            intent: AllInOneCaptureIntent(),
+            phrases: ["Open All-In-One with \(.applicationName)"],
+            shortTitle: "All-In-One",
+            systemImageName: "camera.viewfinder"
+        )
         AppShortcut(
             intent: CaptureAreaIntent(),
             phrases: ["Capture an area with \(.applicationName)", "Take a screenshot with \(.applicationName)"],

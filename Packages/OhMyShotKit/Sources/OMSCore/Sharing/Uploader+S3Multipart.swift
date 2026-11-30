@@ -3,6 +3,24 @@ import Foundation
 import OSLog
 import Synchronization
 
+/// One open file across part requests and retries, even if History replaces the movie at its path.
+final class MultipartSource: Sendable {
+    private let opened = Mutex<(handle: FileHandle, size: Int64)?>(nil)
+
+    func open(_ file: URL, threshold: Int64) throws -> (handle: FileHandle?, size: Int64) {
+        try opened.withLock { snapshot in
+            if let snapshot { return (snapshot.handle, snapshot.size) }
+            guard let handle = try? FileHandle(forReadingFrom: file) else { throw UploadError.fileUnreadable }
+            let size = Int64(try handle.seekToEnd())
+            guard size > threshold else { try handle.close(); return (nil, size) }
+            snapshot = (handle, size)
+            return (handle, size)
+        }
+    }
+
+    func release() { opened.withLock { $0 = nil } }
+}
+
 extension Uploader {
     /// Files over `multipartThreshold` go to S3 in parts: CreateMultipartUpload, one UploadPart per piece of
     /// the file, CompleteMultipartUpload. Each piece is copied from the file to a temporary file (hashed as
@@ -10,7 +28,7 @@ extension Uploader {
     /// not send the whole file again. Cancelling or failing aborts the upload so the server does not keep
     /// the parts that were sent.
     func uploadToS3InParts(
-        _ fileURL: URL,
+        _ input: FileHandle, fileURL: URL,
         size: Int64,
         address: S3ObjectAddress,
         signer: SigV4Signer,
@@ -41,7 +59,7 @@ extension Uploader {
                 let length = min(partSize, size - offset)
                 let piece = temporaryDirectory.appending(path: "OhMyShot-part-\(UUID().uuidString)")
                 defer { try? FileManager.default.removeItem(at: piece) }
-                let hash = try await Self.copyRange(of: fileURL, offset: UInt64(offset), length: length, to: piece)
+                let hash = try await Self.copyRange(of: input, offset: UInt64(offset), length: length, to: piece)
 
                 let request = try s3Request(
                     "PUT", address, query: [("partNumber", String(index + 1)), ("uploadId", uploadID)],
@@ -95,9 +113,7 @@ extension Uploader {
 
     /// Copies `length` bytes from `offset` into a new file, a megabyte at a time, and gives their SHA-256.
     @concurrent
-    static func copyRange(of source: URL, offset: UInt64, length: Int64, to destination: URL) async throws -> String {
-        let input = try FileHandle(forReadingFrom: source)
-        defer { try? input.close() }
+    static func copyRange(of input: FileHandle, offset: UInt64, length: Int64, to destination: URL) async throws -> String {
         guard FileManager.default.createFile(atPath: destination.path(percentEncoded: false), contents: nil) else { throw UploadError.fileUnreadable }
         let output = try FileHandle(forWritingTo: destination)
         defer { try? output.close() }

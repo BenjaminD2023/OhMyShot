@@ -14,6 +14,23 @@ public protocol SecretStore: Sendable {
     func removeSecret(_ field: String, of destinationID: UUID)
 }
 
+struct StoredWebDAVPassword: Codable {
+    static let field = "webdav.passwordWithOrigin"
+    let origin: URL
+    let password: String
+
+    static func read(at origin: URL, id: UUID, from secrets: any SecretStore) -> String? {
+        guard let bound = secrets.secret(field, of: id) else { return secrets.secret(SecretField.webDAVPassword, of: id) }
+        guard let saved = try? JSONDecoder().decode(Self.self, from: Data(bound.utf8)), saved.origin == origin else { return nil }
+        return saved.password
+    }
+
+    func save(id: UUID, to secrets: any SecretStore) throws {
+        try secrets.setSecret(String(decoding: JSONEncoder().encode(self), as: UTF8.self), field: Self.field, of: id)
+        secrets.removeSecret(SecretField.webDAVPassword, of: id)
+    }
+}
+
 public extension SecretStore {
     /// Removes every secret named, for a destination that is deleted or whose fields changed.
     func removeSecrets(_ fields: [String], of destinationID: UUID) {

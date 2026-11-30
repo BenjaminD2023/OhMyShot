@@ -16,7 +16,7 @@ final class StyleCapsule: NSView {
     var onDelete: (() -> Void)?
     /// Redact All: covers every open redaction suggestion.
     var onRedactAll: (() -> Void)?
-    /// Try Again: reads the capture again for the tool, after a reading that failed.
+    /// Reads the capture again after a failed or incomplete reading.
     var onRetry: (() -> Void)?
     var onCropReset: (() -> Void)?
     var onCropCancel: (() -> Void)?
@@ -319,7 +319,10 @@ final class StyleCapsule: NSView {
             session?.deleteSelection()
         }
         onRedactAll = { [weak session] in session?.acceptAllRedactionSuggestions() }
-        onRetry = { [weak session] in session?.retryReadingForTool() }
+        onRetry = { [weak session] in
+            guard let session else { return }
+            session.retryReading(for: session.currentKind)
+        }
         onPickCanvasColor = { [weak canvas] in canvas?.toggleColorPicker() }
         canvas.onColorPickerChange = { refresh() }
         if let savedColorsObserver { NotificationCenter.default.removeObserver(savedColorsObserver) }
@@ -334,12 +337,14 @@ final class StyleCapsule: NSView {
     func refresh(from session: AnnotationSession, canvas: AnnotationCanvasView) {
         isPickingCanvasColor = canvas.isPickingColor
         let mixed = session.hasMixedSelection
-        let showsSuggestions = !mixed && (session.tool == .redact || session.currentKind == .redact)
+        let kind = session.currentKind
+        let showsSuggestions = !mixed && (session.tool == .redact || kind == .redact)
+        let showsReading = !mixed && (kind == .redact || kind == session.tool)
         let current = session.currentSettings
         show(
-            kind: session.currentKind, settings: current, hasSelection: !session.selection.isEmpty,
+            kind: kind, settings: current, hasSelection: !session.selection.isEmpty,
             suggestions: showsSuggestions ? session.openRedactionSuggestions.count : 0,
-            reading: mixed ? .resting : session.readingStatusForTool,
+            reading: showsReading ? session.readingStatus(for: kind) : .resting,
             sized: session.sizeApplies,
             cropRatio: session.cropRatio,
             selectedKinds: session.selectedKinds,
@@ -400,63 +405,75 @@ final class StyleCapsule: NSView {
             return
         }
 
-        var sections: [[NSView]] = []
-        if usesColor {
-            // Numbered as 1 to 9 choose them: the inks, then the kept colors.
-            let inkChips = inks.enumerated().map { colorChip($1, key: $0 + 1) }
-            let keptChips = savedColors.colors.enumerated().map { index, color in
-                savedColorChip(color, key: inks.count + index < 9 ? inks.count + index + 1 : nil)
-            }
-            var ownChips = keptChips + [customColorChip()] + saveColorChip()
-            if onPickCanvasColor != nil {
-                let label = String(localized: "Pick Color from Canvas (I)", bundle: .module)
-                let eyedropper = symbolChip("eyedropper", name: label, selected: isPickingCanvasColor) { [weak self] in
-                    self?.onPickCanvasColor?()
-                }
-                ownChips.append(eyedropper)
-            }
-            // The kept colors stand apart from the inks, behind a divider, so one kept near an ink (an off-white
-            // beside White) never reads as the same ink twice.
-            if savedColors.colors.isEmpty {
-                sections.append(inkChips + ownChips)
-            } else {
-                sections.append(inkChips)
-                sections.append(ownChips)
-            }
-        }
+        var sections = colorSections()
         let sizes = sizeChips()
         if !sizes.isEmpty { sections.append(sizes) }
-        for section in variantSections() where !section.isEmpty {
-            sections.append(section)
-        }
-        if castsShadow {
-            let name = String(localized: "Shadow", bundle: .module)
-            let chip = CapsuleChip(image: Self.shadowIcon()) { [weak self] in
-                self?.change(name) { $0.shadow.toggle() }
-            }
-            chip.isSelected = settings.shadow
-            chip.setAccessibilityLabel(name)
-            chip.setAccessibilityValue(settings.shadow ? String(localized: "On", bundle: .module) : String(localized: "Off", bundle: .module))
-            chip.toolTip = name
-            sections.append([chip])
-        }
+        sections.append(contentsOf: variantSections().filter { !$0.isEmpty })
+        if castsShadow { sections.append([shadowChip()]) }
         if hasSelection {
             sections.append([symbolChip("trash", name: String(localized: "Delete", bundle: .module), selected: false) { [weak self] in self?.onDelete?() }])
         }
         // Kept beside Delete too: a redaction drawn by hand is selected, and the rest still wait.
-        if !isMixedSelection, kind == .redact || kind == .highlighter, reading == .finding {
-            sections.append([CapsuleStatus(String(localized: "Finding text…", bundle: .module))])
-        } else if !isMixedSelection, kind == .redact || kind == .highlighter, reading == .failed {
-            sections.append([
-                CapsuleStatus(String(localized: "Couldn’t read text", bundle: .module), busy: false),
-                textChip(String(localized: "Try Again", bundle: .module)) { [weak self] in self?.onRetry?() },
-            ])
-        } else if !isMixedSelection, kind == .redact, suggestions > 0 {
+        if !isMixedSelection, kind == .redact, suggestions > 0 {
             sections.append([textChip(String(localized: "Redact All (\(suggestions))", bundle: .module)) { [weak self] in self?.onRedactAll?() }])
         }
+        let status = readingSection()
+        if !status.isEmpty { sections.append(status) }
         for (index, section) in sections.enumerated() {
             if index > 0 { addDivider() }
             section.forEach(add)
+        }
+    }
+
+    private func colorSections() -> [[NSView]] {
+        guard usesColor else { return [] }
+        // Numbered as 1 to 9 choose them: the inks, then the kept colors.
+        let inkChips = inks.enumerated().map { colorChip($1, key: $0 + 1) }
+        let keptChips = savedColors.colors.enumerated().map { index, color in
+            savedColorChip(color, key: inks.count + index < 9 ? inks.count + index + 1 : nil)
+        }
+        var ownChips = keptChips + [customColorChip()] + saveColorChip()
+        if onPickCanvasColor != nil {
+            let label = String(localized: "Pick Color from Canvas (I)", bundle: .module)
+            let eyedropper = symbolChip("eyedropper", name: label, selected: isPickingCanvasColor) { [weak self] in
+                self?.onPickCanvasColor?()
+            }
+            ownChips.append(eyedropper)
+        }
+        // The kept colors stand apart from the inks, behind a divider, so one kept near an ink (an off-white
+        // beside White) never reads as the same ink twice.
+        return savedColors.colors.isEmpty ? [inkChips + ownChips] : [inkChips, ownChips]
+    }
+
+    private func shadowChip() -> CapsuleChip {
+        let name = String(localized: "Shadow", bundle: .module)
+        let chip = CapsuleChip(image: Self.shadowIcon()) { [weak self] in
+            self?.change(name) { $0.shadow.toggle() }
+        }
+        chip.isSelected = settings.shadow
+        chip.setAccessibilityLabel(name)
+        chip.setAccessibilityValue(settings.shadow ? String(localized: "On", bundle: .module) : String(localized: "Off", bundle: .module))
+        chip.toolTip = name
+        return chip
+    }
+
+    private func readingSection() -> [NSView] {
+        guard !isMixedSelection, kind == .redact || kind == .highlighter else { return [] }
+        let compact = suggestions > 0 && usesColor && !savedColors.colors.isEmpty
+        switch reading {
+        case .resting: return []
+        case .finding:
+            return [CapsuleStatus(String(localized: "Finding text…", bundle: .module), compact: compact)]
+        case .partial:
+            let name = String(localized: "Retry Incomplete Scan", bundle: .module)
+            let retry: () -> Void = { [weak self] in self?.onRetry?() }
+            let chip = compact ? symbolChip("exclamationmark.arrow.circlepath", name: name, selected: false, action: retry) : textChip(name, action: retry)
+            return [chip]
+        case .failed:
+            return [
+                CapsuleStatus(String(localized: "Couldn’t read text", bundle: .module), busy: false),
+                textChip(String(localized: "Try Again", bundle: .module)) { [weak self] in self?.onRetry?() },
+            ]
         }
     }
 
@@ -1468,200 +1485,5 @@ final class StyleCapsule: NSView {
         case .pixelate: String(localized: "Pixelate", bundle: .module)
         case .erase: String(localized: "Erase", bundle: .module)
         }
-    }
-}
-
-/// A quiet status in the capsule where a chip will come: a small spinner and a few words, as the text
-/// panel shows its reading; without the spinner once there is nothing to wait for.
-final class CapsuleStatus: NSStackView {
-    init(_ text: String, busy: Bool = true) {
-        super.init(frame: .zero)
-        let label = NSTextField(labelWithString: text)
-        label.font = NSFont.systemFont(ofSize: 12)
-        label.textColor = .secondaryLabelColor
-        orientation = .horizontal
-        spacing = 6
-        // Busy, it ends the capsule, whose own end room is all there is past its words; done, Try Again follows it.
-        edgeInsets = NSEdgeInsets(top: 0, left: 8, bottom: 0, right: busy ? 0 : 4)
-        if busy {
-            let spinner = NSProgressIndicator()
-            spinner.style = .spinning
-            spinner.controlSize = .small
-            spinner.isIndeterminate = true
-            spinner.startAnimation(nil)
-            addArrangedSubview(spinner)
-        }
-        addArrangedSubview(label)
-        translatesAutoresizingMaskIntoConstraints = false
-        heightAnchor.constraint(equalToConstant: 30).isActive = true
-        setAccessibilityElement(true)
-        setAccessibilityRole(.staticText)
-        setAccessibilityLabel(text)
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) is not supported")
-    }
-}
-
-/// A chip in the style capsule: a borderless button with the capsule's own selected and hover fills; a symbol or
-/// swatch names itself in a hover tag.
-final class CapsuleChip: HoverTagButton {
-    var isSelected = false {
-        didSet { applyAppearance() }
-    }
-    override var isEnabled: Bool {
-        didSet { applyAppearance() }
-    }
-    /// Replaces the action given at creation, for chips that hand themselves to it.
-    var handlerOverride: (() -> Void)?
-    /// Tracks a context menu for `event`; overridable in tests so menu tracking does not block the run loop.
-    var popUpMenu: (NSMenu, NSEvent, NSView) -> Void = { menu, event, view in
-        NSMenu.popUpContextMenu(menu, with: event, for: view)
-    }
-    private let handler: () -> Void
-    private var isHovered = false
-    private let prominent: Bool
-    /// A color swatch draws its own ring, and never a fill.
-    private let isSwatch: Bool
-
-    /// Every chip with a fill is this size, so its selected and hover fills match its neighbors'.
-    static let side: CGFloat = 30
-    /// A color swatch's chip, narrower: it has no fill to match.
-    static let swatchWidth: CGFloat = 24
-
-    /// No padding around the frame, as a button otherwise keeps for its bezel: the layer's fill covers the frame,
-    /// and it must be the size the constraints give, or a symbol's chip fills the capsule's height as an oval.
-    override var alignmentRectInsets: NSEdgeInsets { NSEdgeInsetsZero }
-
-    init(image: NSImage, action: @escaping () -> Void) {
-        handler = action
-        prominent = false
-        isSwatch = false
-        super.init(frame: .zero)
-        self.image = image
-        imagePosition = .imageOnly
-        configure(width: Self.side)
-    }
-
-    init(swatch: NSImage, action: @escaping () -> Void) {
-        handler = action
-        prominent = false
-        isSwatch = true
-        super.init(frame: .zero)
-        image = swatch
-        imagePosition = .imageOnly
-        configure(width: Self.swatchWidth)
-    }
-
-    init(title: String, prominent: Bool, action: @escaping () -> Void) {
-        handler = action
-        self.prominent = prominent
-        isSwatch = false
-        super.init(frame: .zero)
-        self.title = title
-        imagePosition = .noImage
-        font = NSFont.systemFont(ofSize: 12, weight: .semibold)
-        let width = (title as NSString).size(withAttributes: [.font: font!]).width + 28
-        configure(width: width)
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) is not supported")
-    }
-
-    private func configure(width: CGFloat) {
-        isBordered = false
-        setButtonType(.momentaryChange)
-        target = self
-        action = #selector(clicked)
-        // A swatch is as tall as it is wide; every other chip is the capsule's 30 tall.
-        let height = min(width, Self.side)
-        wantsLayer = true
-        layer?.cornerRadius = height / 2
-        contentTintColor = .labelColor
-        translatesAutoresizingMaskIntoConstraints = false
-        widthAnchor.constraint(equalToConstant: width).isActive = true
-        heightAnchor.constraint(equalToConstant: height).isActive = true
-        applyAppearance()
-    }
-
-    @objc private func clicked() {
-        if let handlerOverride { handlerOverride() } else { handler() }
-    }
-
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        trackingAreas.forEach(removeTrackingArea)
-        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self))
-    }
-
-    override func mouseEntered(with event: NSEvent) {
-        super.mouseEntered(with: event)
-        isHovered = true
-        applyAppearance()
-    }
-
-    override func mouseExited(with event: NSEvent) {
-        super.mouseExited(with: event)
-        isHovered = false
-        applyAppearance()
-    }
-
-    override func mouseDown(with event: NSEvent) {
-        if event.modifierFlags.contains(.control), let menu = menu(for: event) {
-            popUpContextMenu(menu, with: event)
-            return
-        }
-        super.mouseDown(with: event)
-    }
-
-    override func rightMouseDown(with event: NSEvent) {
-        guard let menu = menu(for: event) else {
-            super.rightMouseDown(with: event)
-            return
-        }
-        popUpContextMenu(menu, with: event)
-    }
-
-    private func popUpContextMenu(_ menu: NSMenu, with event: NSEvent) {
-        HoverTag.shared.withdraw(from: self)
-        guard let window, window.level >= .popUpMenu else {
-            popUpMenu(menu, event, self)
-            return
-        }
-        // The overlay's panel floats above the pop-up menu level; it steps just below while the menu is open,
-        // or the menu would open under it.
-        let level = window.level
-        window.level = NSWindow.Level(rawValue: NSWindow.Level.popUpMenu.rawValue - 1)
-        popUpMenu(menu, event, self)
-        window.level = level
-    }
-
-    override func viewDidChangeEffectiveAppearance() {
-        super.viewDidChangeEffectiveAppearance()
-        applyAppearance()
-    }
-
-    func applyAppearance() {
-        effectiveAppearance.performAsCurrentDrawingAppearance {
-            let dark = effectiveAppearance.isDark
-            // A prominent chip (Done) carries the selected fill: the accent is never a fill behind text.
-            let selected = (isSelected || prominent) && !isSwatch
-            let ink: NSColor = !isEnabled ? .tertiaryLabelColor : (selected && !prominent ? .controlAccentColor : .labelColor)
-            if imagePosition == .noImage {
-                attributedTitle = NSAttributedString(string: title, attributes: [.font: font ?? NSFont.systemFont(ofSize: 12), .foregroundColor: ink])
-            }
-            let contrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
-            let fill: CGColor = isSwatch ? .clear
-                : selected ? Theme.ChipFill.selectedColor(dark: dark, contrast: contrast)
-                : isEnabled && isHovered ? Theme.ChipFill.hoverColor(dark: dark, contrast: contrast)
-                : .clear
-            layer?.backgroundColor = fill
-            contentTintColor = ink
-        }
-        setAccessibilityValue(isSelected ? String(localized: "Selected", bundle: .module) : nil)
     }
 }

@@ -7,7 +7,7 @@ import OMSDesign
 /// It floats by where the color was picked, a level above pins, without taking focus unless it was opened
 /// from the keyboard or VoiceOver is on; then Escape closes it, ⌘C copies its lead notation, and Tab moves
 /// through its buttons with Full Keyboard Access. It goes away by itself when left alone; hovering it
-/// holds it, and so does picking the second color.
+/// holds it, and so does keyboard focus or picking the second color.
 public final class ColorCardHUD {
     /// Contrast… was pressed: the owner picks a second color off the screen for `showContrast(with:)`.
     public var onContrast: (() -> Void)?
@@ -127,6 +127,7 @@ public final class ColorCardHUD {
 
     private func makePanel() -> ColorCardPanel {
         let card = ColorCard()
+        card.onInteraction = { [weak self] in self?.scheduleDismissal() }
         card.onClose = { [weak self] in self?.dismiss() }
         card.onContrast = { [weak self] in
             self?.setPickingContrast(true)
@@ -156,6 +157,7 @@ public final class ColorCardHUD {
             self.place(panel)
         }
         let panel = ColorCardPanel()
+        panel.onKeyFocusChanged = { [weak self] in self?.scheduleDismissal() }
         panel.onCancel = { [weak self] in self?.dismiss() }
         panel.onCopy = { [weak card] in card?.copyLead() }
         panel.onClick = { [weak self] in
@@ -234,7 +236,7 @@ public final class ColorCardHUD {
     /// a minute, long enough to reach its buttons.
     private func scheduleDismissal() {
         dismissal?.cancel()
-        guard !hovering, !picking, !dragging, panel != nil else { return }
+        guard !hovering, !picking, !dragging, let panel, !(panel.takesKeys && panel.isKeyWindow) else { return }
         let delay: Duration = NSWorkspace.shared.isVoiceOverEnabled ? .seconds(60) : .seconds(15)
         dismissal = Task { [weak self] in
             try? await Task.sleep(for: delay)
@@ -256,6 +258,7 @@ final class ColorCardPanel: NSPanel {
     var onCancel: (() -> Void)?
     var onCopy: (() -> Void)?
     var onClick: (() -> Void)?
+    var onKeyFocusChanged: (() -> Void)?
 
     init() {
         super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
@@ -278,6 +281,16 @@ final class ColorCardPanel: NSPanel {
     }
 
     override var canBecomeKey: Bool { takesKeys }
+
+    override func becomeKey() {
+        super.becomeKey()
+        onKeyFocusChanged?()
+    }
+
+    override func resignKey() {
+        super.resignKey()
+        onKeyFocusChanged?()
+    }
 
     override func sendEvent(_ event: NSEvent) {
         if event.type == .leftMouseDown {
@@ -312,6 +325,7 @@ final class ColorCard: NSView {
     var onContrast: (() -> Void)?
     var onPin: ((ScreenColor) -> Void)?
     var onHover: ((Bool) -> Void)?
+    var onInteraction: (() -> Void)?
     /// The card's header started or finished being dragged.
     var onDragStateChange: ((Bool) -> Void)?
     /// The card changed height (the contrast came in); the panel takes its new size.
@@ -787,6 +801,7 @@ final class ColorCard: NSView {
 
     func copyRow(at index: Int) {
         guard let color, rows.indices.contains(index) else { return }
+        onInteraction?()
         let row = rows[index]
         pasteboard.clearContents()
         pasteboard.setString(color.string(in: row.format), forType: .string)
@@ -813,6 +828,7 @@ final class ColorCard: NSView {
     }
 
     @objc private func swap() {
+        onInteraction?()
         swapped.toggle()
         refreshContrast()
         needsLayout = true

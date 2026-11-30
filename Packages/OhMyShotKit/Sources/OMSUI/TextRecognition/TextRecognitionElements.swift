@@ -16,8 +16,10 @@ struct TablePreview: View {
     @Bindable var model: TextRecognitionModel
     let table: OCRTable
     @State private var editingCell: CellID?
+    @State private var returningToCell: CellID?
     @State private var draftText = ""
-    @FocusState private var cellFocused: Bool
+    @FocusState private var editingFocus: CellID?
+    @FocusState private var focusedCell: CellID?
     @Environment(\.displayScale) private var displayScale
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.undoManager) private var undoManager
@@ -92,8 +94,15 @@ struct TablePreview: View {
         .onChange(of: model.source) { _, _ in
             commitEdit()
         }
-        .onChange(of: cellFocused) { _, focused in
-            if !focused { commitEdit() }
+        .onChange(of: editingFocus) { previous, current in
+            if previous != nil, previous == editingCell, previous != current { commitEdit() }
+        }
+        .task(id: returningToCell) {
+            guard let cell = returningToCell else { return }
+            await Task.yield()
+            guard !Task.isCancelled, editingCell == nil else { return }
+            focusedCell = cell
+            returningToCell = nil
         }
     }
 
@@ -116,9 +125,13 @@ struct TablePreview: View {
                     .font(isHeader ? .body.weight(.semibold) : .body)
                     .monospacedDigit()
                     .multilineTextAlignment(isFigures ? .trailing : .leading)
-                    .focused($cellFocused)
-                    .onSubmit { commitEdit() }
-                    .onExitCommand { cancelEdit() }
+                    .focused($editingFocus, equals: cellID)
+                    .task {
+                        await Task.yield()
+                        if editingCell == cellID { editingFocus = cellID }
+                    }
+                    .onSubmit { returningToCell = cellID; commitEdit() }
+                    .onExitCommand { returningToCell = cellID; cancelEdit() }
                     .frame(maxWidth: 260, alignment: isFigures ? .trailing : .leading)
                     .accessibilityLabel(Text("Edit cell", bundle: .module))
             } else {
@@ -128,6 +141,16 @@ struct TablePreview: View {
                     .textSelection(.enabled)
                     .multilineTextAlignment(isFigures ? .trailing : .leading)
                     .frame(maxWidth: 260, alignment: isFigures ? .trailing : .leading)
+                    .focusable(interactions: .edit)
+                    .focused($focusedCell, equals: cellID)
+                    .onKeyPress(keys: [.return, KeyEquivalent(Character(UnicodeScalar(NSF2FunctionKey)!))]) { _ in
+                        beginEdit(cellID, currentValue: value)
+                        return .handled
+                    }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(String(localized: "Row \(cellID.row + 1), column \(cellID.column + 1)", bundle: .module))
+                    .accessibilityValue(Text(verbatim: value))
+                    .accessibilityAction(named: Text("Edit cell", bundle: .module)) { beginEdit(cellID, currentValue: value) }
             }
         }
         .padding(.horizontal, 10)
@@ -136,7 +159,7 @@ struct TablePreview: View {
         .frame(minWidth: 56, maxWidth: .infinity, maxHeight: .infinity, alignment: isFigures ? .topTrailing : .topLeading)
         .background(isHeader ? (colorScheme == .dark ? Color.white : Color.black).opacity(Theme.ChipFill.hover(dark: colorScheme == .dark)) : Color.clear)
         .overlay {
-            if isEditing {
+            if isEditing || focusedCell == cellID {
                 Rectangle().strokeBorder(Color.accentColor, lineWidth: 1.5)
             }
         }
@@ -148,18 +171,18 @@ struct TablePreview: View {
         }
         .contentShape(Rectangle())
         .onTapGesture(count: 2) {
-            beginEdit(cellID, currentValue: value)
+            if !isEditing { beginEdit(cellID, currentValue: value) }
         }
-        .help(isEditing ? Text(verbatim: "") : Text("Double-click to edit", bundle: .module))
+        .help(isEditing ? Text(verbatim: "") : Text(String(localized: "Double-click or press Return or F2 to edit", bundle: .module)))
     }
 
     private func beginEdit(_ cellID: CellID, currentValue: String) {
+        returningToCell = nil
         if editingCell != nil, editingCell != cellID {
             commitEdit()
         }
         editingCell = cellID
         draftText = currentValue
-        cellFocused = true
     }
 
     private func commitEdit() {
@@ -220,9 +243,9 @@ struct FoundList: View {
                         symbol: "function",
                         kind: Text("Formula", bundle: .module),
                         value: formatted,
-                        copyValue: formatted,
                         action: nil,
-                        model: model
+                        model: model,
+                        formula: formula.latex
                     )
                 }
                 ForEach(Array(model.items.enumerated()), id: \.offset) { _, item in
@@ -291,6 +314,7 @@ struct FoundRow: View {
     var copyValue: String? = nil
     let action: TextRecognitionModel.Action?
     let model: TextRecognitionModel
+    var formula: String?
     var onHover: (Bool) -> Void = { _ in }
     @State private var hovering = false
     @State private var copied = false
@@ -308,17 +332,21 @@ struct FoundRow: View {
                 .truncationMode(.middle)
                 .textSelection(.enabled)
             Spacer(minLength: 8)
-            if let action {
-                Button(action: action.perform) {
-                    Image(systemName: action.symbol)
+            if let formula {
+                formulaButtons(formula)
+            } else {
+                if let action {
+                    Button(action: action.perform) {
+                        Image(systemName: action.symbol)
+                    }
+                    .help(action.title)
                 }
-                .help(action.title)
+                Button(action: copy) {
+                    Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                        .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
+                }
+                .help(Text("Copy", bundle: .module))
             }
-            Button(action: copy) {
-                Image(systemName: copied ? "checkmark" : "doc.on.doc")
-                    .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
-            }
-            .help(Text("Copy", bundle: .module))
         }
         .buttonStyle(.borderless)
         .foregroundStyle(.primary)
@@ -337,11 +365,18 @@ struct FoundRow: View {
         .accessibilityValue(Text(verbatim: value))
         .accessibilityAction { action?.perform() ?? copy() }
         .accessibilityActions {
-            if let action {
-                Button(action: action.perform) { action.title }
+            if let formula {
+                formulaButtons(formula)
+            } else {
+                if let action { Button(action: action.perform) { action.title } }
+                Button(action: copy) { Text("Copy", bundle: .module) }
             }
-            Button(action: copy) { Text("Copy", bundle: .module) }
         }
+    }
+
+    @ViewBuilder private func formulaButtons(_ latex: String) -> some View {
+        Button { model.copyFormula(latex) } label: { Text(String(localized: "Copy LaTeX", bundle: .module)) }
+        Button { model.copyFormulaAsMathML(latex) } label: { Text(String(localized: "Copy MathML", bundle: .module)) }
     }
 
     private func copy() {

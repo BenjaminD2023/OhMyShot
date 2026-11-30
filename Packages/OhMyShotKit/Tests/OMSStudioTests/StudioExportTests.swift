@@ -553,6 +553,41 @@ struct StudioExportTests {
         #expect(values.prefix { $0 <= 0.5 }.count >= 1 && values.allSatisfy { (0...1).contains($0) })
     }
 
+    @Test func previewAndMoviePassedToGIFExportRedactAtSourceTimeAfterCutsAndSpeedChanges() async throws {
+        let source = try await Self.twoColorMovie()
+        defer { try? FileManager.default.removeItem(at: source) }
+        let project = StudioProject(padding: 0, cornerRadius: 0, shadow: 0, cuts: [0...0.2],
+                                    speeds: [.init(start: 0.2, end: 0.6, rate: 2)], showsCursor: false,
+                                    redactions: [.init(start: 0.4, end: 0.6, rect: CGRect(x: 0.1, y: 0.2, width: 0.25, height: 0.6))])
+        let renderer = StudioRenderer(telemetry: .init(width: 320, height: 200, pixelsPerPoint: 1), project: project,
+                                      duration: 1, recordingSize: CGSize(width: 320, height: 200), background: nil)
+        let composition = try await StudioComposition.make(source: AVURLAsset(url: source), renderer: renderer, cuts: project.cuts, speeds: project.speeds)
+        func verify(movie: URL?) async throws {
+            let masked = try await Self.redactionFrame(composition: composition, movie: movie, time: 0.15)
+            let clear = try await Self.redactionFrame(composition: composition, movie: movie, time: 0.3)
+            #expect(try Self.gray(of: masked, x: 80, y: 100) < 5)
+            #expect(try Self.gray(of: clear, x: 80, y: 100) > 90)
+            #expect(try Self.color(of: masked, x: 240, y: 100)[0] > 200)
+        }
+        try await verify(movie: nil)
+        try await StudioExporter.withMovie(current: nil, composition: { composition }, progress: { _ in }) { movie, _ in
+            try await verify(movie: movie)
+        }
+    }
+
+    @concurrent private static func redactionFrame(composition: StudioComposition, movie: URL?, time: Double) async throws -> CGImage {
+        let frames: AVAssetImageGenerator
+        if let movie {
+            frames = AVAssetImageGenerator(asset: AVURLAsset(url: movie))
+        } else {
+            frames = AVAssetImageGenerator(asset: composition.asset)
+            frames.videoComposition = composition.videoComposition
+        }
+        frames.requestedTimeToleranceBefore = .zero
+        frames.requestedTimeToleranceAfter = .zero
+        return try await frames.image(at: CMTime(seconds: time, preferredTimescale: 600)).image
+    }
+
     @Test func aGIFOfAnExportedProjectReadsTheMovieInTheHistoryAndLeavesIt() async throws {
         let current = try await Self.movie(seconds: 1)
         defer { try? FileManager.default.removeItem(at: current) }

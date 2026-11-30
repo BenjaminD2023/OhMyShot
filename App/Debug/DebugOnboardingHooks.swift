@@ -144,7 +144,7 @@ struct DebugOnboardingHooks {
         progress.move(to: .capture)
         var ordinaryCards = 0, delivered = 0, finished = 0
         var retained = false, clipboardReportedCorrectly = false, focusKept = false
-        captures.onCaptured = { _ in ordinaryCards += 1 }
+        captures.onCaptured = { _, _ in ordinaryCards += 1 }
         let entry = await captures.deliverDemo(image, displayID: displays.layout.primary?.id ?? 0, followUp: .init(deliverCard: { item, isCopied in
             delivered += 1
             let front = NSWorkspace.shared.frontmostApplication?.processIdentifier

@@ -49,6 +49,55 @@ struct MarkKeyboardTests {
         (canvas.accessibilityChildren() ?? []).compactMap { $0 as? MarkElement }
     }
 
+    @Test func keyboardCursorPlacesAndEditsTextAndCountersWithoutCopying() throws {
+        let (canvas, session, window) = try makeCanvas()
+        defer { window.close() }
+        var copies = 0
+        canvas.onReturn = { copies += 1 }
+        canvas.keyDown(with: try key("n", keyCode: 45))
+        canvas.keyDown(with: try key("\u{F703}", keyCode: 124, modifiers: .shift))
+        #expect(session.document.items.isEmpty)
+        canvas.keyDown(with: try key("\r", keyCode: 36))
+        let first = try #require(session.selectedItems.first)
+        guard case .counter(let counter) = first.shape else { Issue.record("Expected a counter"); return }
+        #expect(counter.center == CGPoint(x: 210, y: 100))
+        canvas.keyDown(with: try key("\u{F703}", keyCode: 124))
+        #expect(session.selectedItems.first?.bounds(scale: 1).midX == first.bounds(scale: 1).midX + 1)
+        canvas.keyDown(with: try key("t", keyCode: 17))
+        canvas.keyDown(with: try key("\r", keyCode: 36))
+        let text = try #require(window.firstResponder as? NSTextView)
+        #expect(canvas.isEditingText && session.isInLiveChange)
+        text.string = "Typed from the keyboard"
+        #expect(canvas.performKeyEquivalent(with: try key("\r", keyCode: 36, modifiers: .command)))
+        guard case .text(let block)? = session.selectedItems.first?.shape else { Issue.record("Expected committed text"); return }
+        #expect(block.string == "Typed from the keyboard" && !session.isInLiveChange && copies == 0)
+    }
+
+    @Test(arguments: AnnotationTool.allCases.filter { $0.dragsShape || $0 == .pen || $0 == .highlighter })
+    func commandReturnInsertsTheDrawingToolAtTheVisibleCenter(tool: AnnotationTool) throws {
+        let (canvas, session, window) = try makeCanvas(tool: tool)
+        defer { window.close() }
+        #expect(canvas.performKeyEquivalent(with: try key("\r", keyCode: 36, modifiers: .command)))
+        let mark = try #require(session.selectedItems.first)
+        #expect(AnnotationSession.tool(for: mark) == tool)
+        #expect(mark.bounds(scale: 1).contains(CGPoint(x: 200, y: 100)) || tool == .pen || tool == .highlighter)
+        #expect(!session.isInLiveChange)
+    }
+
+    @Test func aLatePastedImageDoesNotInterceptAVisibleTextMark() throws {
+        let text = Annotation(shape: .text(TextBlock(origin: CGPoint(x: 40, y: 40), string: "Read me", fontSize: 24)), style: Style())
+        let image = Annotation(shape: .image(PlacedImage(rect: CGRect(x: 0, y: 0, width: 180, height: 110), name: "missing.png")), style: Style())
+        let (canvas, session, window) = try makeCanvas(items: [text, image])
+        defer { window.close() }
+        let point = text.bounds(scale: session.document.scale).middle
+        #expect(canvas.mark(at: point) == text.id)
+        session.tool = .arrow
+        let doubleClick = try #require(NSEvent.mouseEvent(with: .leftMouseDown, location: canvas.convert(point, to: nil), modifierFlags: [],
+            timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 2, pressure: 1))
+        canvas.mouseDown(with: doubleClick)
+        #expect(session.selection == [text.id] && canvas.isEditingText)
+    }
+
     @Test func tabStepsThroughTheMarksInDrawingOrderThenLetsTheKeyboardGo() throws {
         let items = [arrow(20), arrow(120), arrow(220)]
         let (canvas, session, window) = try makeCanvas(items: items)

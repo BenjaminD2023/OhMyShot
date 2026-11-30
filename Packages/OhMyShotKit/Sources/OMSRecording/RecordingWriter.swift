@@ -300,7 +300,9 @@ public actor RecordingWriter {
         let interval = format.frameInterval
         let end = max(endSource - completed, last.time + interval)
         statistics.start = start
-        statistics.pauses = pauses.compactMap { pause in pause.end.map { CMTimeRange(start: pause.start, end: $0) } }
+        statistics.pauses = pauses.map { pause in
+            CMTimeRange(start: pause.start, end: pause.end ?? max(time, pause.start))
+        }
         guard !hasReportedFailure, writer.status == .writing else {
             statistics.duration = max(.zero, last.time - start + interval)
             throw WriterError.writerFailed(

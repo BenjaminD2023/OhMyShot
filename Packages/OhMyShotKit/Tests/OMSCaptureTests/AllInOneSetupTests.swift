@@ -675,10 +675,13 @@ struct AreaSetupSharedBehaviorTests {
 struct AllInOneBarTests {
     @Test func theWindowAndThePurposeAreMarkedTogether() {
         let bar = AllInOneBar()
+        #expect(bar.onChoices == [.area])
         bar.showModes(true)
         bar.select(.window)
         bar.markPurpose(.text)
         #expect(bar.onChoices == [.window, .text])
+        bar.select(.area)
+        #expect(bar.onChoices == [.area, .text])
         bar.select(.area)
         #expect(bar.onChoices == [.area, .text])
         bar.markPurpose(nil)
@@ -689,7 +692,7 @@ struct AllInOneBarTests {
     @Test func measureFollowsRecordAmongTheModes() {
         let bar = AllInOneBar()
         bar.showModes(true)
-        #expect(bar.shownChoices == [.area, .window, .fullscreen, .text, .scroll, .record, .measure, .cancel])
+        #expect(bar.shownChoices == [.auto, .area, .window, .fullscreen, .text, .scroll, .record, .measure, .cancel])
         bar.showModes(false)
         #expect(bar.shownChoices == [.area, .window, .fullscreen, .cancel])
     }
@@ -698,17 +701,17 @@ struct AllInOneBarTests {
     @Test func theTooltipsNameTheLetters() {
         let bar = AllInOneBar()
         bar.showModes(true)
-        bar.usesWindowPreview(true, takesW: true)
-        #expect(bar.help(for: .area) == "Drag to capture an area (A)")
-        #expect(bar.help(for: .window) == "All Windows (W) · Space selects on screen")
+        bar.usesWindowPreview(true, allInOne: true)
+        #expect(bar.help(for: .auto) == "Select windows or areas automatically (Space)")
+        #expect(bar.help(for: .area) == "Select only an area (A)")
+        #expect(bar.help(for: .window) == "Open the window chooser (W)")
         #expect(bar.help(for: .fullscreen) == "Capture this whole screen (F)")
         #expect(bar.help(for: .text) == "Drag over text to copy it (O)")
-        // All-In-One's Text and Scrolling point at a window with W as with Space; the tools on their own take Space.
-        bar.usesWindowPreview(false, takesW: true)
-        #expect(bar.help(for: .window) == "Click a window to capture it (W or Space)")
-        bar.usesWindowPreview(false, takesW: false)
-        #expect(bar.help(for: .window) == "Click a window to capture it (Space)")
         bar.showModes(false)
+        bar.usesWindowPreview(true, allInOne: false)
+        #expect(bar.help(for: .window) == "All Windows (W) · Space selects on screen")
+        bar.usesWindowPreview(false, allInOne: false)
+        #expect(bar.help(for: .window) == "Click a window to capture it (Space)")
         #expect(bar.help(for: .area) == "Drag to capture an area")
         #expect(bar.help(for: .fullscreen) == "Capture this whole screen")
     }

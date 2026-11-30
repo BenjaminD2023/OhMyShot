@@ -29,17 +29,35 @@ extension AutomationRegion {
 /// Parses `<scheme>://<command>?<parameters>` URLs. Unknown parameters are ignored, so callers written
 /// for newer versions of CleanShot's API keep working.
 public enum AutomationURLParser {
+    public enum Preset: Equatable, Sendable {
+        case id(UUID)
+        case name(String)
+    }
+
+    public enum Action: Equatable, Sendable {
+        case command(AutomationCommand)
+        case runPreset(Preset)
+    }
+
     public static func parse(_ url: URL, scheme: String) -> Result<AutomationCommand, AutomationURLError> {
+        parseAction(url, scheme: scheme).flatMap { action in
+            switch action {
+            case .command(let command): .success(command)
+            case .runPreset: .failure(.unknownCommand((url.host(percentEncoded: false) ?? "").lowercased()))
+            }
+        }
+    }
+
+    public static func parseAction(_ url: URL, scheme: String) -> Result<Action, AutomationURLError> {
         guard url.scheme?.lowercased() == scheme.lowercased() else {
             return .failure(.wrongScheme(url.scheme))
         }
         let name = (url.host(percentEncoded: false) ?? "").lowercased()
-        var parameters: [String: String] = [:]
-        for item in URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? [] {
-            parameters[item.name.lowercased()] = item.value ?? ""
-        }
+        let runsPreset = name == "run-preset" || name == "custom-shortcut"
         do {
-            return .success(try command(named: name, parameters: Parameters(values: parameters)))
+            let parameters = try Parameters(url: url, runsPreset: runsPreset)
+            if runsPreset { return .success(.runPreset(try parameters.preset())) }
+            return .success(.command(try command(named: name, parameters: parameters)))
         } catch let error as AutomationURLError {
             return .failure(error)
         } catch {
@@ -121,22 +139,33 @@ public enum AutomationURLParser {
 private struct Parameters {
     let values: [String: String]
 
+    init(url: URL, runsPreset: Bool) throws(AutomationURLError) {
+        var parameters: [String: String] = [:]
+        for item in URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? [] {
+            let key = item.name.lowercased()
+            if runsPreset, key == "id" || key == "name", parameters[key] != nil {
+                throw .invalidParameter(name: key, value: item.value ?? "")
+            }
+            parameters[key] = item.value ?? ""
+        }
+        values = parameters
+    }
+
+    func preset() throws(AutomationURLError) -> AutomationURLParser.Preset {
+        if let raw = values["id"] {
+            if let name = values["name"] { throw .invalidParameter(name: "name", value: name) }
+            guard let id = UUID(uuidString: raw) else { throw .invalidParameter(name: "id", value: raw) }
+            return .id(id)
+        }
+        guard let raw = values["name"] else { throw .missingParameter("id or name") }
+        let title = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty else { throw .invalidParameter(name: "name", value: raw) }
+        return .name(title)
+    }
+
     /// `x`, `y`, `width`, and `height` come as a set or not at all; `display` may come alone.
     func region() throws -> AutomationRegion {
-        let names = ["x", "y", "width", "height"]
-        let given = names.filter { values[$0] != nil }
-        var rect: CGRect?
-        if !given.isEmpty {
-            guard given.count == names.count else {
-                let missing = names.first { values[$0] == nil } ?? "x"
-                throw AutomationURLError.missingParameter(missing)
-            }
-            let x = try number("x"), y = try number("y")
-            let width = try number("width"), height = try number("height")
-            guard width > 0 else { throw AutomationURLError.invalidParameter(name: "width", value: values["width"] ?? "") }
-            guard height > 0 else { throw AutomationURLError.invalidParameter(name: "height", value: values["height"] ?? "") }
-            rect = CGRect(x: x, y: y, width: width, height: height)
-        }
+        let rect = try rectangle()
         var display: Int?
         if let raw = values["display"] {
             guard let number = Int(raw), number >= 1 else {
@@ -145,6 +174,21 @@ private struct Parameters {
             display = number
         }
         return AutomationRegion(rect: rect, display: display)
+    }
+
+    private func rectangle() throws -> CGRect? {
+        let names = ["x", "y", "width", "height"]
+        let given = names.filter { values[$0] != nil }
+        guard !given.isEmpty else { return nil }
+        guard given.count == names.count else {
+            let missing = names.first { values[$0] == nil } ?? "x"
+            throw AutomationURLError.missingParameter(missing)
+        }
+        let x = try number("x"), y = try number("y")
+        let width = try number("width"), height = try number("height")
+        guard width > 0 else { throw AutomationURLError.invalidParameter(name: "width", value: values["width"] ?? "") }
+        guard height > 0 else { throw AutomationURLError.invalidParameter(name: "height", value: values["height"] ?? "") }
+        return CGRect(x: x, y: y, width: width, height: height)
     }
 
     func action() throws -> CaptureAction? {

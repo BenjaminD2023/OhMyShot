@@ -15,12 +15,14 @@ import UniformTypeIdentifiers
 extension CompositionRoot {
     /// What a picture pin's menu does; text and color pins copy their own values.
     func makePinActions() -> PinController.Actions {
-        PinController.Actions(
-            copy: { [weak self] pin in
-                guard let self, case .image(let image, let scale) = pin.content else { return }
-                // The picture alone, as pins have always copied; it follows the 1×, sRGB, and border settings.
-                Task { await files.copy(.init(image), png: nil, name: String(localized: "Pin"), scale: Double(scale), withFile: false) }
-            },
+        let copy: (PinController.Pin) async -> Bool = { [weak self] pin in
+            guard let self, case .image(let image, let scale) = pin.content else { return false }
+            let profile = profile(of: pin)
+            return await files.copy(.init(image), png: nil, name: String(localized: "Pin"), scale: Double(scale),
+                                    withFile: profile != nil, profile: profile)
+        }
+        return PinController.Actions(
+            copy: { pin in Task { _ = await copy(pin) } },
             save: { [weak self] pin in
                 guard let self, case .image(_, let scale) = pin.content else { return }
                 if let entry = unchangedCapture(of: pin) {
@@ -28,7 +30,8 @@ extension CompositionRoot {
                 } else {
                     Task {
                         guard let picture = await self.ownPicture(of: pin) else { return }
-                        _ = self.savedOrSaidWhy(await self.files.saveScreenshot(.init(picture), scale: Double(scale), asks: true))
+                        _ = self.savedOrSaidWhy(await self.files.saveScreenshot(.init(picture), scale: Double(scale), asks: true,
+                                                                                output: self.profile(of: pin)?.output))
                     }
                 }
             },
@@ -38,7 +41,10 @@ extension CompositionRoot {
                 if let entry = unchangedCapture(of: pin) {
                     annotations.annotate(entry, scale: scale)
                 } else {
-                    Task { await self.annotate(image: image, scale: scale, pixelsPerPoint: Double(scale), name: String(localized: "Pin")) }
+                    Task {
+                        _ = await self.addToEditor(image: image, scale: scale, pixelsPerPoint: Double(scale), name: String(localized: "Pin"),
+                                                   originatingPinID: pin.id, profile: self.profile(of: pin))
+                    }
                 }
             },
             recognizeText: { [weak self] pin in
@@ -58,13 +64,20 @@ extension CompositionRoot {
                     return pin.ownFile()
                 }
                 // A capture's, clipboard, or transformed pin hands over what it shows as Settings write it; an untouched file pin goes as it came.
-                return handedOverOrSaidWhy(files.fileToHandOver(pin: pin.id, revision: pin.imageRevision, scale: Double(scale)) {
+                return handedOverOrSaidWhy(files.fileToHandOver(pin: pin.id, revision: pin.imageRevision, scale: Double(scale), output: profile(of: pin)?.output) {
                     try PinController.Pin.pictureForHandOver(
                         image, onBackground: pin.onBackground, requiresBackground: pin.requiresBackground
                     )
                 })
-            }
+            },
+            copyAsync: copy
         )
+    }
+
+    private func profile(of pin: PinController.Pin) -> ScreenshotFiles.OutputProfile? {
+        if let output = pin.output { return .init(output: output, clipboardFormat: pin.clipboardFormat ?? settings.clipboardFormat) }
+        if case .capture(let id) = pin.origin { return outputProfile(forID: id) }
+        return nil
     }
 
     /// The app's own standard windows on screen (Settings, Capture History, the editor, the OCR panel), which
@@ -111,12 +124,14 @@ extension CompositionRoot {
     /// Pins a picture file; `origin` says when it is a capture's. A file with no resolution of its own is
     /// taken at `fallbackScale`, its display's for a capture.
     func pin(fileAt url: URL, origin: PinController.Origin? = nil, fallbackScale: CGFloat = 2) {
+        let profile = history.item(forFileAt: url).flatMap { outputProfile(for: $0) }
         Task {
             guard let loaded = await Self.loadImage(url, fallbackScale: fallbackScale) else {
                 Log.capture.error("Could not read \(url.lastPathComponent, privacy: .private) to pin it")
                 return NSSound.beep()
             }
-            pins.pin(loaded.image, scale: loaded.scale, origin: origin ?? .file(url))
+            pins.pin(loaded.image, scale: loaded.scale, origin: origin ?? .file(url),
+                     output: profile?.output, clipboardFormat: profile?.clipboardFormat)
         }
     }
 
@@ -175,7 +190,7 @@ extension CompositionRoot {
         guard case .image(_, let scale) = pin.content else { return }
         Task {
             guard let picture = await ownPicture(of: pin) else { return }
-            _ = savedOrSaidWhy(await files.saveScreenshotAs(.init(picture), scale: Double(scale)))
+            _ = savedOrSaidWhy(await files.saveScreenshotAs(.init(picture), scale: Double(scale), output: profile(of: pin)?.output))
         }
     }
 }

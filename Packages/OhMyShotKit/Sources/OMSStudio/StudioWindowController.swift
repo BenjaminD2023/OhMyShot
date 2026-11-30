@@ -65,11 +65,13 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate 
     }
 
     public var onClose: (() -> Void)?
+    public var onDiscard: (() -> Void)?
     public var onSaved: ((URL, Bool) -> Void)?
     public let studio: StudioDocument
     let model = StudioWindowModel()
     private let actions: Actions
-    private let player: AVPlayer
+    public let retainsInHistory: Bool
+    let player: AVPlayer
     private let playerView: PlayerLayerView
     private var timeObserver: Any?
     private var itemStatus: NSKeyValueObservation?
@@ -82,13 +84,16 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate 
     private var exported: URL?
     private var exporting: Task<URL?, Never>?
     private var exportingPackage: Task<Void, Never>?
+    private var packageExportID: UUID?
+    private var externallySavedProject: StudioProject?
+    var askingToClose = false
     private var makingGIF: Task<Void, Never>?
     /// Set by Cancel: exporting stops, including the export after it that a change made meanwhile asks for.
     private var cancelled = false
     /// The project snapshot for which the user explicitly cancelled export, so closing does not immediately
     /// re-launch a background export without asking.
-    private var cancelledExportProject: StudioProject?
-    private var skipExportOnClose = false
+    var cancelledExportProject: StudioProject?
+    var skipExportOnClose = false
     /// Runs once the window has closed and its movie is kept.
     private var closeCompletions: [(Bool) -> Void] = []
     private var preparingToClose: Task<Void, Never>?
@@ -99,9 +104,10 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate 
     private var finishedClosing = false
 
     /// - Parameter movie: the movie in the history, when it was exported from the project as it is now.
-    public init(document: StudioDocument, title: String, swatches: [Swatch], movie: URL?, actions: Actions) {
+    public init(document: StudioDocument, title: String, swatches: [Swatch], movie: URL?, actions: Actions, retainsInHistory: Bool = true) {
         studio = document
         self.actions = actions
+        self.retainsInHistory = retainsInHistory
         exported = movie
         let player = AVPlayer()
         self.player = player
@@ -201,52 +207,6 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate 
         }
     }
 
-    /// `L` shuttle: plays forward at 1×, then steps 2× and 4× on repeated presses.
-    func shuttleForward() {
-        guard !studio.compositionFailed, let composition = studio.composition else { return }
-        let next = StudioShuttle.nextForwardRate(from: player.rate)
-        if player.rate <= 0, loadedMovieTime(studio.time) >= composition.duration - 0.05 {
-            seek(toRecordingTime: 0)
-        }
-        player.rate = next
-        studio.isPlaying = true
-        model.shuttleRate = next
-    }
-
-    /// `J` shuttle: plays backward at −1× / −2× when supported, otherwise steps cleanly backward.
-    func shuttleReverse() {
-        guard !studio.compositionFailed, studio.composition != nil else { return }
-        let item = player.currentItem
-        if let next = StudioShuttle.nextReverseRate(
-            from: player.rate,
-            canPlayReverse: item?.canPlayReverse ?? false,
-            canPlayFastReverse: item?.canPlayFastReverse ?? false
-        ) {
-            if loadedMovieTime(studio.time) <= 0.02 {
-                pausePlayback()
-                return
-            }
-            player.rate = next
-            studio.isPlaying = true
-            model.shuttleRate = next
-        } else {
-            pausePlayback()
-            let step = max(0.25, 1.0 / Double(studio.project.resolvedFramesPerSecond))
-            seek(toRecordingTime: studio.time - step)
-            model.reveal(studio.time)
-        }
-    }
-
-    /// `,` / `.` single-frame step, pausing playback first. Steps in output movie time so cuts are jumped cleanly
-    /// and speed stretches step by actual output frames.
-    func stepFrame(forward: Bool) {
-        guard !studio.compositionFailed, let composition = studio.composition else { return }
-        pausePlayback()
-        let delta = 1.0 / Double(studio.project.resolvedFramesPerSecond)
-        let targetMovie = min(max(loadedMovieTime(studio.time) + (forward ? delta : -delta), 0), max(0, composition.duration))
-        seek(toRecordingTime: loadedRecordingTime(targetMovie))
-        model.reveal(studio.time)
-    }
 
     /// Shows the recording at `time` (its seconds; a time inside a cut shows the cut's end).
     func seek(toRecordingTime time: Double) {
@@ -267,14 +227,14 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate 
 
     /// Maps a recording time onto the `AVPlayerItem` currently loaded in `player` (whose cuts or speeds may
     /// briefly lag `studio.project` during a debounced rebuild while an edge is dragged).
-    private func loadedMovieTime(_ recordingTime: Double) -> Double {
+    func loadedMovieTime(_ recordingTime: Double) -> Double {
         guard let segments = studio.composition?.segments, !segments.isEmpty else {
             return studio.movieTime(recordingTime)
         }
         return StudioComposition.movieTime(forSource: recordingTime, in: segments)
     }
 
-    private func loadedRecordingTime(_ movieTime: Double) -> Double {
+    func loadedRecordingTime(_ movieTime: Double) -> Double {
         guard let segments = studio.composition?.segments, !segments.isEmpty else {
             return studio.recordingTime(movieTime)
         }
@@ -325,132 +285,18 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate 
         }
     }
 
-    // MARK: Keyboard
-
-    /// Window-level timeline shortcuts active whenever focus is not in a text field, so clicking transport
-    /// or inspector controls never breaks arrow seeking, Option-arrow edit navigation, J/K/L shuttle,
-    /// comma/period frame stepping, Command zoom, I/O marking, or Delete.
-    private func handleKeyDown(_ event: NSEvent) -> Bool {
-        guard let window, window.attachedSheet == nil, model.progress == nil else { return false }
-        guard !(window.firstResponder is NSText) else { return false }
-        let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
-
-        if modifiers == .command || modifiers == [.command, .shift] {
-            let char = event.charactersIgnoringModifiers
-            if char == "=" || char == "+" || event.keyCode == 24 || event.keyCode == 69 {
-                model.requestTimelineZoom(.zoomIn)
-                return true
-            }
-            if modifiers == .command, char == "-" || event.keyCode == 27 || event.keyCode == 78 {
-                model.requestTimelineZoom(.zoomOut)
-                return true
-            }
-            if modifiers == .command, char == "0" || event.keyCode == 29 || event.keyCode == 82 {
-                model.requestTimelineZoom(.reset)
-                return true
-            }
-        }
-
-        guard !modifiers.contains(.command), !modifiers.contains(.control) else { return false }
-
-        switch event.keyCode {
-        case 123, 124:
-            let forward = event.keyCode == 124
-            if modifiers == .option {
-                chooseAdjacent(forward: forward)
-                return true
-            }
-            if modifiers.isEmpty || modifiers == .shift {
-                // Yield plain/Shift arrow keys to the zoom target overlay or active inspector controls (sliders, segmented controls, steppers).
-                guard !model.isAimingFocused,
-                      !(window.firstResponder is NSSlider),
-                      !(window.firstResponder is NSSegmentedControl),
-                      !(window.firstResponder is NSStepper) else { return false }
-                let step = modifiers.contains(.shift) ? 1.0 : 0.1
-                let maxMovie = studio.composition?.duration ?? studio.movieTime(studio.duration)
-                let targetMovie = min(max(loadedMovieTime(studio.time) + (forward ? step : -step), 0), max(0, maxMovie))
-                seek(toRecordingTime: loadedRecordingTime(targetMovie))
-                model.reveal(studio.time)
-                return true
-            }
-            return false
-        case 51, 117:
-            guard modifiers.isEmpty else { return false }
-            if !event.isARepeat { studio.deleteSelection() }
-            return true
-        case 53:
-            guard modifiers.isEmpty, studio.selection != .none else { return false }
-            if !event.isARepeat { studio.selection = .none }
-            return true
-        default:
-            break
-        }
-
-        if modifiers.isEmpty || modifiers == .shift, let key = event.charactersIgnoringModifiers?.lowercased() {
-            if key == "i" || key == "o" {
-                if !event.isARepeat { mark(start: key == "i") }
-                return true
-            }
-            if modifiers.isEmpty {
-                switch key {
-                case "j":
-                    if !event.isARepeat || player.currentItem?.canPlayReverse != true { shuttleReverse() }
-                    return true
-                case "k":
-                    if !event.isARepeat { pausePlayback() }
-                    return true
-                case "l":
-                    if !event.isARepeat { shuttleForward() }
-                    return true
-                case ",":
-                    stepFrame(forward: false)
-                    return true
-                case ".":
-                    stepFrame(forward: true)
-                    return true
-                default:
-                    break
-                }
-            }
-        }
-        return false
-    }
-
-    /// Option-arrows reach every edit, including edits outside the current viewport, without using a mouse.
-    func chooseAdjacent(forward: Bool) {
-        let items = StudioTimelineNavigation.items(
-            zooms: studio.project.zooms, cuts: studio.project.cuts,
-            layouts: studio.canChangeLayoutAlongTheTimeline ? studio.project.cameraSegments : [],
-            speeds: studio.project.speeds
-        )
-        guard let chosen = StudioTimelineNavigation.adjacent(
-            in: items, selection: studio.selection, time: studio.time, forward: forward
-        ) else { return }
-        studio.selection = chosen.selection
-        seek(toRecordingTime: chosen.start)
-        model.reveal(chosen.start)
-    }
-
-    /// I chooses a stretch from the playhead (to the end of the one chosen, or of the recording); O to it.
-    func mark(start: Bool) {
-        let now = studio.time
-        let range = studio.selectedRange
-        let lower = start ? now : (range?.lowerBound ?? 0)
-        let upper = start ? (range?.upperBound ?? studio.duration) : now
-        studio.selection = upper - lower > StudioDocument.shortestCut ? .range(lower...upper) : .none
-    }
-
     // MARK: Keeping
 
     /// Exports the movie into the history, once per change; returns its file, or nil when it failed (said
     /// with an alert). A change made while a movie is being made is exported after it, so what is kept, on
     /// closing above all, is the project as it was left.
     private func exportIfNeeded() async -> URL? {
+        guard exportingPackage == nil, makingGIF == nil else { return nil }
         cancelled = false
         while true {
             guard !cancelled else { return nil }
             do { try await studio.flushSave() } catch { return nil }
-            guard !cancelled, !Task.isCancelled else { return nil }
+            guard !cancelled, !Task.isCancelled, exportingPackage == nil, makingGIF == nil else { return nil }
             if let exported, !studio.hasUnexportedChanges { return exported }
             if let exporting {
                 guard await exporting.value != nil else { return nil }
@@ -511,7 +357,7 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate 
     /// as it is, else from one exported for the GIF alone, which the history never sees and which goes once the GIF is
     /// made. The project and the movie in the history stay as they are. Closing the window stops it.
     func makeGIF() {
-        guard makingGIF == nil, exporting == nil, let makeGIF = actions.makeGIF else { return }
+        guard makingGIF == nil, exporting == nil, exportingPackage == nil, let makeGIF = actions.makeGIF else { return }
         let project = studio.project
         let current = studio.hasUnexportedChanges ? nil : exported
         makingGIF = Task {
@@ -570,6 +416,7 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate 
     @discardableResult
     func saveCopy(_ url: URL) -> URL? {
         guard let destination = actions.save(url) else { return nil }
+        externallySavedProject = studio.project
         onSaved?(destination, true)
         return destination
     }
@@ -599,14 +446,22 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate 
 
     /// Exports a self-contained `.omsstudio` project package containing the recorded movie, telemetry, project
     /// settings, and any sidecar assets so the project can be archived, shared, or reopened later.
-    func exportProjectPackage() {
+    func exportProjectPackage(closeAfterSaving: Bool = false) {
         guard makingGIF == nil, exporting == nil, exportingPackage == nil else { return NSSound.beep() }
         guard let window else { return }
+        let id = UUID()
+        packageExportID = id
         exportingPackage = Task {
+            var shouldClose = false
             defer {
                 exportingPackage = nil
+                packageExportID = nil
                 model.exportLabel = nil
                 model.progress = nil
+                if closeAfterSaving {
+                    if shouldClose { skipExportOnClose = true; prepareClose() }
+                    else { completeClose(saved: false) }
+                }
             }
             do {
                 try await studio.flushSave()
@@ -617,27 +472,43 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate 
             let panel = NSSavePanel()
             panel.nameFieldStringValue = "\(window.title).\(StudioPackage.fileExtension)"
             panel.allowedContentTypes = [StudioPackage.contentType]
-            guard await panel.beginSheetModal(for: window) == .OK, let destination = panel.url else { return }
+            panel.message = String(localized: "Editable projects include the uncut, unredacted source movie, pointer and click data, and any camera or audio tracks. Recorded keystrokes are included unless you strip them. Export a movie to share only the edited result.", bundle: .module)
+            let strip = NSButton(checkboxWithTitle: String(localized: "Strip recorded keystrokes", bundle: .module), target: nil, action: nil)
+            strip.state = .on
+            strip.sizeToFit()
+            panel.accessoryView = strip
+            guard !Task.isCancelled, await panel.beginSheetModal(for: window) == .OK, !Task.isCancelled, let destination = panel.url else { return }
             let sourceMovie = studio.source
             let studioFolder = studio.folder
             let project = studio.project
             model.exportLabel = String(localized: "Exporting project package…", bundle: .module)
             model.progress = 0
             do {
-                try await Task.detached(priority: .userInitiated) {
-                    try StudioPackage.export(
-                        sourceMovie: sourceMovie,
-                        studioFolder: studioFolder,
-                        project: project,
-                        to: destination
-                    )
-                }.value
+                try await Self.writePackage(source: sourceMovie, folder: studioFolder, project: project, to: destination,
+                                            stripKeystrokes: strip.state == .on, duration: studio.duration) { [weak self] fraction in
+                    Task { @MainActor in
+                        guard let self, self.packageExportID == id else { return }
+                        self.model.progress = max(self.model.progress ?? 0, fraction)
+                    }
+                }
+                externallySavedProject = project
+                shouldClose = project == studio.project
                 model.flashSaved()
                 VoiceOver.announce(String(localized: "Saved", bundle: .module), from: window)
             } catch {
-                fail(error, title: String(localized: "The project package couldn’t be exported", bundle: .module))
+                if !(error is CancellationError), !Task.isCancelled {
+                    fail(error, title: String(localized: "The project package couldn’t be exported", bundle: .module))
+                }
             }
         }
+    }
+
+    @concurrent private static func writePackage(
+        source: URL, folder: URL, project: StudioProject, to destination: URL, stripKeystrokes: Bool, duration: Double,
+        progress: @Sendable (Double) -> Void
+    ) async throws {
+        try StudioPackage.export(sourceMovie: source, studioFolder: folder, project: project, to: destination,
+                                 stripKeystrokes: stripKeystrokes, movieDuration: duration, progress: progress)
     }
 
     func saveCopyAs(from source: URL, to destination: URL?) async -> SaveOutcome? {
@@ -651,6 +522,7 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate 
         let project = studio.project
         let outcome = await save(source, destination)
         if case .saved(let url) = outcome {
+            if studio.project == project { externallySavedProject = project }
             onSaved?(url, studio.project == project)
         }
         return outcome
@@ -718,9 +590,14 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate 
     /// Stops the export under way, keeping nothing of it: the history keeps the movie it had, and the
     /// changes wait for the next export.
     public func cancelExport() {
+        if let exportingPackage {
+            exportingPackage.cancel()
+            return
+        }
+        guard let exporting else { return }
         cancelled = true
         cancelledExportProject = studio.project
-        exporting?.cancel()
+        exporting.cancel()
     }
 
     /// Closes the window, exporting its movie; `done` runs once it is kept.
@@ -732,51 +609,71 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate 
     /// open with its unsaved state and Retry action; exported movies never stand in for the editable project.
     public func closeIfSaved(then done: @escaping (Bool) -> Void) {
         guard !finishedClosing else { return done(true) }
-        if cancelledExportProject == studio.project { skipExportOnClose = true }
+        if retainsInHistory, cancelledExportProject == studio.project { skipExportOnClose = true }
         closeCompletions.append(done)
+        if !didClose, !retainsInHistory, let window {
+            _ = windowShouldClose(window)
+            return
+        }
         if !didClose { prepareClose() }
     }
 
     public func windowShouldClose(_ sender: NSWindow) -> Bool {
-        guard preparingToClose == nil, !didClose else { return false }
-        if studio.hasUnexportedChanges, cancelledExportProject == studio.project, !skipExportOnClose {
-            let alert = NSAlert()
-            alert.alertStyle = .informational
-            alert.messageText = String(localized: "Close without exporting?", bundle: .module)
-            alert.informativeText = String(localized: "Your project edits are saved and can be exported whenever you reopen this recording from Capture History.", bundle: .module)
-            alert.addButton(withTitle: String(localized: "Close Without Exporting", bundle: .module))
-            alert.addButton(withTitle: String(localized: "Export and Close", bundle: .module))
-            alert.addButton(withTitle: String(localized: "Cancel", bundle: .module))
-            alert.beginSheetModal(for: sender) { [weak self] response in
-                MainActor.assumeIsolated {
-                    guard let self else { return }
-                    switch response {
-                    case .alertFirstButtonReturn:
-                        self.skipExportOnClose = true
-                        self.prepareClose()
-                    case .alertSecondButtonReturn:
-                        self.cancelledExportProject = nil
-                        self.skipExportOnClose = false
-                        self.prepareClose()
-                    default:
-                        break
-                    }
-                }
+        guard preparingToClose == nil, !askingToClose, !didClose else { return false }
+        if !retainsInHistory {
+            guard sender.attachedSheet == nil, exportingPackage == nil, makingGIF == nil, exporting == nil else {
+                completeClose(saved: false)
+                return false
             }
+            if !requiresExternalCopy {
+                skipExportOnClose = true
+                prepareClose()
+                return false
+            }
+            askingToClose = true
+            confirmExternalCopy(for: sender)
+            return false
+        }
+        if studio.hasUnexportedChanges, cancelledExportProject == studio.project, !skipExportOnClose {
+            confirmCancelledExport(for: sender)
             return false
         }
         prepareClose()
         return false
     }
 
-    private func prepareClose() {
+    var requiresExternalCopy: Bool { !retainsInHistory && externallySavedProject != studio.project }
+
+    enum CloseAction {
+        case keep, exportAndSave, discard
+    }
+
+    func prepareClose(_ action: CloseAction = .keep) {
         guard preparingToClose == nil, !didClose else { return }
         preparingToClose = Task {
             defer { preparingToClose = nil }
             await choosingPicture?.value
             await exportingPackage?.value
+            if action == .discard {
+                try? await studio.flushSave()
+                onDiscard?()
+                window?.close()
+                return
+            }
             do {
                 try await studio.flushSave()
+                if action == .exportAndSave {
+                    guard let movie = await exportIfNeeded() else {
+                        completeClose(saved: false)
+                        return
+                    }
+                    guard saveCopy(movie) != nil else {
+                        fail(CocoaError(.fileWriteUnknown), title: String(localized: "The edited movie couldn’t be saved", bundle: .module))
+                        completeClose(saved: false)
+                        return
+                    }
+                    skipExportOnClose = true
+                }
                 window?.close()
             } catch {
                 show()
@@ -822,7 +719,7 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate 
         completeClose(saved: true)
     }
 
-    private func completeClose(saved: Bool) {
+    func completeClose(saved: Bool) {
         let completions = closeCompletions
         closeCompletions = []
         completions.forEach { $0(saved) }
@@ -1081,23 +978,6 @@ private final class StudioWindow: NSWindow {
     }
 }
 
-/// Pure `J`/`K`/`L` shuttle playback rate transitions, testable without an active `AVPlayer`.
-nonisolated enum StudioShuttle {
-    /// Steps forward shuttle speed: paused or reverse -> `1×`, `1×` -> `2×`, `2×` -> `4×`, clamped at `4×`.
-    static func nextForwardRate(from current: Float) -> Float {
-        if current < 0.5 { return 1 }
-        if current < 1.5 { return 2 }
-        return 4
-    }
-
-    /// Steps reverse shuttle speed when supported: paused or forward -> `−1×`, `−1×` -> `−2×` (when fast reverse is supported).
-    /// Returns `nil` when reverse playback isn't supported so callers fall back to stepping backward.
-    static func nextReverseRate(from current: Float, canPlayReverse: Bool, canPlayFastReverse: Bool) -> Float? {
-        guard canPlayReverse else { return nil }
-        if current > -0.5 { return -1 }
-        return canPlayFastReverse ? -2 : -1
-    }
-}
 
 /// What the window's toolbar and overlay show.
 @Observable
@@ -1123,6 +1003,8 @@ final class StudioWindowModel {
     var shuttleRate: Float = 0
     /// Whether `StudioZoomAim` currently holds keyboard focus so arrow keys nudge the target instead of seeking.
     var isAimingFocused = false
+    var redactionCanvasFocused = false
+    var redactionSegmentFocused = false
     var copied = false
     var saved = false
     @ObservationIgnored private var copiedReset: Task<Void, Never>?

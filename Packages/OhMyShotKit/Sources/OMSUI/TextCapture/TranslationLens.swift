@@ -55,7 +55,8 @@ public final class TranslationLens {
         close(animated: false, notify: false)
         isPinned = wasPinned
         perShowChangeTargetLanguage = onChangeTargetLanguage
-        let frame = frame.integral
+        let screens = NSScreen.screens
+        let screen = LensLayout.displayIndex(for: frame, frames: screens.map(\.frame)).map { screens[$0] } ?? NSScreen.main
         let hasLanguageSwitcher = !availableTargetLanguages.isEmpty
         let chipTitle = hasLanguageSwitcher
             ? Self.languageChipTitle(targetLanguage: targetLanguage, availableTargetLanguages: availableTargetLanguages)
@@ -63,7 +64,7 @@ public final class TranslationLens {
         let chipWidth = chipTitle.map { LensLanguageButton.preferredWidth(for: $0) } ?? 0
         let layout = LensLayout(
             lens: frame,
-            screen: NSScreen.screens.first { $0.frame.intersects(frame) }?.frame ?? frame,
+            screen: screen.map { LensLayout.controlBounds(frame: $0.frame, visible: $0.visibleFrame, safeTop: $0.safeAreaInsets.top) } ?? frame,
             extraControlWidth: chipWidth
         )
         let panel = LensPanel(frame: layout.window)
@@ -80,6 +81,38 @@ public final class TranslationLens {
             languageChipTitle: chipTitle,
             initiallyPinned: wasPinned
         )
+        configureActions(for: view, image: image, scale: scale, text: text)
+        panel.contentView = view
+        panel.onResignKey = { [weak self, weak panel] in
+            // Only this lens: one shown since has its own panel. Keep Open, Save panel, or language menu holds it.
+            guard let self, self.panel === panel, !self.isPinned, !self.isSavingImage, !self.isShowingMenu else { return }
+            self.close(animated: true)
+        }
+        self.panel = panel
+        if windowLease == nil { windowLease = ActiveResources.shared.acquire(.window) }
+
+        panel.alphaValue = 0
+        panel.makeKeyAndOrderFront(nil)
+        panel.makeFirstResponder(view)
+        // A lens that opens under the pointer (a picked window, a drag that ended inside) gets no
+        // entered event until the pointer leaves and comes back.
+        view.syncHover()
+        let duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : 0.18
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = duration
+            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            panel.animator().alphaValue = 1
+        }
+        if needsDownload {
+            VoiceOver.announce(String(localized: "Translated, \(summary). Some languages need a download; Return opens the panel. Escape closes it.", bundle: .module))
+        } else {
+            VoiceOver.announce(shortened
+                ? String(localized: "Translated, \(summary). Some lines are shortened; Return opens them all. Escape closes it.", bundle: .module)
+                : String(localized: "Translated, \(summary). Escape closes it.", bundle: .module))
+        }
+    }
+
+    private func configureActions(for view: LensView, image: CGImage, scale: CGFloat, text: String) {
         view.onCopy = { [weak self] in self?.copy(text) }
         view.onCopyImage = { [weak self] in self?.copyImage(image, scale: scale) }
         view.onSaveImage = { [weak self] in self?.saveImage(image, scale: scale) }
@@ -110,34 +143,6 @@ public final class TranslationLens {
             open?()
         }
         view.onClose = { [weak self] in self?.close(animated: true) }
-        panel.contentView = view
-        panel.onResignKey = { [weak self, weak panel] in
-            // Only this lens: one shown since has its own panel. Keep Open, Save panel, or language menu holds it.
-            guard let self, self.panel === panel, !self.isPinned, !self.isSavingImage, !self.isShowingMenu else { return }
-            self.close(animated: true)
-        }
-        self.panel = panel
-        if windowLease == nil { windowLease = ActiveResources.shared.acquire(.window) }
-
-        panel.alphaValue = 0
-        panel.makeKeyAndOrderFront(nil)
-        panel.makeFirstResponder(view)
-        // A lens that opens under the pointer (a picked window, a drag that ended inside) gets no
-        // entered event until the pointer leaves and comes back.
-        view.syncHover()
-        let duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : 0.18
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = duration
-            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
-            panel.animator().alphaValue = 1
-        }
-        if needsDownload {
-            VoiceOver.announce(String(localized: "Translated, \(summary). Some languages need a download; Return opens the panel. Escape closes it.", bundle: .module))
-        } else {
-            VoiceOver.announce(shortened
-                ? String(localized: "Translated, \(summary). Some lines are shortened; Return opens them all. Escape closes it.", bundle: .module)
-                : String(localized: "Translated, \(summary). Escape closes it.", bundle: .module))
-        }
     }
 
     static func badgeText(shortened: Bool, needsDownload: Bool) -> String? {
@@ -272,37 +277,41 @@ struct LensLayout {
     /// Whether the buttons lie outside the lens; inside its corner otherwise.
     let outside: Bool
 
+    static func displayIndex(for lens: CGRect, frames: [CGRect]) -> Int? {
+        var best: Int?
+        var bestArea: CGFloat = 0
+        for (index, frame) in frames.enumerated() {
+            let overlap = lens.intersection(frame)
+            guard !overlap.isEmpty else { continue }
+            let area = overlap.width * overlap.height
+            if area > bestArea {
+                bestArea = area
+                best = index
+            }
+        }
+        return best
+    }
+
+    static func controlBounds(frame: CGRect, visible: CGRect, safeTop: CGFloat) -> CGRect {
+        visible.intersection(CGRect(x: frame.minX, y: frame.minY, width: frame.width, height: frame.height - safeTop))
+    }
+
     init(lens frame: CGRect, screen: CGRect, extraControlWidth: CGFloat = 0) {
         let buttonsWidth = Self.buttonCount * Self.buttonSize + (Self.buttonCount - 1) * Self.spacing
         let totalWidth = extraControlWidth > 0 ? buttonsWidth + Self.spacing + extraControlWidth : buttonsWidth
         let size = CGSize(width: totalWidth, height: Self.buttonSize)
         let strip = size.height + Self.spacing
-        var window = frame
-        var buttons = CGRect(x: frame.maxX - size.width, y: frame.maxY + Self.spacing, width: size.width, height: size.height)
-        if frame.maxY + strip <= screen.maxY {
-            window.size.height += strip
-            outside = true
-        } else if frame.minY - strip >= screen.minY {
-            window.origin.y -= strip
-            window.size.height += strip
-            buttons.origin.y = frame.minY - strip
-            outside = true
-        } else {
-            buttons.origin = CGPoint(x: frame.maxX - size.width - Self.spacing, y: frame.maxY - size.height - Self.spacing)
-            outside = false
-        }
-        // Keep the control row inside the display's leading edge when the lens sits near the left edge.
-        if buttons.minX < screen.minX {
-            buttons.origin.x = screen.minX
-        }
-        // A lens narrower than the row: expand the window so the whole row fits.
-        if buttons.minX < window.minX {
-            window.size.width += window.minX - buttons.minX
-            window.origin.x = buttons.minX
-        }
-        if buttons.maxX > window.maxX {
-            window.size.width = buttons.maxX - window.minX
-        }
+        let above = frame.maxY + strip <= screen.maxY
+        let below = !above && frame.minY - strip >= screen.minY
+        outside = above || below
+        let x = frame.maxX - size.width - (outside ? 0 : Self.spacing)
+        let y = above ? frame.maxY + Self.spacing : below ? frame.minY - strip : frame.maxY - strip
+        let buttons = CGRect(
+            origin: CGPoint(x: max(screen.minX, min(x, screen.maxX - size.width)),
+                            y: max(screen.minY, min(y, screen.maxY - size.height))),
+            size: size
+        )
+        let window = frame.union(buttons)
         self.window = window
         self.lens = frame.offsetBy(dx: -window.minX, dy: -window.minY)
         self.buttons = buttons.offsetBy(dx: -window.minX, dy: -window.minY)

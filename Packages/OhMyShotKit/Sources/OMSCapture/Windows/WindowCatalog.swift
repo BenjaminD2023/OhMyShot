@@ -54,6 +54,7 @@ public enum WindowCatalog {
         let target: WindowTarget
         let processID: pid_t
         let isOnScreen: Bool
+        var layer = 0
 
         func matches(_ query: String) -> Bool {
             query.split(whereSeparator: \.isWhitespace).allSatisfy {
@@ -85,7 +86,7 @@ public enum WindowCatalog {
             ) else { return nil }
             return Choice(
                 target: WindowTarget(id: window.windowID, frame: layout.flipped(window.frame), ownerName: app.applicationName, title: window.title),
-                processID: app.processID, isOnScreen: window.isOnScreen
+                processID: app.processID, isOnScreen: window.isOnScreen, layer: window.windowLayer
             )
         }.sorted {
             let lhs = order[$0.target.id] ?? Int.max, rhs = order[$1.target.id] ?? Int.max

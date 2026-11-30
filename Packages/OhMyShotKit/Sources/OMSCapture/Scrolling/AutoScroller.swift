@@ -46,6 +46,7 @@ public final class AutoScroller {
     public private(set) var posted: Double = 0
 
     private let area: CGRect
+    private let windowID: CGWindowID?
     private let axis: ScrollStitcher.Axis
     private var motion = AutoScrollMotion()
     private var isSendingScroll = false
@@ -67,8 +68,9 @@ public final class AutoScroller {
     public static var isAllowed: Bool { AXIsProcessTrusted() }
 
     /// - Parameter area: The area in global points.
-    public init(area: CGRect, direction: Direction = .down) {
+    public init(area: CGRect, direction: Direction = .down, windowID: CGWindowID? = nil) {
         self.area = area
+        self.windowID = windowID
         self.direction = direction
         axis = direction.isVertical ? .vertical : .horizontal
     }
@@ -83,9 +85,9 @@ public final class AutoScroller {
         let primaryHeight = NSScreen.screens.first?.frame.maxY ?? 0
         let middle = CGPoint(x: area.midX, y: primaryHeight - area.midY)
         #if DEBUG
-        let resolved = debugDestination ?? AutoScrollDestination.at(middle)
+        let resolved = debugDestination ?? AutoScrollDestination.at(middle, windowID: windowID)
         #else
-        let resolved = AutoScrollDestination.at(middle)
+        let resolved = AutoScrollDestination.at(middle, windowID: windowID)
         #endif
         guard let destination = resolved, destination.canPost else { return false }
         let wheelMonitor = AutoScrollWheelMonitor { [weak self] event in self?.heard(event) }
@@ -337,18 +339,30 @@ struct AutoScrollDestination {
 
     var canPost: Bool { Self.transport != nil }
 
-    static func at(_ location: CGPoint) -> Self? {
+    static func at(_ location: CGPoint, windowID: CGWindowID? = nil) -> Self? {
         guard let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else { return nil }
+        return at(location, windowID: windowID, in: windows, application: NSRunningApplication.init(processIdentifier:))
+    }
+
+    static func at(
+        _ location: CGPoint, windowID: CGWindowID?, in windows: [[String: Any]],
+        application: (pid_t) -> NSRunningApplication?
+    ) -> Self? {
+        var frontmost: Self?
         for window in windows {
-            guard let pid = window[kCGWindowOwnerPID as String] as? Int32, pid != getpid(),
-                  let layer = window[kCGWindowLayer as String] as? Int, layer == 0,
+            guard let pid = window[kCGWindowOwnerPID as String] as? pid_t, pid != getpid(),
                   let bounds = window[kCGWindowBounds as String] as? [String: Any],
                   let frame = CGRect(dictionaryRepresentation: bounds as CFDictionary), frame.contains(location),
-                  let id = window[kCGWindowNumber as String] as? UInt32,
-                  let app = NSRunningApplication(processIdentifier: pid) else { continue }
-            return Self(application: app, windowID: id, location: location, frame: frame)
+                  let id = window[kCGWindowNumber as String] as? CGWindowID,
+                  frontmost == nil || id == windowID,
+                  let app = application(pid),
+                  WindowCatalog.isSelectableWindow(info: window, isRegularApplication: app.activationPolicy == .regular, isOwnApplication: false)
+            else { continue }
+            let destination = Self(application: app, windowID: id, location: location, frame: frame)
+            if windowID == nil || id == windowID { return destination }
+            frontmost = destination
         }
-        return nil
+        return frontmost
     }
 
     func event(distance: Int32, axis: ScrollStitcher.Axis, source: CGEventSource?, phase: CGScrollPhase? = nil) -> CGEvent? {
@@ -407,4 +421,3 @@ nonisolated struct AutoScrollMotion {
         return whole
     }
 }
-

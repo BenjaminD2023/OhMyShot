@@ -27,7 +27,8 @@ nonisolated public enum AnnotationRenderer {
     /// `lens` is what a magnifier shows, from `MagnifierPainter.lensPicture`.
     static func draw(
         _ item: Annotation, in context: CGContext, scale: CGFloat, coverage: Redactor.Coverage?,
-        ground: HighlightGround, flippedBacking: Bool = false, underlay: BackdropPainter.Underlay? = nil, lens: CGImage? = nil
+        ground: HighlightGround, flippedBacking: Bool = false, underlay: BackdropPainter.Underlay? = nil, lens: CGImage? = nil,
+        spotlight: Spotlight? = nil
     ) {
         let color = item.style.color.cgColor
         context.saveGState()
@@ -68,31 +69,7 @@ nonisolated public enum AnnotationRenderer {
             guard !block.string.isEmpty else { return }
             let layout = TextLayout(block, scale: scale)
             if item.style.shadow { applyShadow(to: context, scale: scale, flippedBacking: flippedBacking) }
-            context.beginTransparencyLayer(auxiliaryInfo: nil)
-            switch block.look {
-            case .plain:
-                context.setFillColor(color)
-            case .outlined:
-                context.setStrokeColor(item.style.color.prefersDarkOutline ? CGColor(gray: 0, alpha: 1) : CGColor(gray: 1, alpha: 1))
-                context.setLineWidth(layout.outlineWidth)
-                context.setLineJoin(.round)
-                context.addPath(layout.glyphPath(at: block.origin))
-                context.strokePath()
-                context.setFillColor(color)
-            case .label:
-                let frame = CGRect(origin: block.origin, size: layout.size)
-                context.setFillColor(color)
-                context.addPath(CGPath(roundedRect: frame, cornerWidth: layout.cornerRadius, cornerHeight: layout.cornerRadius, transform: nil))
-                context.fillPath()
-                context.setFillColor(item.style.color.prefersDarkInk ? CGColor(gray: 0, alpha: 0.88) : CGColor(gray: 1, alpha: 1))
-            case .bubble:
-                context.setFillColor(color)
-                context.addPath(layout.bubblePath(of: block))
-                context.fillPath()
-                context.setFillColor(item.style.color.prefersDarkInk ? CGColor(gray: 0, alpha: 0.88) : CGColor(gray: 1, alpha: 1))
-            }
-            layout.drawLines(in: context, at: block.origin)
-            context.endTransparencyLayer()
+            drawText(block, layout: layout, color: item.style.color, in: context)
         case .counter(let counter):
             let layout = CounterLayout(counter, lineWidth: item.style.lineWidth, scale: scale)
             if item.style.shadow { applyShadow(to: context, scale: scale, flippedBacking: flippedBacking) }
@@ -104,30 +81,7 @@ nonisolated public enum AnnotationRenderer {
             layout.drawLabel(in: context, at: counter.center)
             context.endTransparencyLayer()
         case .redaction(let redaction):
-            switch redaction.method {
-            case .solid:
-                context.setFillColor(color)
-                context.fill(redaction.rect.standardized)
-            case .blur, .pixelate, .erase:
-                switch coverage {
-                case let .filtered(image, rect):
-                    context.clip(to: rect)
-                    if let underlay {
-                        context.clear(rect)
-                        underlay.paint(in: context)
-                        underlay.clipToPicture(in: context)
-                    } else {
-                        context.setBlendMode(.copy)
-                    }
-                    context.interpolationQuality = redaction.method == .pixelate ? .none : .high
-                    drawImage(image, in: rect, context: context)
-                case .opaque(let rect):
-                    context.setFillColor(CGColor(gray: 0, alpha: 1))
-                    context.fill(rect)
-                case nil:
-                    break
-                }
-            }
+            drawRedaction(redaction, in: context, color: color, coverage: coverage, underlay: underlay, spotlight: spotlight)
         case .spotlight:
             return
         case .magnifier(let magnifier):
@@ -135,11 +89,7 @@ nonisolated public enum AnnotationRenderer {
         case .image(let placed):
             let rect = placed.rect.standardized
             guard rect.width >= 1, rect.height >= 1 else { return }
-            // Read at the size it is drawn, every pixel it has in an export.
-            let toDevice = context.userSpaceToDeviceSpaceTransform
-            let factor = sqrt(abs(toDevice.a * toDevice.d - toDevice.b * toDevice.c))
-            let longest = Int((max(rect.width, rect.height) * factor).rounded(.up))
-            guard let image = PictureStore.shared.image(named: placed.name, fitting: longest, limit: PictureStore.imageLimit) else {
+            guard let image = picture(for: placed, in: rect, context: context) else {
                 // The picture has gone from the folder: a quiet stand-in keeps its place.
                 context.setFillColor(CGColor(gray: 0.5, alpha: 0.18))
                 context.fill(rect)
@@ -149,6 +99,75 @@ nonisolated public enum AnnotationRenderer {
             context.interpolationQuality = .high
             drawImage(image, in: rect, orientation: placed.orientation, context: context)
         }
+    }
+
+    private static func picture(for placed: PlacedImage, in rect: CGRect, context: CGContext) -> CGImage? {
+        // Read at the size it is drawn, every pixel it has in an export.
+        let toDevice = context.userSpaceToDeviceSpaceTransform
+        let factor = sqrt(abs(toDevice.a * toDevice.d - toDevice.b * toDevice.c))
+        let longest = Int((max(rect.width, rect.height) * factor).rounded(.up))
+        return PictureStore.shared.image(named: placed.name, fitting: longest, limit: PictureStore.imageLimit)
+    }
+
+    private static func drawRedaction(
+        _ redaction: Redaction, in context: CGContext, color: CGColor,
+        coverage: Redactor.Coverage?, underlay: BackdropPainter.Underlay?, spotlight: Spotlight?
+    ) {
+        switch redaction.method {
+        case .solid:
+            context.setFillColor(color)
+            context.fill(redaction.rect.standardized)
+        case .blur, .pixelate, .erase:
+            switch coverage {
+            case let .filtered(image, rect):
+                context.saveGState()
+                context.clip(to: rect)
+                if let underlay {
+                    context.clear(rect)
+                    underlay.paint(in: context)
+                    underlay.clipToPicture(in: context)
+                } else {
+                    context.setBlendMode(.copy)
+                }
+                context.interpolationQuality = redaction.method == .pixelate ? .none : .high
+                drawImage(image, in: rect, context: context)
+                context.restoreGState()
+                spotlight?.draw(in: context, clippedTo: rect)
+            case .opaque(let rect):
+                context.setFillColor(CGColor(gray: 0, alpha: 1))
+                context.fill(rect)
+            case nil:
+                break
+            }
+        }
+    }
+
+    private static func drawText(_ block: TextBlock, layout: TextLayout, color: RGBA, in context: CGContext) {
+        context.beginTransparencyLayer(auxiliaryInfo: nil)
+        switch block.look {
+        case .plain:
+            context.setFillColor(color.cgColor)
+        case .outlined:
+            context.setStrokeColor(color.prefersDarkOutline ? CGColor(gray: 0, alpha: 1) : CGColor(gray: 1, alpha: 1))
+            context.setLineWidth(layout.outlineWidth)
+            context.setLineJoin(.round)
+            context.addPath(layout.glyphPath(at: block.origin))
+            context.strokePath()
+            context.setFillColor(color.cgColor)
+        case .label:
+            let frame = CGRect(origin: block.origin, size: layout.size)
+            context.setFillColor(color.cgColor)
+            context.addPath(CGPath(roundedRect: frame, cornerWidth: layout.cornerRadius, cornerHeight: layout.cornerRadius, transform: nil))
+            context.fillPath()
+            context.setFillColor(color.prefersDarkInk ? CGColor(gray: 0, alpha: 0.88) : CGColor(gray: 1, alpha: 1))
+        case .bubble:
+            context.setFillColor(color.cgColor)
+            context.addPath(layout.bubblePath(of: block))
+            context.fillPath()
+            context.setFillColor(color.prefersDarkInk ? CGColor(gray: 0, alpha: 0.88) : CGColor(gray: 1, alpha: 1))
+        }
+        layout.drawLines(in: context, at: block.origin)
+        context.endTransparencyLayer()
     }
 
     /// Dims everything in `canvas` but the spots. Overlapping spots stay bright where they overlap.
@@ -170,6 +189,24 @@ nonisolated public enum AnnotationRenderer {
         }
         context.endTransparencyLayer()
         context.restoreGState()
+    }
+
+    struct Spotlight: Equatable {
+        let spots: [Spot]
+        let canvas: CGRect
+        let cornerRadius: CGFloat
+
+        func draw(in context: CGContext, clippedTo rect: CGRect? = nil) {
+            guard !spots.isEmpty else { return }
+            context.saveGState()
+            if let rect { context.clip(to: rect) }
+            if cornerRadius > 0 {
+                context.addPath(CGPath(roundedRect: canvas, cornerWidth: cornerRadius, cornerHeight: cornerRadius, transform: nil))
+                context.clip()
+            }
+            drawSpotlight(spots, canvas: canvas, in: context)
+            context.restoreGState()
+        }
     }
 
     /// The finished picture at the capture's resolution: the background if there is one, the canvas
@@ -207,7 +244,7 @@ nonisolated public enum AnnotationRenderer {
 
     static func flatten(
         _ document: AnnotationDocument, base: CGImage,
-        redactionFilter: Redactor.Filter? = nil, composite: Composite = combinedPicture
+        maximumSide: Int? = nil, redactionFilter: Redactor.Filter? = nil, composite: Composite = combinedPicture
     ) -> CGImage? {
         guard let base = document.picture(from: base) else { return nil }
         let canvas = document.canvas.standardized.integral
@@ -216,11 +253,17 @@ nonisolated public enum AnnotationRenderer {
         let layout = edges.flatMap { document.backdropLayout(edges: $0) }
         let output = (layout?.output ?? canvas).integral
         let space = base.colorSpace.flatMap { $0.model == .rgb ? $0 : nil } ?? CGColorSpace(name: CGColorSpace.sRGB)!
-        guard let context = bitmapContext(for: output.size, space: space) else { return nil }
+        guard bitmapDimensions(for: output.size) != nil else { return nil }
+        var size = output.size
+        if let maximumSide, max(size.width, size.height) > CGFloat(maximumSide) {
+            let factor = CGFloat(maximumSide) / max(size.width, size.height)
+            size = CGSize(width: max(1, (size.width * factor).rounded()), height: max(1, (size.height * factor).rounded()))
+        }
+        guard let context = bitmapContext(for: size, space: space) else { return nil }
         context.interpolationQuality = .high
         // y down, with the picture's corner at the origin.
-        context.translateBy(x: 0, y: output.height)
-        context.scaleBy(x: 1, y: -1)
+        context.translateBy(x: 0, y: size.height)
+        context.scaleBy(x: size.width / output.width, y: -size.height / output.height)
         context.translateBy(x: -output.minX, y: -output.minY)
         // Blurs and pixelations show what lies under them, highlights take to it, and magnifiers show it larger,
         // images included.
@@ -251,13 +294,8 @@ nonisolated public enum AnnotationRenderer {
         underlay.clipToPicture(in: context)
         drawPicture(document, base: base, in: context)
         context.restoreGState()
-        context.saveGState()
-        if let layout, !layout.isBare {
-            context.addPath(CGPath(roundedRect: layout.card, cornerWidth: layout.cornerRadius, cornerHeight: layout.cornerRadius, transform: nil))
-            context.clip()
-        }
-        drawSpotlight(document.spots, canvas: layout?.card ?? canvas, in: context)
-        context.restoreGState()
+        let spotlight = Spotlight(spots: document.spots, canvas: layout?.card ?? canvas, cornerRadius: layout?.cornerRadius ?? 0)
+        spotlight.draw(in: context)
         for item in document.items where !item.isPicturePart {
             var coverage: Redactor.Coverage?
             var ground = HighlightGround.light
@@ -274,20 +312,8 @@ nonisolated public enum AnnotationRenderer {
             }
             draw(
                 item, in: context, scale: document.scale, coverage: coverage, ground: ground,
-                underlay: surface == nil && matte == nil ? nil : underlay, lens: lens
+                underlay: surface == nil && matte == nil ? nil : underlay, lens: lens, spotlight: spotlight
             )
-            // Filtered redactions composite with `.copy` blend mode, which overwrites Spotlight dimming beneath them;
-            // re-apply Spotlight inside the redaction bounds when spots exist so redacted regions outside spots stay dimmed.
-            if !document.spots.isEmpty, case .redaction(let redaction) = item.shape, redaction.method != .solid {
-                context.saveGState()
-                if let layout, !layout.isBare {
-                    context.addPath(CGPath(roundedRect: layout.card, cornerWidth: layout.cornerRadius, cornerHeight: layout.cornerRadius, transform: nil))
-                    context.clip()
-                }
-                context.clip(to: redaction.rect.standardized)
-                drawSpotlight(document.spots, canvas: layout?.card ?? canvas, in: context)
-                context.restoreGState()
-            }
         }
         // Over every mark, across the card on a background or the canvas without one.
         if let watermark = document.watermark {

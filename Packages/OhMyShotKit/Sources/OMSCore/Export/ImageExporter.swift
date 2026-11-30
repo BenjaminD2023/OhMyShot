@@ -8,7 +8,7 @@ import UniformTypeIdentifiers
 /// ScreenCaptureKit can write files itself (`SCScreenshotConfiguration.fileURL`), but on macOS 27.2 beta
 /// it treats that URL as a directory and fails; ImageIO also gives control over format options.
 public enum ImageExporter {
-    public enum Format: String, CaseIterable, Sendable {
+    public enum Format: String, CaseIterable, Codable, Sendable {
         case png
         case jpeg
         case heic

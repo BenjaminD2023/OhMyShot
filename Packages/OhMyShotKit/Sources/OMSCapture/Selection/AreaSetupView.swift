@@ -79,6 +79,8 @@ class AreaSetupView<Bar: NSView>: NSView {
     /// the whole display).
     var adjustableArea: CGRect? { nil }
 
+    var minimumSide = AreaFrame.smallest
+
     /// What is framed, in this view's points from the top-left corner.
     var frameRect: CGRect {
         adjustableArea.map { AreaFrame.local($0, on: display).intersection(bounds) } ?? bounds
@@ -113,7 +115,7 @@ class AreaSetupView<Bar: NSView>: NSView {
     /// false when too little of it is on the display.
     @discardableResult
     func setArea(_ rect: CGRect) -> Bool {
-        guard let kept = AreaFrame.fitted(rect, in: bounds) else { return false }
+        guard let kept = AreaFrame.fitted(rect, in: bounds, minimum: minimumSide, pixelsPerPoint: display.pixelsPerPoint) else { return false }
         let snapped = AreaFrame.snapped(kept, pixelsPerPoint: display.pixelsPerPoint)
         if let current = adjustableArea,
            AreaFrame.snapped(AreaFrame.local(current, on: display), pixelsPerPoint: display.pixelsPerPoint) == snapped {
@@ -214,7 +216,7 @@ class AreaSetupView<Bar: NSView>: NSView {
     /// so nothing that wasn't framed comes in, and not at all when the smallest area or the shape kept can't fit there.
     private func applyFit(_ content: CGRect?, to drawn: CGRect) {
         let framed = AreaFrame.local(drawn, on: display).intersection(bounds)
-        guard let content, case let held = AreaFrame.holding(AreaFrame.local(content, on: display), keeping: keptRatio, in: framed),
+        guard let content, case let held = AreaFrame.holding(AreaFrame.local(content, on: display), keeping: keptRatio, in: framed, minimum: minimumSide),
               held.width <= framed.width, held.height <= framed.height, setArea(held),
               let fitted = adjustableArea, fitted != drawn else {
             NSSound.beep()

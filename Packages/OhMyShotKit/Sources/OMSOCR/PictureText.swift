@@ -27,10 +27,30 @@ public enum PictureText {
     /// The picture in the file at `url`, decoded. A tall PNG need not be: its pieces are read from the file a band at a
     /// time (`Bands`).
     public static func image(at url: URL) throws -> CGImage {
-        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-              let image = CGImageSourceCreateImageAtIndex(source, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary)
-        else { throw OCRError.unreadableImage }
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { throw OCRError.unreadableImage }
+        let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
+        if needsOrientation(properties) {
+            guard let width = properties?[kCGImagePropertyPixelWidth] as? Int,
+                  let height = properties?[kCGImagePropertyPixelHeight] as? Int,
+                  let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                      kCGImageSourceCreateThumbnailFromImageAlways: true,
+                      kCGImageSourceCreateThumbnailWithTransform: true,
+                      kCGImageSourceThumbnailMaxPixelSize: max(width, height),
+                      kCGImageSourceShouldCacheImmediately: true,
+                  ] as CFDictionary)
+            else { throw OCRError.unreadableImage }
+            return image
+        }
+        guard let image = CGImageSourceCreateImageAtIndex(source, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary) else {
+            throw OCRError.unreadableImage
+        }
         return image
+    }
+
+    private static func needsOrientation(_ properties: [CFString: Any]?) -> Bool {
+        let orientation = properties?[kCGImagePropertyOrientation] as? Int
+            ?? (properties?[kCGImagePropertyTIFFDictionary] as? [CFString: Any])?[kCGImagePropertyTIFFOrientation] as? Int
+        return (2...8).contains(orientation ?? 1)
     }
 
     public static func read(_ image: CGImage, pipeline: VisionPipeline) async throws -> String {
@@ -79,6 +99,7 @@ public enum PictureText {
             guard let data = try? Data(contentsOf: url, options: .alwaysMapped),
                   let png = PNGBands(data: data, overlap: PictureText.overlap),
                   let source = CGImageSourceCreateWithData(data as CFData, nil),
+                  !PictureText.needsOrientation(CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]),
                   let template = CGImageSourceCreateImageAtIndex(source, 0, [kCGImageSourceShouldCache: false] as CFDictionary),
                   template.width == png.width, template.height == png.height,
                   template.bitsPerComponent == png.layout.bitsPerComponent, template.bitsPerPixel == png.layout.bitsPerPixel,

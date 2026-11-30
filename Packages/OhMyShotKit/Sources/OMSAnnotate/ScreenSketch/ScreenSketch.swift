@@ -525,11 +525,12 @@ final class SketchView: NSView, NSTextFieldDelegate {
     private(set) var activeTextField: NSTextField?
     private var activeTextOrigin: CGPoint?
     private var trails: [(trail: LaserTrail, color: RGBA)] = []
+    private var drawingTrail: (trail: LaserTrail, color: RGBA)?
     /// The trails' outlines as the last frame found them, and the room they take with their glow: the next frame
     /// redraws only there and where they have gone.
     private var laser: [(outline: CGPath, color: RGBA)] = []
     private var laserRoom = CGRect.null
-    private var frames: CADisplayLink?
+    private(set) var frames: CADisplayLink?
     /// The width of the soft glow around a laser trail's core.
     private static let glow: CGFloat = 4
 
@@ -613,9 +614,9 @@ final class SketchView: NSView, NSTextFieldDelegate {
         switch controller.tool {
         case .laser:
             var trail = LaserTrail(width: width * 2.5)
-            trail.add(point, at: CACurrentMediaTime())
-            trails.append((trail, controller.color))
-            startFrames()
+            trail.add(point, at: event.timestamp)
+            drawingTrail = (trail, controller.color)
+            start = point
         case .pen:
             penPoints = [point]
             drawing = Annotation(shape: .pen(Stroke(points: penPoints)), style: style)
@@ -646,8 +647,15 @@ final class SketchView: NSView, NSTextFieldDelegate {
         let width = controller.strokeWidth
         switch controller.tool {
         case .laser:
-            guard !trails.isEmpty else { return }
-            trails[trails.count - 1].trail.add(point, at: CACurrentMediaTime())
+            guard var active = drawingTrail, let start, start != point else { return }
+            if active.trail.isDone(at: event.timestamp) {
+                active.trail = LaserTrail(width: active.trail.width)
+                active.trail.add(start, at: event.timestamp)
+            }
+            active.trail.add(point, at: event.timestamp)
+            drawingTrail = active
+            self.start = point
+            startFrames()
         case .pen:
             guard !penPoints.isEmpty else { return }
             penPoints.append(point)
@@ -672,6 +680,8 @@ final class SketchView: NSView, NSTextFieldDelegate {
     override func mouseUp(with event: NSEvent) {
         guard let controller else { return }
         defer {
+            if let drawingTrail, drawingTrail.trail.isVisible(at: event.timestamp) { trails.append(drawingTrail) }
+            drawingTrail = nil
             drawing = nil
             start = nil
             penPoints = []
@@ -850,17 +860,19 @@ final class SketchView: NSView, NSTextFieldDelegate {
     }
 
     @objc private func frame(_ link: CADisplayLink) {
-        let now = CACurrentMediaTime()
-        // A trail still being drawn stays, however still the pointer; one let go goes once it has faded.
-        let drawingTrail = NSEvent.pressedMouseButtons & 1 == 1 && controller?.tool == .laser ? trails.indices.last : nil
-        trails = trails.enumerated().filter { index, item in index == drawingTrail || !item.trail.isDone(at: now) }.map(\.element)
+        refreshLaser(at: CACurrentMediaTime())
+    }
+
+    func refreshLaser(at now: TimeInterval) {
+        trails.removeAll { $0.trail.isDone(at: now) }
         laser = trails.compactMap { item in item.trail.outline(at: now).map { (outline: $0, color: item.color) } }
+        if let drawingTrail, let outline = drawingTrail.trail.outline(at: now) { laser.append((outline, drawingTrail.color)) }
         let room = laser.reduce(CGRect.null) { $0.union($1.outline.boundingBoxOfPath) }
         let padded = room.isNull ? room : room.insetBy(dx: -(Self.glow / 2 + 2), dy: -(Self.glow / 2 + 2))
         let dirty = laserRoom.union(padded)
         if !dirty.isNull { setNeedsDisplay(dirty) }
         laserRoom = padded
-        if trails.isEmpty { stopFrames() }
+        if laser.isEmpty { stopFrames() }
     }
 
     #if DEBUG

@@ -288,7 +288,7 @@ struct FileNameSettings: View {
                     boxBrick(.token(token))
                 }
             }
-            boxBrick(nil)
+            if !editsAsText { boxBrick(nil) }
             ForEach(Self.boxSeparators, id: \.self) { boxBrick(.separator($0)) }
         }
         .padding(.horizontal, 6)

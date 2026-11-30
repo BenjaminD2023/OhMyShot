@@ -25,12 +25,13 @@ public final class ScrollingCapture {
         /// The area in AppKit's global space.
         public let frame: CGRect
         public let displayID: CGDirectDisplayID
+        public let windowID: CGWindowID?
         /// The rounded corners of the window the area shares with it, filled in each view.
         public var corners: ViewCorners?
 
         public init(
             filter: SCContentFilter, sourceRect: CGRect?, pixelWidth: Int, pixelHeight: Int, pixelsPerPoint: CGFloat, frame: CGRect,
-            displayID: CGDirectDisplayID, corners: ViewCorners? = nil
+            displayID: CGDirectDisplayID, corners: ViewCorners? = nil, windowID: CGWindowID? = nil
         ) {
             self.filter = filter
             self.sourceRect = sourceRect
@@ -39,6 +40,7 @@ public final class ScrollingCapture {
             self.pixelsPerPoint = pixelsPerPoint
             self.frame = frame
             self.displayID = displayID
+            self.windowID = windowID
             self.corners = corners
         }
     }
@@ -127,6 +129,32 @@ public final class ScrollingCapture {
     /// The stream ended on its own (the display went away, Screen Recording was turned off).
     public var onStopped: ((any Error) -> Void)?
     public private(set) var isRunning = false
+
+    nonisolated private static let rectEncoding = String(cString: NSValue(rect: .zero).objCType)
+
+    nonisolated static func changedFraction(_ rects: [Any]?, width: Int, height: Int) -> Double? {
+        guard let rects, width > 0, height > 0 else { return nil }
+        let frame = CGRect(x: 0, y: 0, width: width, height: height)
+        var area = 0.0
+        for entry in rects {
+            let rect: CGRect
+            if let value = entry as? NSValue, String(cString: value.objCType) == rectEncoding {
+                rect = value.rectValue
+            } else if let dictionary = entry as? NSDictionary, let decoded = CGRect(dictionaryRepresentation: dictionary) {
+                rect = decoded
+            } else {
+                return nil
+            }
+            guard rect.origin.x.isFinite, rect.origin.y.isFinite, rect.width.isFinite, rect.height.isFinite else { return nil }
+            let shown = rect.intersection(frame)
+            if !shown.isNull { area += shown.width * shown.height }
+        }
+        return area * 4 / (frame.width * frame.height)
+    }
+
+    nonisolated static func skipsSliver(_ rects: [Any]?, after views: Int, width: Int, height: Int) -> Bool {
+        views > 0 && changedFraction(rects, width: width, height: height).map { $0 < 0.02 } == true
+    }
 
     private let output: Output
     private let queue = DispatchSerialQueue(label: "OhMyShot.scrolling", qos: .userInitiated)
@@ -325,23 +353,25 @@ nonisolated private final class Output: NSObject, SCStreamOutput, SCStreamDelega
 
     func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {
         applyPending()
+        guard !madePicture, type == .screen, sampleBuffer.isValid else { return }
+        let info = (CMSampleBufferGetSampleAttachmentsArray(sampleBuffer, createIfNecessary: false) as? [[SCStreamFrameInfo: Any]])?.first
+        let status = info?[.status] as? Int
+        guard status == SCFrameStatus.complete.rawValue, let pixels = sampleBuffer.imageBuffer else {
         #if DEBUG
-        if !madePicture, type == .screen, sampleBuffer.isValid, !Self.isComplete(sampleBuffer) {
-            let raw = (CMSampleBufferGetSampleAttachmentsArray(sampleBuffer, createIfNecessary: false) as? [[SCStreamFrameInfo: Any]])?.first?[.status] as? Int
-            ScrollingCapture.debugSkipSink?("status \(raw.map(String.init) ?? "none")")
-        }
+            ScrollingCapture.debugSkipSink?("status \(status.map(String.init) ?? "none")")
         #endif
-        guard !madePicture, type == .screen, sampleBuffer.isValid, Self.isComplete(sampleBuffer), let pixels = sampleBuffer.imageBuffer else { return }
-        CVPixelBufferLockBaseAddress(pixels, .readOnly)
-        defer { CVPixelBufferUnlockBaseAddress(pixels, .readOnly) }
+            return
+        }
         // What changed is a sliver of the area (a caret blinking, a spinner): nothing scrolled, and the view is left
         // out before it is copied and hashed.
-        if Self.changedFraction(sampleBuffer, width: stitcher.width, height: stitcher.height).map({ $0 < 0.02 }) ?? false {
+        if ScrollingCapture.skipsSliver(info?[.dirtyRects] as? [Any], after: views, width: stitcher.width, height: stitcher.height) {
             #if DEBUG
             ScrollingCapture.debugSkipSink?("sliver")
             #endif
             return
         }
+        guard CVPixelBufferLockBaseAddress(pixels, .readOnly) == kCVReturnSuccess else { return }
+        defer { CVPixelBufferUnlockBaseAddress(pixels, .readOnly) }
         guard let base = CVPixelBufferGetBaseAddress(pixels),
               CVPixelBufferGetWidth(pixels) == stitcher.width, CVPixelBufferGetHeight(pixels) == stitcher.height else {
             #if DEBUG
@@ -360,6 +390,43 @@ nonisolated private final class Output: NSObject, SCStreamOutput, SCStreamDelega
         #endif
         views += 1
         let wasLost = lostInARow > 0
+        trackLostViews(after: step)
+        // A view that changed nothing says nothing, unless it ends a run of lost ones, a scroller inside the page
+        // scrolled in it, or it is the first of a blank stretch going by (often the last frame until the stretch ends).
+        guard shouldReport(step, afterLoss: wasLost) else {
+            tookIn(since: started)
+            return
+        }
+        let image = previewAfterGrowth(step)
+        tookIn(since: started)
+        report(step, preview: image)
+    }
+
+    private func shouldReport(_ step: ScrollStitcher.Step, afterLoss: Bool) -> Bool {
+        if step != .unchanged || afterLoss { return true }
+        return stitcher.innerPart != nil || stitcher.isInBlank != reportedBlank
+    }
+
+    // The preview follows the picture as it grows, at most ten times a second; a growth that comes too soon
+    // is shown a moment later, so the last one is never left out when the scrolling stops.
+    private func previewAfterGrowth(_ step: ScrollStitcher.Step) -> CGImage? {
+        switch step {
+        case .started, .scrolled: break
+        case .unchanged, .lost, .full: return nil
+        }
+        let wait = lastPreview.map { previewInterval - (ContinuousClock.now - $0) } ?? .zero
+        guard wait > .zero else { return makePreview() }
+        if !waitingPreview {
+            waitingPreview = true
+            queue.asyncAfter(deadline: .now() + wait / .seconds(1)) { [self] in
+                guard waitingPreview else { return }
+                report(.unchanged, preview: makePreview())
+            }
+        }
+        return nil
+    }
+
+    private func trackLostViews(after step: ScrollStitcher.Step) {
         switch step {
         case .lost:
             if lostInARow == 0 {
@@ -372,30 +439,6 @@ nonisolated private final class Output: NSObject, SCStreamOutput, SCStreamDelega
         case .scrolled, .unchanged, .started: lostInARow = 0
         case .full: break
         }
-        // A view that changed nothing says nothing, unless it ends a run of lost ones, a scroller inside the page
-        // scrolled in it, or it is the first of a blank stretch going by (often the last frame until the stretch ends).
-        guard step != .unchanged || wasLost || stitcher.innerPart != nil || stitcher.isInBlank != reportedBlank else {
-            tookIn(since: started)
-            return
-        }
-        // The preview follows the picture as it grows, at most ten times a second; a growth that comes too soon
-        // is shown a moment later, so the last one is never left out when the scrolling stops.
-        var image: CGImage?
-        let grew = step == .started || { if case .scrolled = step { true } else { false } }()
-        if grew {
-            let wait = lastPreview.map { previewInterval - (ContinuousClock.now - $0) } ?? .zero
-            if wait <= .zero {
-                image = makePreview()
-            } else if !waitingPreview {
-                waitingPreview = true
-                queue.asyncAfter(deadline: .now() + wait / .seconds(1)) { [self] in
-                    guard waitingPreview else { return }
-                    report(.unchanged, preview: makePreview())
-                }
-            }
-        }
-        tookIn(since: started)
-        report(step, preview: image)
     }
 
     private func tookIn(since started: ContinuousClock.Instant) {
@@ -482,27 +525,4 @@ nonisolated private final class Output: NSObject, SCStreamOutput, SCStreamDelega
         return "\(views) views, \(average.formatted(.units(allowed: [.milliseconds], fractionalPart: .show(length: 1)))) each; \(stitcher.summary)"
     }
 
-    /// How much of the frame changed since the last, by the stream's dirty rectangles: the most it could be, their
-    /// area over the frame's (whether they come in points or pixels). Nil when the stream does not say.
-    private static func changedFraction(_ sample: CMSampleBuffer, width: Int, height: Int) -> Double? {
-        guard let attachments = CMSampleBufferGetSampleAttachmentsArray(sample, createIfNecessary: false) as? [[SCStreamFrameInfo: Any]],
-              let rects = attachments.first?[.dirtyRects] as? [Any] else { return nil }
-        let frame = CGRect(x: 0, y: 0, width: width, height: height)
-        var area = 0.0
-        for case let value as NSDictionary in rects {
-            guard let rect = CGRect(dictionaryRepresentation: value) else { return nil }
-            let shown = rect.intersection(frame)
-            if !shown.isNull { area += shown.width * shown.height }
-        }
-        return area * 4 / (frame.width * frame.height)
-    }
-
-    private static func isComplete(_ sample: CMSampleBuffer) -> Bool {
-        guard
-            let attachments = CMSampleBufferGetSampleAttachmentsArray(sample, createIfNecessary: false) as? [[SCStreamFrameInfo: Any]],
-            let raw = attachments.first?[.status] as? Int,
-            let status = SCFrameStatus(rawValue: raw)
-        else { return false }
-        return status == .complete
-    }
 }

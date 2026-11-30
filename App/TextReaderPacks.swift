@@ -12,7 +12,7 @@ import UniformTypeIdentifiers
 /// they are gone.
 final class TextReaderPacks {
     /// The text reader inside the app and the packs installed for it, as a reading is about to start.
-    struct Installed: Sendable {
+    nonisolated struct Installed: Sendable {
         /// The text reader.
         let helper: URL
         /// The pack L2 reads with beside L1, nil while it isn't installed or disabled.
@@ -21,6 +21,7 @@ final class TextReaderPacks {
         let formula: URL?
         /// The VLM pack's folder, nil while it isn't installed or disabled.
         let vlm: URL?
+        var onInvalidPack: (@Sendable (URL) -> Void)? = nil
     }
 
     /// Whether a pack is enabled by the user in Settings; defaults to true.
@@ -62,7 +63,16 @@ final class TextReaderPacks {
     /// The text reader and the packs installed and enabled now; nil while the reader isn't in the app.
     var installed: Installed? {
         guard let helper else { return nil }
-        return Installed(helper: helper, second: secondReading, formula: formula, vlm: vlm)
+        return Installed(helper: helper, second: secondReading, formula: formula, vlm: vlm, onInvalidPack: { [weak self] folder in
+            Task { @MainActor in self?.invalidateInstalledPack(at: folder) }
+        })
+    }
+
+    func invalidateInstalledPack(at folder: URL) {
+        guard let pack = center.packs.first(where: {
+            center.installedFolder(of: $0)?.standardizedFileURL == folder.standardizedFileURL
+        }) else { return }
+        center.invalidateInstalledPack(pack)
     }
 
     /// The model pack L2 reads with beside L1 (Docs/ocr.md › L2 beside L1), when installed and enabled:
@@ -124,6 +134,8 @@ final class TextReaderPacks {
                 return
             }
             Log.modelPacks.notice("Warmed \(pack.id, privacy: .public) in \(String(describing: ContinuousClock.now - started), privacy: .public)")
+        } catch TextReaderTool.Failure.invalidPack(let invalid) where invalid.standardizedFileURL == folder.standardizedFileURL {
+            if !Task.isCancelled { center.invalidateInstalledPack(pack) }
         } catch {
             Log.modelPacks.error("Warming \(pack.id, privacy: .public) failed: \(Log.kind(of: error), privacy: .public), \(String(describing: error), privacy: .private)")
         }
@@ -141,10 +153,17 @@ final class TextReaderPacks {
         context.fill(CGRect(x: 0, y: 0, width: 64, height: 64))
         guard let image = context.makeImage() else { return }
         let file = FileManager.default.temporaryDirectory.appending(path: "OhMyShot-warm-layout-\(UUID().uuidString).png")
-        defer { try? FileManager.default.removeItem(at: file) }
-        guard let destination = CGImageDestinationCreateWithURL(file as CFURL, UTType.png.identifier as CFString, 1, nil) else { return }
+        guard let destination = CGImageDestinationCreateWithURL(file as CFURL, UTType.png.identifier as CFString, 1, nil) else {
+            try? FileManager.default.removeItem(at: file)
+            return
+        }
         CGImageDestinationAddImage(destination, image, nil)
-        guard CGImageDestinationFinalize(destination) else { return }
-        _ = try await TextReaderTool.elements(ofPictureAt: file, vlm: folder, seconds: nil, pressure: .critical, helper: helper, timeout: .seconds(120))
+        guard CGImageDestinationFinalize(destination) else {
+            try? FileManager.default.removeItem(at: file)
+            return
+        }
+        _ = try await TextReaderTool.elements(
+            ofPictureAt: file, vlm: folder, pressure: .critical, helper: helper, timeout: .seconds(120), ownsTemporaryInput: true
+        )
     }
 }

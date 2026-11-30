@@ -70,6 +70,7 @@ public final class ScreenGuidesController {
     /// Guides persisted per display key (`String(displayID)`), preserved across sessions and screen disconnects.
     private var storedGuidesByDisplay: [String: [ScreenGuide]] = [:]
     private var selected: (display: CGDirectDisplayID, id: UUID)?
+    private var previewDisplay: CGDirectDisplayID?
     private var history: [Snapshot] = []
     private var future: [Snapshot] = []
     private var screensObserver: (any NSObjectProtocol)?
@@ -147,6 +148,7 @@ public final class ScreenGuidesController {
         toolbar?.close()
         toolbar = nil
         selected = nil
+        previewDisplay = nil
         history = []
         future = []
         onChange?()
@@ -411,6 +413,7 @@ public final class ScreenGuidesController {
               let index = board.view.guides.firstIndex(where: { $0.id == id }) else { return }
         willChange()
         board.view.guides[index].isLocked.toggle()
+        board.view.announceGuide(id)
         syncAndSave()
     }
 
@@ -491,6 +494,7 @@ public final class ScreenGuidesController {
         guard abs(next - guide.position) > 0.0001 else { return true }
         willChange()
         board.view.guides[index].position = next
+        board.view.announceGuide(sel.id)
         syncAndSave()
         return true
     }
@@ -698,19 +702,7 @@ public final class ScreenGuidesController {
         // Arrow keys: nudge selected guide (1 pt, Shift = 10 pt, Option = 1 px), or nudge placement preview.
         if [123, 124, 125, 126].contains(event.keyCode),
            flags.isSubset(of: [.shift, .option]) {
-            let board = activeDisplay.flatMap(board(for:))
-            let scale = board?.view.backingScale ?? 2
-            let step: CGFloat = flags.contains(.shift) ? 10 : flags.contains(.option) ? (1 / max(scale, 1)) : 1
-            let dx: CGFloat = event.keyCode == 123 ? -step : event.keyCode == 124 ? step : 0
-            let dy: CGFloat = event.keyCode == 126 ? -step : event.keyCode == 125 ? step : 0
-            if nudgeSelected(dx: dx, dy: dy) {
-                return true
-            }
-            if let board, tool != .select {
-                board.view.nudgePreview(dx: dx, dy: dy)
-                return true
-            }
-            return false
+            return handleArrow(event, flags: flags, onDisplay: display)
         }
 
         // Tab / Shift-Tab cycles guide selection on the display.
@@ -719,30 +711,54 @@ public final class ScreenGuidesController {
         }
 
         // Space / Return / Keypad Enter places a preview guide.
-        if [49, 36, 76].contains(event.keyCode), flags.isEmpty, let activeDisplay,
-           let board = board(for: activeDisplay), tool != .select {
+        if [49, 36, 76].contains(event.keyCode), flags.isEmpty, tool != .select, !clicksThrough, let board = placementBoard(receiving: display) {
+            if board.panel.isVisible, !board.panel.isKeyWindow { board.takeKeyboard() }
             return board.view.commitPreviewGuide()
         }
 
         // Delete / Forward Delete: plain deletes selected guide; Command-Delete clears all guides.
         if event.keyCode == 51 || event.keyCode == 117 {
-            if flags == .command {
-                clearGuides()
-                return true
-            }
-            if flags.isEmpty, let sel = selected {
-                if let board = board(for: sel.display),
-                   let guide = board.view.guides.first(where: { $0.id == sel.id }),
-                   !guide.isLocked {
-                    deleteGuide(sel.id, on: sel.display)
-                    return true
-                }
-                NSSound.beep()
-                return true
-            }
-            return false
+            return handleDelete(flags: flags)
         }
 
+        return handleShortcut(key, flags: flags)
+    }
+
+    private func handleArrow(_ event: NSEvent, flags: NSEvent.ModifierFlags, onDisplay display: CGDirectDisplayID?) -> Bool {
+        func delta(on board: GuidesBoard) -> CGSize {
+            let step: CGFloat = flags.contains(.shift) ? 10 : flags.contains(.option) ? (1 / max(board.view.backingScale, 1)) : 1
+            return CGSize(width: event.keyCode == 123 ? -step : event.keyCode == 124 ? step : 0,
+                          height: event.keyCode == 126 ? -step : event.keyCode == 125 ? step : 0)
+        }
+        if let selected, let board = board(for: selected.display) {
+            let step = delta(on: board)
+            if nudgeSelected(dx: step.width, dy: step.height) { return true }
+        }
+        if tool != .select, let board = placementBoard(receiving: display) {
+            let step = delta(on: board)
+            board.view.nudgePreview(dx: step.width, dy: step.height)
+            return true
+        }
+        return false
+    }
+
+    private func handleDelete(flags: NSEvent.ModifierFlags) -> Bool {
+        if flags == .command {
+            clearGuides()
+            return true
+        }
+        guard flags.isEmpty, let sel = selected else { return false }
+        guard let board = board(for: sel.display),
+              let guide = board.view.guides.first(where: { $0.id == sel.id }),
+              !guide.isLocked else {
+            NSSound.beep()
+            return true
+        }
+        deleteGuide(sel.id, on: sel.display)
+        return true
+    }
+
+    private func handleShortcut(_ key: String?, flags: NSEvent.ModifierFlags) -> Bool {
         switch (key, flags) {
         case ("z", .command):
             undo()
@@ -750,38 +766,57 @@ public final class ScreenGuidesController {
             redo()
         case ("d", .command):
             if let sel = selected { duplicateGuide(sel.id, on: sel.display) }
-        case ("1", []):
+        default:
+            guard flags.isEmpty else { return false }
+            return handleToolShortcut(key)
+        }
+        return true
+    }
+
+    private func handleToolShortcut(_ key: String?) -> Bool {
+        switch key {
+        case "1":
             choose(.select)
-        case ("2", []):
+        case "2":
             choose(.horizontal)
-        case ("3", []):
+        case "3":
             choose(.vertical)
-        case ("4", []):
+        case "4":
             choose(.crosshair)
-        case ("o", []):
-            if let sel = selected, let board = board(for: sel.display) {
-                flipGuide(sel.id, on: sel.display, around: nil, bounds: board.view.bounds, backingScale: board.view.backingScale)
-            } else if tool == .horizontal {
-                choose(.vertical)
-            } else if tool == .vertical {
-                choose(.horizontal)
-            }
-        case ("g", []):
+        case "o":
+            flipSelectedGuideOrTool()
+        default:
+            return handleLayoutShortcut(key)
+        }
+        return true
+    }
+
+    private func flipSelectedGuideOrTool() {
+        if let sel = selected, let board = board(for: sel.display) {
+            flipGuide(sel.id, on: sel.display, around: nil, bounds: board.view.bounds, backingScale: board.view.backingScale)
+        } else if tool == .horizontal {
+            choose(.vertical)
+        } else if tool == .vertical {
+            choose(.horizontal)
+        }
+    }
+
+    private func handleLayoutShortcut(_ key: String?) -> Bool {
+        switch key {
+        case "g":
             toggleLayout()
-        case ("l", []):
+        case "l":
             toggleLabels()
-        case ("s", []):
+        case "s":
             toggleSnapToGrid()
-        case ("d", []):
+        case "d":
             toggleDashed()
-        case ("u", []):
+        case "u":
             setUnit(unit.toggled)
-        case ("t", []):
+        case "t":
             setClicksThrough(!clicksThrough)
-        case ("[", []):
-            stepLineWidth(up: false)
-        case ("]", []):
-            stepLineWidth(up: true)
+        case "[", "]":
+            stepLineWidth(up: key == "]")
         default:
             return false
         }
@@ -800,6 +835,21 @@ public final class ScreenGuidesController {
 
     private func board(at point: CGPoint) -> GuidesBoard? {
         boards.first { NSMouseInRect(point, $0.panel.frame, false) }
+    }
+
+    func previewChanged(on display: CGDirectDisplayID, visible: Bool) {
+        if visible, previewDisplay != display {
+            let previous = previewDisplay
+            previewDisplay = display
+            previous.flatMap(board(for:))?.view.clearPreview()
+        } else if !visible, previewDisplay == display {
+            previewDisplay = nil
+        }
+    }
+
+    private func placementBoard(receiving display: CGDirectDisplayID?) -> GuidesBoard? {
+        if let previewDisplay, let board = board(for: previewDisplay), board.view.previewPoint != nil { return board }
+        return display.flatMap(board(for:)) ?? board(at: NSEvent.mouseLocation) ?? boards.first
     }
 
     private func activeBoard() -> GuidesBoard? {

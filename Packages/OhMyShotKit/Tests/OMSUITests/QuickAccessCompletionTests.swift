@@ -19,6 +19,18 @@ struct QuickAccessCompletionTests {
         )
     }
 
+    private func exportDirectory() throws -> URL {
+        let folder = URL.temporaryDirectory.appending(path: "QuickAccessCompletion-\(UUID())", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        return folder
+    }
+
+    private nonisolated static func writeExport(in folder: URL, named name: String) throws -> URL {
+        let url = folder.appending(path: name)
+        try Data([1]).write(to: url)
+        return url
+    }
+
     private func actions(succeeds: Bool) -> QuickAccessController.Actions {
         var actions = QuickAccessController.Actions(
             copy: { _ in succeeds }, save: { _, _ in succeeds ? .saved(URL(filePath: "/tmp/saved.png")) : .cancelled },
@@ -194,6 +206,8 @@ struct QuickAccessCompletionTests {
 
     @Test func saveAllUsesCurrentStateAfterAnEarlierSaveWaits() async throws {
         let first = try item(), savedElsewhere = try item(), removed = try item(), trashing = try item()
+        let folder = try exportDirectory()
+        defer { try? FileManager.default.removeItem(at: folder) }
         let (startedEvents, announceStarted) = AsyncStream<Void>.makeStream()
         let (closedEvents, announceClosed) = AsyncStream<UUID>.makeStream()
         let startedReader = AsyncEventReader(startedEvents)
@@ -210,7 +224,7 @@ struct QuickAccessCompletionTests {
                     announceStarted.yield(())
                 }
             }
-            return .saved(item.fileURL)
+            return await SaveOutcome.saving(into: folder) { try Self.writeExport(in: folder, named: "\(item.id).png") }
         }
         let controller = QuickAccessController(actions: configured)
         controller.maximumCards = 4
@@ -231,12 +245,13 @@ struct QuickAccessCompletionTests {
             return
         }
 
-        controller.markSaved(savedElsewhere.id, at: URL(filePath: "/tmp/history-export.png"))
+        controller.markSaved(savedElsewhere.id, at: try Self.writeExport(in: folder, named: "history-export.png"))
         controller.remove(removed.id)
         controller.perform(.moveToTrash, on: trashing, keyed: false)
         let continuation = try #require(resumeFirstSave)
+        let firstExport = try Self.writeExport(in: folder, named: "first-export.png")
         resumeFirstSave = nil
-        continuation.resume(returning: .saved(URL(filePath: "/tmp/first-export.png")))
+        continuation.resume(returning: .saved(firstExport))
         guard let firstClosed = await waitForEvent(from: closedReader), let nextClosed = await waitForEvent(from: closedReader) else {
             #expect(Bool(false), "Timed out waiting for Save All cards to close")
             return
@@ -400,19 +415,22 @@ struct QuickAccessCompletionTests {
     /// A capture saved from Capture History (or the editor) while its card is up is not saved again when the card closes by
     /// itself with Save and Close: the card goes with the copy saved there, and none of its own.
     @Test func saveAndCloseSavesNoSecondCopyOfACaptureSavedElsewhere() async throws {
+        let folder = try exportDirectory()
+        defer { try? FileManager.default.removeItem(at: folder) }
         var actions = actions(succeeds: true)
         var saves = 0
         actions.save = { _, _ in
             saves += 1
-            return .saved(URL(filePath: "/tmp/saved.png"))
+            return await SaveOutcome.saving(into: folder) { try Self.writeExport(in: folder, named: "card-export.png") }
         }
         actions.preferences = { QuickAccessPreferences(closeAfter: 3, closeAction: .saveAndClose) }
         var closed: [QuickAccessItem] = []
         actions.closed = { closed.append($0) }
         let controller = QuickAccessController(actions: actions)
         defer { controller.dismissAll() }
-        let capture = try item(), export = URL(filePath: "/tmp/history-export.png")
+        let capture = try item()
         controller.add(capture)
+        let export = try Self.writeExport(in: folder, named: "history-export.png")
         controller.markSaved(capture.id, at: export)
         controller.closeDueCards(at: ProcessInfo.processInfo.systemUptime + 3600)
         for _ in 0..<20 { await Task.yield() }
@@ -657,13 +675,15 @@ struct QuickAccessCompletionTests {
     }
 
     @Test func clickingSavedRevealsInFinderWithoutDismissingCard() throws {
+        let folder = try exportDirectory()
+        defer { try? FileManager.default.removeItem(at: folder) }
         var actions = actions(succeeds: true)
         var revealed: [UUID] = []
         var saveCalls = 0
         actions.reveal = { revealed.append($0.id) }
         actions.save = { _, _ in
             saveCalls += 1
-            return .saved(URL(filePath: "/tmp/should-not-save-again.png"))
+            return await SaveOutcome.saving(into: folder) { try Self.writeExport(in: folder, named: "should-not-save-again.png") }
         }
         actions.preferences = { QuickAccessPreferences(closesAfterAction: true) }
         let controller = QuickAccessController(actions: actions)
@@ -671,7 +691,7 @@ struct QuickAccessCompletionTests {
 
         let capture = try item()
         controller.add(capture)
-        controller.markSaved(capture.id, at: URL(filePath: "/tmp/already-saved.png"))
+        controller.markSaved(capture.id, at: try Self.writeExport(in: folder, named: "already-saved.png"))
         controller.perform(.save, on: capture, keyed: false)
 
         #expect(revealed == [capture.id])

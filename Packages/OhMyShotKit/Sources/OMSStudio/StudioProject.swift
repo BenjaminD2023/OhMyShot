@@ -102,6 +102,61 @@ nonisolated public struct StudioProject: Codable, Equatable, Sendable {
         }
     }
 
+    public struct RedactionMask: Codable, Equatable, Identifiable, Sendable {
+        public enum Style: String, Codable, CaseIterable, Sendable { case blur, pixelate, solid }
+
+        public struct Color: Codable, Equatable, Sendable {
+            public var red: Double
+            public var green: Double
+            public var blue: Double
+
+            public init(red: Double, green: Double, blue: Double) {
+                self.red = red
+                self.green = green
+                self.blue = blue
+            }
+
+            public static let black = Color(red: 0, green: 0, blue: 0)
+        }
+
+        public var id: UUID
+        public var start: Double
+        public var end: Double
+        /// Normalized source coordinates with the origin at the top left, before cropping or zooming.
+        public var rect: CGRect
+        public var style: Style
+        public var strength: Double
+        public var color: Color
+
+        public init(
+            id: UUID = UUID(), start: Double, end: Double, rect: CGRect, style: Style = .solid, strength: Double = 0.7, color: Color = .black
+        ) {
+            self.id = id
+            self.start = start
+            self.end = end
+            self.rect = rect
+            self.style = style
+            self.strength = strength
+            self.color = color
+        }
+
+        func normalized(duration: Double) -> Self? {
+            guard duration.isFinite, duration > 0, start.isFinite, end.isFinite,
+                  rect.origin.x.isFinite, rect.origin.y.isFinite, rect.size.width.isFinite, rect.size.height.isFinite else { return nil }
+            var mask = self
+            mask.start = max(0, start)
+            mask.end = min(duration, end)
+            mask.rect = rect.standardized.intersection(CGRect(x: 0, y: 0, width: 1, height: 1))
+            guard mask.end > mask.start, !mask.rect.isEmpty else { return nil }
+            func unit(_ v: Double) -> Double { v.isFinite ? min(max(v, 0), 1) : 1 }
+            mask.strength = unit(strength)
+            mask.color = Color(red: unit(color.red), green: unit(color.green), blue: unit(color.blue))
+            return mask
+        }
+
+        func isActive(at time: Double) -> Bool { start <= time && time < end }
+    }
+
     /// How a click shows: a ring that widens as it fades, or ripples that spread one after another.
     public enum ClickEffect: String, Codable, CaseIterable, Sendable {
         case ring
@@ -486,6 +541,8 @@ nonisolated public struct StudioProject: Codable, Equatable, Sendable {
     public var shadow: Double
     public var aspect: Aspect
     public var cursor: Cursor
+    public var showsCursor: Bool
+    public var redactions: [RedactionMask]
     public var zooms: [Zoom]
     /// Stretches of the recording left out of the movie, in its seconds: in order and apart once the project is
     /// opened (`normalizedCuts`).
@@ -537,7 +594,7 @@ nonisolated public struct StudioProject: Codable, Equatable, Sendable {
         aspect: Aspect = .auto, cursor: Cursor = Cursor(), zooms: [Zoom] = [], cuts: [ClosedRange<Double>] = [], showsKeys: Bool = true,
         keystrokeMode: KeystrokeMode = .all, automaticZooms: Bool = true, camera: Camera = Camera(), motionBlur: Bool = true,
         quality: Quality = .standard, cameraSegments: [CameraSegment] = [], outputMaxSide: Int? = nil, framesPerSecond: Int? = nil,
-        audio: Audio = Audio(), speeds: [Speed] = [], crop: CGRect? = nil
+        audio: Audio = Audio(), speeds: [Speed] = [], crop: CGRect? = nil, showsCursor: Bool = true, redactions: [RedactionMask] = []
     ) {
         self.background = background
         self.padding = padding
@@ -545,6 +602,8 @@ nonisolated public struct StudioProject: Codable, Equatable, Sendable {
         self.shadow = shadow
         self.aspect = aspect
         self.cursor = cursor
+        self.showsCursor = showsCursor
+        self.redactions = redactions
         self.zooms = zooms
         self.cuts = cuts
         self.showsKeys = showsKeys
@@ -563,7 +622,7 @@ nonisolated public struct StudioProject: Codable, Equatable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case background, padding, cornerRadius, shadow, aspect, cursor, zooms, cuts, showsKeys, keystrokeMode, automaticZooms, camera, cameraSegments, motionBlur, quality,
-            outputMaxSide, framesPerSecond, audio, speeds, crop
+            outputMaxSide, framesPerSecond, audio, speeds, crop, showsCursor, redactions
     }
 
     /// A project saved before a setting existed takes its default.
@@ -577,6 +636,8 @@ nonisolated public struct StudioProject: Codable, Equatable, Sendable {
         shadow = try container.decodeIfPresent(Double.self, forKey: .shadow) ?? defaults.shadow
         aspect = try container.decodeIfPresent(Aspect.self, forKey: .aspect) ?? defaults.aspect
         cursor = try container.decodeIfPresent(Cursor.self, forKey: .cursor) ?? defaults.cursor
+        showsCursor = try container.decodeIfPresent(Bool.self, forKey: .showsCursor) ?? true
+        redactions = try container.decodeIfPresent([RedactionMask].self, forKey: .redactions) ?? []
         zooms = try container.decodeIfPresent([Zoom].self, forKey: .zooms) ?? []
         cuts = try container.decodeIfPresent([ClosedRange<Double>].self, forKey: .cuts) ?? []
         showsKeys = try container.decodeIfPresent(Bool.self, forKey: .showsKeys) ?? defaults.showsKeys
@@ -615,6 +676,7 @@ nonisolated public struct StudioProject: Codable, Equatable, Sendable {
     public func opened(for telemetry: StudioTelemetry, duration: Double) -> StudioProject {
         var project = self
         project.cuts = Self.normalizedCuts(cuts, duration: duration)
+        project.redactions = redactions.compactMap { $0.normalized(duration: duration) }
         project.speeds = Self.normalizedSpeeds(speeds, duration: duration)
         project.crop = Self.normalizedCrop(crop)
         if let camera = telemetry.camera { project.adoptRecordedFills(camera.fills, duration: duration) }
@@ -630,6 +692,19 @@ nonisolated public struct StudioProject: Codable, Equatable, Sendable {
     /// recording's end stopped the app as the movie was put together. Made so where a project is opened, and again
     /// where a movie is put together from the cuts it is given.
     static func normalizedCuts(_ cuts: [ClosedRange<Double>], duration: Double) -> [ClosedRange<Double>] {
+        var budget = max(0, duration - minimumKeptDuration)
+        if duration - budget < minimumKeptDuration { budget = budget.nextDown }
+        return mergedCuts(cuts, duration: duration).compactMap { cut in
+            guard budget > 0 else { return nil }
+            let length = cut.upperBound - cut.lowerBound
+            defer { budget -= length }
+            return length <= budget ? cut : cut.lowerBound...min(cut.upperBound, cut.lowerBound + budget)
+        }
+    }
+
+    static let minimumKeptDuration = 0.05
+
+    static func mergedCuts(_ cuts: [ClosedRange<Double>], duration: Double) -> [ClosedRange<Double>] {
         var kept: [ClosedRange<Double>] = []
         for cut in cuts.sorted(by: { $0.lowerBound < $1.lowerBound }) {
             let lower = max(0, cut.lowerBound), upper = min(duration, cut.upperBound)

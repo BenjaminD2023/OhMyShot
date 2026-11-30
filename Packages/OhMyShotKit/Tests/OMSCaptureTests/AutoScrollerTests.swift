@@ -4,6 +4,28 @@ import Testing
 @testable import OMSCapture
 
 struct AutoScrollerTests {
+    @Test func theVisibleQuickLookPanelWinsUnlessAnotherEligibleWindowWasSelected() {
+        let point = CGPoint(x: 70, y: 90)
+        let full = CGRect(x: 0, y: 0, width: 250, height: 200)
+        func window(_ id: CGWindowID, _ layer: CGWindowLevelKey, _ name: String, frame: CGRect = CGRect(x: 0, y: 0, width: 250, height: 200)) -> [String: Any] {
+            [kCGWindowNumber as String: id, kCGWindowOwnerPID as String: getpid() + 1, kCGWindowOwnerName as String: name,
+             kCGWindowLayer as String: Int(CGWindowLevelForKey(layer)), kCGWindowBounds as String: frame.dictionaryRepresentation]
+        }
+        let windows = [
+            window(1, .statusWindow, "Control Center"),
+            window(2, .floatingWindow, "QuickLookUIService"),
+            window(3, .normalWindow, "Finder"),
+            window(4, .normalWindow, "Preview", frame: full.offsetBy(dx: 300, dy: 0)),
+        ]
+        func resolve(_ id: CGWindowID?) -> AutoScrollDestination? {
+            AutoScrollDestination.at(point, windowID: id, in: windows) { _ in .current }
+        }
+        #expect(resolve(nil)?.windowID == 2)
+        #expect(resolve(3)?.windowID == 3)
+        #expect(resolve(3)?.frame == full)
+        for invalid: CGWindowID in [1, 4, 999] { #expect(resolve(invalid)?.windowID == 2) }
+    }
+
     @Test func scrollingEventsRetainTheirSourceMarkerAndPixelDistance() throws {
         let target = AutoScrollDestination(application: .current, windowID: 1234, location: CGPoint(x: 240, y: 360))
         let event = try #require(target.event(distance: 12, axis: .vertical, source: nil))

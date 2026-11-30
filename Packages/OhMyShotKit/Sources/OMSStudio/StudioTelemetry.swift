@@ -18,12 +18,30 @@ nonisolated public struct StudioTelemetry: Codable, Equatable, Sendable {
         public var y: Double
         /// The cursor it showed: an index into `cursors`.
         public var cursor: Int
+        var beginsActiveInterval: Bool?
 
         public init(time: Double, x: Double, y: Double, cursor: Int) {
             self.time = time
             self.x = x
             self.y = y
             self.cursor = cursor
+        }
+    }
+
+    public struct WindowGeometry: Codable, Equatable, Sendable {
+        public var time: Double
+        public var bounds: CGRect
+        public var pixelsPerPoint: Double
+
+        public init(time: Double, bounds: CGRect, pixelsPerPoint: Double) {
+            self.time = time
+            self.bounds = bounds
+            self.pixelsPerPoint = pixelsPerPoint
+        }
+
+        func sourcePoint(_ point: CGPoint, size: CGSize) -> CGPoint {
+            let fit = min(size.width / bounds.width, size.height / bounds.height)
+            return CGPoint(x: (point.x - bounds.midX) * fit + size.width / 2, y: (bounds.midY - point.y) * fit + size.height / 2)
         }
     }
 
@@ -149,6 +167,7 @@ nonisolated public struct StudioTelemetry: Codable, Equatable, Sendable {
     public var width: Double
     public var height: Double
     public var pixelsPerPoint: Double
+    public var windowGeometry: [WindowGeometry]?
     public var samples: [Sample]
     public var cursors: [Cursor]
     public var clicks: [Click]
@@ -183,70 +202,121 @@ nonisolated public struct StudioTelemetry: Codable, Equatable, Sendable {
     /// The pointer's last place before the start begins the movie. A release in a pause is left out with
     /// the rest of the pause, its press kept as a click. The camera's times, which span the pauses, take the
     /// movie's time where each pause was cut out.
-    public func retimed(start: Double, pauses: [ClosedRange<Double>]) -> StudioTelemetry {
-        let pauses = pauses.sorted { $0.lowerBound < $1.lowerBound }
-        func movieTime(_ time: Double) -> Double? {
+    public func retimed(start: Double, pauses: [ClosedRange<Double>], movieDuration: Double? = nil) -> StudioTelemetry {
+        let timeline = Retiming(start: start, pauses: pauses, movieDuration: movieDuration)
+        var moved = self
+        moved.samples = timeline.place(samples)
+        moved.windowGeometry = windowGeometry.map(timeline.place)
+        moved.clicks = clicks.compactMap(timeline.place)
+        moved.keys = keys.compactMap(timeline.place)
+        moved.camera = camera.map(timeline.place)
+        return moved
+    }
+
+    private nonisolated struct Retiming {
+        let start: Double
+        let limit: Double
+        let merged: [ClosedRange<Double>]
+
+        init(start: Double, pauses: [ClosedRange<Double>], movieDuration: Double?) {
+            self.start = start
+            limit = movieDuration.map { $0.isFinite ? max(0, $0) : 0 } ?? .infinity
+            var merged: [ClosedRange<Double>] = []
+            for pause in pauses.sorted(by: { $0.lowerBound < $1.lowerBound }) {
+                let lower = max(start, pause.lowerBound)
+                guard lower < pause.upperBound else { continue }
+                if let last = merged.last, lower <= last.upperBound {
+                    merged[merged.count - 1] = last.lowerBound...max(last.upperBound, pause.upperBound)
+                } else {
+                    merged.append(lower...pause.upperBound)
+                }
+            }
+            self.merged = merged
+        }
+
+        private func movieTime(_ time: Double) -> Double? {
+            guard time.isFinite else { return nil }
             var offset = 0.0
-            for pause in pauses {
+            for pause in merged {
                 if time < pause.lowerBound { break }
                 if time < pause.upperBound { return nil }
                 offset += pause.upperBound - pause.lowerBound
             }
-            return time - start - offset
+            let moved = time - start - offset
+            return moved < limit ? moved : nil
         }
-        func spanningTime(_ time: Double) -> Double {
+
+        private func spanningTime(_ time: Double) -> Double {
             var offset = 0.0
-            for pause in pauses {
+            for pause in merged {
                 if time < pause.lowerBound { break }
                 if time < pause.upperBound { return pause.lowerBound - start - offset }
                 offset += pause.upperBound - pause.lowerBound
             }
             return time - start - offset
         }
-        var moved = self
-        var samples: [Sample] = []
-        var before: Sample?
-        for sample in self.samples {
-            guard let time = movieTime(sample.time) else { continue }
-            if time < 0 {
-                before = sample
-                continue
+
+        func place(_ recorded: [Sample]) -> [Sample] {
+            var samples: [Sample] = []
+            var before: Sample?
+            for sample in recorded {
+                guard let time = movieTime(sample.time) else { continue }
+                if time < 0 {
+                    before = sample
+                    continue
+                }
+                if samples.isEmpty, let first = before, time > 0 {
+                    samples.append(Sample(time: 0, x: first.x, y: first.y, cursor: first.cursor))
+                }
+                var placed = sample
+                placed.time = time
+                samples.append(placed)
             }
-            if samples.isEmpty, let first = before, time > 0 {
-                samples.append(Sample(time: 0, x: first.x, y: first.y, cursor: first.cursor))
+            if limit > 0, samples.isEmpty, let last = before {
+                samples.append(Sample(time: 0, x: last.x, y: last.y, cursor: last.cursor))
             }
-            samples.append(Sample(time: time, x: sample.x, y: sample.y, cursor: sample.cursor))
+            return samples
         }
-        if samples.isEmpty, let last = before {
-            samples.append(Sample(time: 0, x: last.x, y: last.y, cursor: last.cursor))
+
+        func place(_ geometry: [WindowGeometry]) -> [WindowGeometry] {
+            var placed: [WindowGeometry] = []
+            for entry in geometry {
+                guard limit > 0, let time = movieTime(entry.time) else { continue }
+                var entry = entry
+                entry.time = max(0, time)
+                if entry.time == placed.last?.time { placed.removeLast() }
+                placed.append(entry)
+            }
+            return placed
         }
-        moved.samples = samples
-        moved.clicks = clicks.compactMap { click in
+
+        func place(_ click: Click) -> Click? {
             guard let time = movieTime(click.time), time >= 0 else { return nil }
             var moved = click
             moved.time = time
-            moved.releaseTime = click.releaseTime.flatMap(movieTime)
+            moved.releaseTime = click.releaseTime.flatMap(movieTime).flatMap { $0 >= time ? $0 : nil }
             if moved.releaseTime == nil {
                 moved.releaseX = nil
                 moved.releaseY = nil
             }
             return moved
         }
-        moved.keys = keys.compactMap { key in
+
+        func place(_ key: Key) -> Key? {
             guard let time = movieTime(key.time), time >= 0 else { return nil }
             var moved = key
             moved.time = time
             return moved
         }
-        moved.camera = camera.map { camera in
+
+        func place(_ camera: Camera) -> Camera {
             var moved = camera
             moved.start = spanningTime(camera.start)
             moved.fills = camera.fills.compactMap { fill in
-                let range = max(0, spanningTime(fill.lowerBound))...max(0, spanningTime(fill.upperBound))
+                let range = min(limit, max(0, spanningTime(fill.lowerBound)))...min(limit, max(0, spanningTime(fill.upperBound)))
                 return range.upperBound > range.lowerBound ? range : nil
             }
             return moved
         }
-        return moved
     }
 }

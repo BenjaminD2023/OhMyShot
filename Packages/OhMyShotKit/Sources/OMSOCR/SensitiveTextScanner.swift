@@ -8,23 +8,46 @@ import Vision
 /// Each match gets its own box from Vision, so covering it leaves the rest of its line readable. All of it
 /// stays on this Mac.
 public struct SensitiveTextScanner: Sendable {
+    public struct Scan: Sendable {
+        public let matches: [SensitiveText]
+        public let isPartial: Bool
+
+        public init(matches: [SensitiveText], isPartial: Bool = false) {
+            self.matches = matches
+            self.isPartial = isPartial
+        }
+    }
+
     public init() {}
 
     public func scan(_ image: CGImage) async throws -> [SensitiveText] {
-        try await scan(TextRecognition(image))
+        try await scanWithCoverage(image).matches
+    }
+
+    public func scanWithCoverage(_ image: CGImage) async throws -> Scan {
+        try await scanWithCoverage(TextRecognition(image))
     }
 
     /// Scans what `recognition` reads: a reading it has made already, or is making for something else, is
     /// not made again. Throws when neither reading could be made.
     @concurrent
     public func scan(_ recognition: TextRecognition) async throws -> [SensitiveText] {
+        try await scanWithCoverage(recognition).matches
+    }
+
+    @concurrent
+    public func scanWithCoverage(_ recognition: TextRecognition) async throws -> Scan {
         async let latin = attempt(in: recognition, by: .latin)
         async let chinese = attempt(in: recognition, by: .chinese)
         // One reading failing (a model's first use running past the timeout) still leaves the other's.
         let (latinFound, chineseFound) = await (latin, chinese)
         try Task.checkCancellation()
         if case .failure(let error) = latinFound, case .failure = chineseFound { throw error }
-        return Self.combined(latin: (try? latinFound.get()) ?? [], chinese: (try? chineseFound.get()) ?? [])
+        let latinMatches = try? latinFound.get(), chineseMatches = try? chineseFound.get()
+        return Scan(
+            matches: Self.combined(latin: latinMatches ?? [], chinese: chineseMatches ?? []),
+            isPartial: latinMatches == nil || chineseMatches == nil
+        )
     }
 
     private func attempt(in recognition: TextRecognition, by model: TextRecognition.Model) async -> Result<[SensitiveText], any Error> {

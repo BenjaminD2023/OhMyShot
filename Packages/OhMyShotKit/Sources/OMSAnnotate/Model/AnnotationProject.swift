@@ -94,7 +94,7 @@ nonisolated public struct AnnotationProject: Sendable {
     }
 
     /// The names of the pictures `document` uses.
-    static func pictureNames(of document: AnnotationDocument) -> Set<String> {
+    public static func pictureNames(of document: AnnotationDocument) -> Set<String> {
         var names = Set<String>()
         if case .picture(let name) = document.backdrop?.fill { names.insert(name) }
         for item in document.items {
@@ -150,7 +150,8 @@ nonisolated public struct AnnotationProject: Sendable {
         else { throw ReadError.unreadableCapture }
         for (name, picture) in contents.pictures where !store.contains(name) {
             // Kept under the name the document uses, which is the one its contents give anyway.
-            let kept = try store.add(picture, fileExtension: (name as NSString).pathExtension)
+            let prefix = name.hasPrefix(PictureStore.importedPrefix) ? PictureStore.importedPrefix : ""
+            let kept = try store.add(picture, fileExtension: (name as NSString).pathExtension, prefix: prefix)
             if kept != name {
                 try? FileManager.default.copyItem(at: store.url(named: kept), to: store.url(named: name))
             }

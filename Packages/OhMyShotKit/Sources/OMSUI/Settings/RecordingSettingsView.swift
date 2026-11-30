@@ -9,7 +9,7 @@ struct RecordingSettingsView: View {
     let destinations: UploadDestinationStore
     var permissions: PermissionCenter? = nil
     @State private var permissionTick = 0
-    private var hasDestination: Bool { !destinations.destinations.isEmpty }
+    private var hasDestination: Bool { destinations.defaultDestination != nil }
 
     private var hasInputMonitoring: Bool {
         _ = permissionTick

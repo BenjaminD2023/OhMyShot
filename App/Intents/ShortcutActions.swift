@@ -10,6 +10,8 @@ import UniformTypeIdentifiers
 /// can act on (a permission, a destination, a pack to download, a picture that isn't one) is thrown as a
 /// `ShortcutFailure`, which Shortcuts shows as it says; anything else is thrown as it came.
 final class ShortcutActions {
+    typealias CaptureRunner = (AutomationCommand, UUID, ((HistoryItem) -> Void)?, ((HistoryItem?) -> Void)?) -> Void
+
     private let permissions: PermissionCenter
     private let uploads: UploadCoordinator
     private let captures: CaptureCoordinator
@@ -29,6 +31,9 @@ final class ShortcutActions {
     /// capture's record as soon as a capture command's capture is kept, before anything can let it go; `done` once it is
     /// kept, or nil when none is.
     private let run: (AutomationCommand, _ kept: ((HistoryItem) -> Void)?, _ done: ((HistoryItem?) -> Void)?) -> Void
+    private let runCapture: CaptureRunner
+    private let customShortcuts: CustomCaptureShortcutStore
+    private let runPreset: ((UUID) -> Void)?
     /// Opens a picture in the editor under a name, added to the history first.
     private let openInEditor: (ImageLoader.Loaded, String) async -> Void
 
@@ -37,7 +42,9 @@ final class ShortcutActions {
         files: ScreenshotFiles, packs: TextReaderPacks, pins: PinController, displays: DisplayTopology, holds: ShortcutCaptureHolds,
         showOnboarding: @escaping () -> Void, used: @escaping (String) -> Void,
         run: @escaping (AutomationCommand, ((HistoryItem) -> Void)?, ((HistoryItem?) -> Void)?) -> Void,
-        openInEditor: @escaping (ImageLoader.Loaded, String) async -> Void
+        openInEditor: @escaping (ImageLoader.Loaded, String) async -> Void,
+        customShortcuts: CustomCaptureShortcutStore = .init(), runPreset: ((UUID) -> Void)? = nil,
+        runCapture: CaptureRunner? = nil
     ) {
         self.permissions = permissions
         self.uploads = uploads
@@ -51,12 +58,16 @@ final class ShortcutActions {
         self.showOnboarding = showOnboarding
         self.used = used
         self.run = run
+        self.runCapture = runCapture ?? { command, _, kept, done in run(command, kept, done) }
+        self.customShortcuts = customShortcuts
+        self.runPreset = runPreset
         self.openInEditor = openInEditor
     }
 
     /// A shortcut that reads the screen runs only with Screen Recording on; without it, onboarding shows how to turn it on,
     /// and the URL API command it would have run, which counts itself when it runs, is counted here.
     private func requireScreenRecording(for command: AutomationCommand? = nil) throws(ShortcutFailure) {
+        permissions.refresh([.screenRecording])
         guard permissions.status(of: .screenRecording) == .granted else {
             if let command { used(command.usageName) }
             showOnboarding()
@@ -69,6 +80,7 @@ final class ShortcutActions {
     /// held from the moment it is kept until its picture is read, as with Keep Captures at Never and no card nothing else
     /// holds it, and let go then, however reading it went.
     func capture(_ command: AutomationCommand) async throws -> (data: Data, name: String, type: UTType)? {
+        guard !Task.isCancelled else { return nil }
         try requireScreenRecording(for: command)
         if command.captureAction == .upload, !uploads.canUpload {
             used(command.usageName)
@@ -76,7 +88,7 @@ final class ShortcutActions {
         }
         // A pinned capture is left as Capture Area and Pin leaves it, for the pin's Save and drag.
         return try await holds.holding(lettingGo: command.captureAction != .pin) { hold -> (data: Data, name: String, type: UTType)? in
-            guard let entry = await kept(command, holding: hold) else { return nil }
+            guard let entry = await kept(command, holding: hold), !Task.isCancelled else { return nil }
             return try await files.shortcutFile(for: entry)
         }
     }
@@ -84,52 +96,21 @@ final class ShortcutActions {
     /// Runs a capture command, calling `hold` with its capture's ID as soon as it is kept; the capture's record once it is
     /// kept, or nil when it was cancelled or failed.
     private func kept(_ command: AutomationCommand, holding hold: @escaping (UUID) -> Void) async -> HistoryItem? {
-        let cancellation = CancellationBox()
-        return await withTaskCancellationHandler {
-            await withCheckedContinuation { continuation in
-                let answer = Answer(continuation)
-                cancellation.set { [weak self] in
-                    self?.captures.cancelInteractiveCapture()
-                    answer.give(nil)
-                }
-                guard !Task.isCancelled else {
-                    answer.give(nil)
-                    return
-                }
-                run(command, { hold($0.id) }) {
-                    cancellation.clear()
-                    answer.give($0)
-                }
-            }
-        } onCancel: {
-            Task { @MainActor in cancellation.trigger() }
+        let request = InteractiveRequest<HistoryItem>(cancel: captures.cancelInteractiveCapture(requestID:))
+        return await request.wait { id, finish in
+            runCapture(command, id, { hold($0.id) }, finish)
         }
     }
 
     /// A shortcut's Capture Text: the text copied, or nil when none was.
     func captureText(keepsLineBreaks: Bool) async throws(ShortcutFailure) -> String? {
+        guard !Task.isCancelled else { return nil }
         used(keepsLineBreaks ? "captureText" : "captureTextJoined")
         try requireScreenRecording()
-        captures.cancelSelfTimer()
-        let cancellation = CancellationBox()
-        return await withTaskCancellationHandler {
-            await withCheckedContinuation { continuation in
-                let answer = Answer(continuation)
-                cancellation.set { [weak self] in
-                    self?.textCapture.cancelInteractiveCapture()
-                    answer.give(nil)
-                }
-                guard !Task.isCancelled else {
-                    answer.give(nil)
-                    return
-                }
-                textCapture.captureText(joinLines: !keepsLineBreaks, allowsCloud: false) {
-                    cancellation.clear()
-                    answer.give($0)
-                }
-            }
-        } onCancel: {
-            Task { @MainActor in cancellation.trigger() }
+        let request = InteractiveRequest<String>(cancel: textCapture.cancelInteractiveCapture(requestID:))
+        return await request.wait { id, finish in
+            captures.cancelSelfTimer()
+            textCapture.captureText(joinLines: !keepsLineBreaks, allowsCloud: false, requestID: id, done: finish)
         }
     }
 
@@ -147,36 +128,20 @@ final class ShortcutActions {
             return await textCapture.text(in: loaded.image, joinLines: !keepsLineBreaks)
         }
         let file = FileManager.default.temporaryDirectory.appending(path: "OhMyShot Shortcut \(UUID().uuidString)")
-        try data.write(to: file)
-        defer { try? FileManager.default.removeItem(at: file) }
-        return try await textCapture.text(ofPictureAt: file, joinLines: !keepsLineBreaks)
+        try data.write(to: file, options: .atomic)
+        return try await textCapture.text(ofPictureAt: file, joinLines: !keepsLineBreaks, ownsTemporaryInput: true)
     }
 
-    /// A shortcut's Capture Formula: the LaTeX copied, or nil when no formula was.
+    /// Returns raw LaTeX to Shortcuts; the clipboard follows the user's formula delimiter setting.
     func captureFormula() async throws(ShortcutFailure) -> String? {
+        guard !Task.isCancelled else { return nil }
         used("captureFormula")
         try requireScreenRecording()
         guard packs.formula != nil else { throw .needsFormulaPack }
-        captures.cancelSelfTimer()
-        let cancellation = CancellationBox()
-        return await withTaskCancellationHandler {
-            await withCheckedContinuation { continuation in
-                let answer = Answer(continuation)
-                cancellation.set { [weak self] in
-                    self?.textCapture.cancelInteractiveCapture()
-                    answer.give(nil)
-                }
-                guard !Task.isCancelled else {
-                    answer.give(nil)
-                    return
-                }
-                textCapture.captureFormula {
-                    cancellation.clear()
-                    answer.give($0)
-                }
-            }
-        } onCancel: {
-            Task { @MainActor in cancellation.trigger() }
+        let request = InteractiveRequest<String>(cancel: textCapture.cancelInteractiveCapture(requestID:))
+        return await request.wait { id, finish in
+            captures.cancelSelfTimer()
+            textCapture.captureFormula(allowsCloud: false, requestID: id, done: finish)
         }
     }
 
@@ -189,15 +154,18 @@ final class ShortcutActions {
             throw ShortcutFailure.unreadableImage
         }
         let file = FileManager.default.temporaryDirectory.appending(path: "OhMyShot Shortcut \(UUID().uuidString)")
-        try data.write(to: file)
-        defer { try? FileManager.default.removeItem(at: file) }
+        try data.write(to: file, options: .atomic)
         do {
-            let formula = try await TextReaderTool.formula(ofPictureAt: file, pack: pack, helper: helper)
+            let formula = try await TextReaderTool.formula(ofPictureAt: file, pack: pack, helper: helper, ownsTemporaryInput: true)
             Log.capture.notice("A shortcut's formula reading ended with \(formula.ended.rawValue, privacy: .public), \(formula.latex.count, privacy: .public) characters")
             return formula.isFormula ? formula.latex : nil
         } catch let failure as TextReaderTool.Failure {
-            Log.capture.error("Reading a shortcut's formula failed: \(String(describing: failure), privacy: .public)")
-            return nil
+            Log.capture.error("Reading a shortcut's formula failed: \(String(describing: failure), privacy: .private)")
+            if case .invalidPack(let folder) = failure {
+                packs.invalidateInstalledPack(at: folder)
+                throw ShortcutFailure.needsFormulaPack
+            }
+            throw failure
         }
     }
 
@@ -261,42 +229,46 @@ final class ShortcutActions {
         run(command, nil, nil)
     }
 
-    /// Coordinates task cancellation with an interactive main-actor continuation.
-    private final class CancellationBox {
-        private var action: (() -> Void)?
-        private var isCancelled = false
+    func runCustomCaptureShortcut(id: UUID) throws(ShortcutFailure) {
+        guard let preset = customShortcuts.shortcut(id: id), let runPreset else { throw .missingCustomShortcut }
+        try requireScreenRecording()
+        guard preset.afterCapture.upload != true || uploads.canUpload else { throw .noUploadDestination }
+        runPreset(id)
+    }
 
-        func set(_ action: @escaping () -> Void) {
-            if isCancelled {
-                action()
-            } else {
-                self.action = action
+    @MainActor
+    private final class InteractiveRequest<Value: Sendable> {
+        private let id = UUID()
+        private let cancel: @MainActor (UUID) -> Void
+        private var continuation: CheckedContinuation<Value?, Never>?
+
+        init(cancel: @escaping @MainActor (UUID) -> Void) {
+            self.cancel = cancel
+        }
+
+        func wait(_ start: (UUID, @escaping (Value?) -> Void) -> Void) async -> Value? {
+            await withTaskCancellationHandler {
+                await withCheckedContinuation { continuation in
+                    guard !Task.isCancelled else { return continuation.resume(returning: nil) }
+                    self.continuation = continuation
+                    start(id) { self.finish($0) }
+                }
+            } onCancel: {
+                Task { @MainActor in self.stop() }
             }
         }
 
-        func clear() {
-            action = nil
-        }
-
-        func trigger() {
-            isCancelled = true
-            let pending = action
-            action = nil
-            pending?()
-        }
-    }
-
-    /// Hands a continuation its value once, however many times a follow-up says it is done.
-    private final class Answer<Value: Sendable> {
-        private var continuation: CheckedContinuation<Value, Never>?
-
-        init(_ continuation: CheckedContinuation<Value, Never>) {
-            self.continuation = continuation
-        }
-
-        func give(_ value: Value) {
-            continuation?.resume(returning: value)
+        private func finish(_ value: Value?) {
+            let pending = continuation
             continuation = nil
+            pending?.resume(returning: value)
+        }
+
+        private func stop() {
+            guard let pending = continuation else { return }
+            continuation = nil
+            cancel(id)
+            pending.resume(returning: nil)
         }
     }
 }

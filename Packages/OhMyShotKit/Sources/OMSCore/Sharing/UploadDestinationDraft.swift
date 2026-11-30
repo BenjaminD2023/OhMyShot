@@ -69,6 +69,7 @@ public struct UploadDestinationDraft: Equatable, Identifiable, Sendable {
 
     /// Secrets already in the Keychain for the destination being edited, by field name.
     private var stored: Set<String> = []
+    private var storedWebDAVOrigin: URL?
 
     /// Whether this edits a destination that is saved.
     public let isExisting: Bool
@@ -114,6 +115,7 @@ public struct UploadDestinationDraft: Equatable, Identifiable, Sendable {
         case .webDAV(let settings):
             kind = .webDAV
             davURL = settings.baseURL.absoluteString
+            storedWebDAVOrigin = UploadAddress.origin(settings.baseURL)
             username = settings.username
             publicBaseURL = settings.publicBaseURL?.absoluteString ?? ""
             keyPrefix = settings.keyPrefix
@@ -153,7 +155,12 @@ public struct UploadDestinationDraft: Equatable, Identifiable, Sendable {
     }
 
     /// A secret of the plain kinds is saved already and need not be typed again.
-    public func isStored(_ field: String) -> Bool { stored.contains(field) }
+    public func isStored(_ field: String) -> Bool {
+        guard stored.contains(field) else { return false }
+        guard field == SecretField.webDAVPassword else { return true }
+        guard let storedWebDAVOrigin, let url = Self.httpURL(davURL) else { return false }
+        return UploadAddress.origin(url) == storedWebDAVOrigin
+    }
 
     // MARK: Checking
 
@@ -206,11 +213,14 @@ public struct UploadDestinationDraft: Equatable, Identifiable, Sendable {
 
     private func customIssue() -> String? {
         let address = requestURL.trimmed
-        if !(address.lowercased().hasPrefix("http://") || address.lowercased().hasPrefix("https://")) || address.count < 9 {
+        guard let url = UploadAddress.http(address), url.fragment == nil else {
             return String(localized: "Enter the upload address, starting with http:// or https://.", bundle: .module)
         }
         do {
             _ = try ShareXTemplate(address, scope: .request)
+            for value in UploadAddress.splitQuery(address).parameters.values {
+                _ = try ShareXTemplate(value, scope: .request)
+            }
         } catch {
             return error.localizedDescription
         }
@@ -247,9 +257,7 @@ public struct UploadDestinationDraft: Equatable, Identifiable, Sendable {
 
     /// An address with a scheme of http or https and a host.
     public static func httpURL(_ text: String) -> URL? {
-        let trimmed = text.trimmed
-        guard let url = URL(string: trimmed), let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https",
-              let host = url.host(), !host.isEmpty else { return nil }
+        guard let url = UploadAddress.http(text), UploadAddress.base(url) != nil else { return nil }
         return url
     }
 
@@ -297,10 +305,13 @@ public struct UploadDestinationDraft: Equatable, Identifiable, Sendable {
             return (UploadDestination(id: id, name: title, fileNaming: fileNaming, configuration: .webDAV(settings)), secrets)
         case .customHTTP:
             let activeArguments = bodyType == .multipartFormData ? arguments : []
+            let query = UploadAddress.splitQuery(requestURL.trimmed)
+            let explicit = parameters.map { $0.name.trimmed }
+            let inline = query.parameters.filter { !explicit.contains($0.key) }
             let settings = CustomHTTPSettings(
                 method: method,
-                requestURL: requestURL.trimmed,
-                parameterNames: parameters.map { $0.name.trimmed },
+                requestURL: query.address,
+                parameterNames: explicit + inline.keys.sorted(),
                 headerNames: headers.map { $0.name.trimmed },
                 bodyType: bodyType,
                 fileFormName: fileFormName.trimmed,
@@ -310,7 +321,7 @@ public struct UploadDestinationDraft: Equatable, Identifiable, Sendable {
                 thumbnailURLTemplate: thumbnailURLTemplate.trimmed,
                 errorMessageTemplate: errorMessageTemplate.trimmed
             )
-            var secrets: [String: String] = [:]
+            var secrets = Dictionary(uniqueKeysWithValues: inline.map { (SecretField.parameter($0.key), $0.value) })
             for row in parameters where !row.value.isEmpty { secrets[SecretField.parameter(row.name.trimmed)] = row.value }
             for row in headers where !row.value.isEmpty { secrets[SecretField.header(row.name.trimmed)] = row.value }
             for row in activeArguments where !row.value.isEmpty { secrets[SecretField.argument(row.name.trimmed)] = row.value }
@@ -322,18 +333,27 @@ public struct UploadDestinationDraft: Equatable, Identifiable, Sendable {
     /// stored value for what was not. A test upload from an unsaved form reads from it, so nothing is
     /// written to the Keychain before Save.
     public func secretStore(over base: any SecretStore) -> any SecretStore {
-        DraftSecretStore(typed: build()?.secrets ?? [:], id: id, base: base)
+        DraftSecretStore(typed: build()?.secrets ?? [:], stored: stored.filter(isStored),
+                         webDAVOrigin: kind == .webDAV ? Self.httpURL(davURL).flatMap(UploadAddress.origin) : nil, id: id, base: base)
     }
 }
 
 /// Secrets typed in a form over the saved ones. Writing is not supported: it exists to be read.
 struct DraftSecretStore: SecretStore {
     let typed: [String: String]
+    var stored: Set<String>? = nil
+    var webDAVOrigin: URL? = nil
     let id: UUID
     let base: any SecretStore
 
     func secret(_ field: String, of destinationID: UUID) -> String? {
-        typed[field] ?? base.secret(field, of: destinationID)
+        guard id == destinationID else { return nil }
+        if let value = typed[field] { return value }
+        guard stored?.contains(field) != false else { return nil }
+        if field == SecretField.webDAVPassword, let webDAVOrigin {
+            return StoredWebDAVPassword.read(at: webDAVOrigin, id: id, from: base)
+        }
+        return base.secret(field, of: id)
     }
 
     func setSecret(_ value: String, field: String, of destinationID: UUID) throws {}

@@ -55,6 +55,8 @@ public struct HistoryActions {
         public var upload: (HistoryItem, UUID?) -> Void = { _, _ in }
         /// Whether the capture is being uploaded now.
         public var isUploading: (HistoryItem) -> Bool = { _ in false }
+        public var uploadCenter: UploadCenter?
+        public var retry: ((HistoryItem) -> Void)?
         public var cancel: (HistoryItem) -> Void = { _ in }
         /// Whether an earlier upload of the capture left a link that still works.
         public var hasLink: (HistoryItem) -> Bool = { _ in false }
@@ -131,6 +133,7 @@ public final class HistoryWindowController: NSWindowController, NSWindowDelegate
         super.init(window: window)
         model.window = window
         model.onRetryIndexing = { [weak self] in
+            guard settings.historyRetention != .never else { return }
             self?.textReader?.readNow(retryingFailed: true)
         }
         terminateObserver = NotificationCenter.default.addObserver(

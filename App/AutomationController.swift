@@ -1,4 +1,5 @@
 import AppKit
+import Darwin
 import Foundation
 import OMSCore
 import OMSUI
@@ -37,6 +38,7 @@ final class AutomationController {
     }
 
     var extendedActions: ExtendedActions
+    var runPreset: ((AutomationURLParser.Preset) -> Void)?
 
     private let scheme: String
     private let settings: SettingsStore
@@ -72,9 +74,10 @@ final class AutomationController {
     }
 
     func handle(_ url: URL, senderPID: pid_t?) {
-        if url.scheme?.lowercased() == scheme, url.host(percentEncoded: false) == "debug", debugHandler(url) {
-            return
-        }
+        handle(url, caller: Self.caller(pid: senderPID))
+    }
+
+    func handle(_ url: URL, caller: AutomationCaller?) {
         if ShareHandoff.isHandoff(url, scheme: scheme) {
             // The Share extension: choosing OhMyShot in a Share menu is the approval, so the gate and its switch
             // do not apply. What it can reach is limited to the pictures in the app's own Share Inbox.
@@ -84,16 +87,22 @@ final class AutomationController {
             }
             return
         }
-        let caller = senderPID.map(AutomationCaller.init(pid:))
-        let command: AutomationCommand
-        switch AutomationURLParser.parse(url, scheme: scheme) {
-        case .success(let parsed):
-            command = parsed
-        case .failure(let error):
-            Log.automation.error("Rejected URL from \(caller?.identifier ?? "unknown", privacy: .public) (pid \(senderPID.map(String.init) ?? "none", privacy: .public)): \(Log.kind(of: error), privacy: .public), \(String(describing: error), privacy: .private)")
-            NSSound.beep()
+        #if DEBUG
+        if url.scheme?.lowercased() == scheme.lowercased(), url.host(percentEncoded: false)?.lowercased() == "debug" {
+            authorize(caller, url: url) { _ = debugHandler(url) }
             return
         }
+        #endif
+        switch AutomationURLParser.parseAction(url, scheme: scheme) {
+        case .success(let action):
+            authorize(caller, url: url) { dispatch(action) }
+        case .failure(let error):
+            Log.automation.error("Rejected URL from \(caller?.identifier ?? "unknown", privacy: .public): \(Log.kind(of: error), privacy: .public), \(String(describing: error), privacy: .private)")
+            NSSound.beep()
+        }
+    }
+
+    private func authorize(_ caller: AutomationCaller?, url: URL, run: () -> Void) {
         let decision = AutomationGate.evaluate(
             caller: caller,
             isEnabled: settings.automationEnabled,
@@ -102,57 +111,74 @@ final class AutomationController {
         )
         switch decision {
         case .allow:
-            dispatch(command)
+            run()
         case .askUser:
-            guard let caller else { return }
-            guard !isAskingApproval else {
-                Log.automation.notice("Ignored overlapping URL command while approval prompt is open")
-                return
-            }
-            isAskingApproval = true
-            let approved = askForApproval(caller, url: url)
-            isAskingApproval = false
-            if approved {
-                if !settings.approvedAutomationCallers.contains(caller.identifier) {
-                    settings.approvedAutomationCallers.append(caller.identifier)
-                }
-                deniedCallers.remove(caller.identifier)
-                AutomationDeniedStore.shared.remove(caller.identifier)
-                dispatch(command)
-            } else {
-                deniedCallers.insert(caller.identifier)
-                AutomationDeniedStore.shared.recordDenied(caller.identifier)
-                Log.automation.notice("User refused \(caller.identifier, privacy: .public)")
-            }
+            requestApproval(from: caller, url: url, run: run)
         case .deny(let reason):
             Log.automation.notice("Denied URL command: \(reason, privacy: .public)")
             NSSound.beep()
-            if !settings.automationEnabled {
-                notice.show(String(localized: "URL commands are turned off in Settings › Automation."), near: NSEvent.mouseLocation)
-            }
+            explainDenial(to: caller)
+        }
+    }
+
+    private func requestApproval(from caller: AutomationCaller?, url: URL, run: () -> Void) {
+        guard let caller else { return }
+        guard !isAskingApproval else {
+            Log.automation.notice("Ignored overlapping URL command while approval prompt is open")
+            return
+        }
+        isAskingApproval = true
+        let approved = askForApproval(caller, url: url)
+        isAskingApproval = false
+        guard approved else {
+            deniedCallers.insert(caller.identifier)
+            AutomationDeniedStore.shared.recordDenied(caller.identifier)
+            Log.automation.notice("User refused \(caller.identifier, privacy: .public)")
+            return
+        }
+        if !settings.approvedAutomationCallers.contains(caller.identifier) {
+            settings.approvedAutomationCallers.append(caller.identifier)
+        }
+        deniedCallers.remove(caller.identifier)
+        AutomationDeniedStore.shared.remove(caller.identifier)
+        run()
+    }
+
+    private func explainDenial(to caller: AutomationCaller?) {
+        if !settings.automationEnabled {
+            notice.show(String(localized: "URL commands are turned off in Settings › Automation."), near: NSEvent.mouseLocation)
+        } else if caller == nil {
+            notice.show(String(localized: "OhMyShot couldn’t identify the app or tool that sent this URL."), near: NSEvent.mouseLocation)
+        }
+    }
+
+    private func dispatch(_ action: AutomationURLParser.Action) {
+        switch action {
+        case .command(let command): dispatch(command)
+        case .runPreset(let preset):
+            guard let runPreset else { return NSSound.beep() }
+            runPreset(preset)
         }
     }
 
     private func dispatch(_ command: AutomationCommand) {
         switch command {
-        case .annotateArea(let region):
-            if let handler = extendedActions.annotateArea { handler(region); return }
-        case .translateArea(let region):
-            if let handler = extendedActions.translateArea { handler(region); return }
-        case .pickColor:
-            if let handler = extendedActions.pickColor { handler(); return }
-        case .measure:
-            if let handler = extendedActions.measure { handler(); return }
-        case .drawOnScreen:
-            if let handler = extendedActions.drawOnScreen { handler(); return }
-        case .screenGuides:
-            if let handler = extendedActions.screenGuides { handler(); return }
-        case .saveReplay:
-            if let handler = extendedActions.saveReplay { handler(); return }
-        default:
-            break
+        case .annotateArea(let region): if let handler = extendedActions.annotateArea { return handler(region) }
+        case .translateArea(let region): if let handler = extendedActions.translateArea { return handler(region) }
+        default: if let handler = toolAction(for: command) { return handler() }
         }
         perform(command)
+    }
+
+    private func toolAction(for command: AutomationCommand) -> (() -> Void)? {
+        switch command {
+        case .pickColor: extendedActions.pickColor
+        case .measure: extendedActions.measure
+        case .drawOnScreen: extendedActions.drawOnScreen
+        case .screenGuides: extendedActions.screenGuides
+        case .saveReplay: extendedActions.saveReplay
+        default: nil
+        }
     }
 
     /// A blocking alert is justified here: the user is deciding whether another app may use this
@@ -162,26 +188,51 @@ final class AutomationController {
         let alert = NSAlert()
         if caller == .commandLine {
             alert.messageText = String(localized: "A script wants to control OhMyShot")
-            alert.informativeText = String(localized: "Command: \(preview)\n\nAllowing this lets every script and command-line tool that uses open or osascript take screenshots and open files in OhMyShot. You can remove this later in Settings › Automation.")
+            alert.informativeText = String(localized: "Command: \(preview)\n\nThis approves all command-line tools and scripts, not just this request. They can take screenshots, open files in OhMyShot, and upload captures to your configured storage. You can remove this access later in Settings › Automation.")
         } else {
             alert.messageText = String(localized: "“\(caller.displayName)” wants to control OhMyShot")
-            alert.informativeText = String(localized: "Command: \(preview)\n\nIt will be able to take screenshots and open files in OhMyShot. You can remove its access later in Settings › Automation.")
+            alert.informativeText = String(localized: "Command: \(preview)\n\nIt will be able to take screenshots, open files in OhMyShot, and upload captures to your configured storage. You can remove its access later in Settings › Automation.")
         }
         alert.addButton(withTitle: String(localized: "Don’t Allow"))
         alert.addButton(withTitle: String(localized: "Allow"))
         NSApp.activate(ignoringOtherApps: true)
         return alert.runModal() == .alertSecondButtonReturn
     }
-}
 
-private extension AutomationCaller {
-    /// An app is identified by its bundle identifier. Anything else that sent an event, including a
-    /// tool that has already exited, belongs to the command-line group.
-    init(pid: pid_t) {
-        if let app = NSRunningApplication(processIdentifier: pid), let bundleID = app.bundleIdentifier {
-            self.init(identifier: bundleID, displayName: app.localizedName ?? bundleID)
-        } else {
-            self = .commandLine
+    static func caller(pid: pid_t?, auditToken: Data? = nil) -> AutomationCaller? {
+        guard let pid, pid > 0 else { return nil }
+        let app = NSRunningApplication(processIdentifier: pid)
+        guard let path = processPath(pid: pid, auditToken: auditToken) else { return nil }
+        let executable = URL(filePath: path).resolvingSymlinksInPath()
+        if path == "/usr/bin/open" || path == "/usr/bin/osascript" { return .commandLine }
+        guard let app else { return commandLineCaller(for: executable) }
+        guard app.executableURL?.resolvingSymlinksInPath().path(percentEncoded: false) == executable.path(percentEncoded: false)
+        else { return nil }
+        if let bundleID = app.bundleIdentifier {
+            guard !bundleID.isEmpty, bundleID != AutomationCaller.commandLine.identifier else { return nil }
+            return AutomationCaller(identifier: bundleID, displayName: app.localizedName ?? bundleID)
         }
+        guard app.bundleURL == nil, app.activationPolicy == .prohibited else { return nil }
+        return commandLineCaller(for: executable)
+    }
+
+    private static func processPath(pid: pid_t, auditToken: Data?) -> String? {
+        var bytes = [UInt8](repeating: 0, count: 4 * Int(MAXPATHLEN))
+        let length: Int32
+        if let auditToken {
+            guard auditToken.count == MemoryLayout<audit_token_t>.size else { return nil }
+            var token = auditToken.withUnsafeBytes { $0.loadUnaligned(as: audit_token_t.self) }
+            length = proc_pidpath_audittoken(&token, &bytes, UInt32(bytes.count))
+        } else {
+            length = proc_pidpath(pid, &bytes, UInt32(bytes.count))
+        }
+        guard length > 0 else { return nil }
+        return String(decoding: bytes.prefix { $0 != 0 }, as: UTF8.self)
+    }
+
+    private static func commandLineCaller(for executable: URL) -> AutomationCaller? {
+        guard !executable.pathComponents.contains(where: { $0.lowercased().hasSuffix(".app") || $0.lowercased().hasSuffix(".appex") })
+        else { return nil }
+        return .commandLine
     }
 }

@@ -215,6 +215,25 @@
       ]
     },
     {
+      "name": "run-preset",
+      "title": "Run Custom Capture Shortcut",
+      "description": "Run a saved OhMyShot capture preset by name or UUID.",
+      "mode": "no-view",
+      "keywords": [
+        "preset",
+        "shortcut",
+        "screenshot"
+      ],
+      "arguments": [
+        {
+          "name": "preset",
+          "type": "text",
+          "placeholder": "Preset Name or UUID",
+          "required": true
+        }
+      ]
+    },
+    {
       "name": "all-in-one",
       "title": "All-In-One",
       "description": "Open the capture overlay with the All-In-One bar.",
@@ -290,6 +309,18 @@
             }
           ]
         }
+      ]
+    },
+    {
+      "name": "capture-formula",
+      "title": "Capture Formula",
+      "description": "Select a formula on screen and copy its LaTeX using the Math Formulas model pack.",
+      "mode": "no-view",
+      "keywords": [
+        "latex",
+        "math",
+        "equation",
+        "ocr"
       ]
     },
     {
@@ -494,6 +525,6 @@
     "dev": "ray develop",
     "fix-lint": "ray lint --fix",
     "lint": "ray lint",
-    "test": "node --test test/*.test.ts"
+    "test": "node --experimental-strip-types --test test/*.test.ts"
   }
 }

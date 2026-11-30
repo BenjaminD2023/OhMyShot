@@ -37,6 +37,7 @@ final class TextRecognitionModel {
     enum TextSource: Hashable {
         /// Vision's, with the model packs', on this Mac.
         case device
+        case handwriting
         /// The cloud model's.
         case cloud
     }
@@ -105,6 +106,8 @@ final class TextRecognitionModel {
     @ObservationIgnored private var reportedReading = false
 
     private(set) var image: CGImage?
+    private(set) var allowsCloud = true
+    var notice: String?
     /// The uncropped image when the user crops to a sub-region, so Full Image can restore it.
     private(set) var fullImage: CGImage?
     private(set) var isCropped = false
@@ -196,19 +199,22 @@ final class TextRecognitionModel {
     @ObservationIgnored var freshAnalyzer: (() -> (@Sendable (CGImage) async throws -> TextAnalysis))?
     /// Optional hook wired by the app to create a fresh L2 refiner (without stale screen coordinates) after rotating or cropping.
     @ObservationIgnored var freshSecondReadingRefiner: (() -> (@Sendable (CGImage, [OCRLine]) async -> [OCRLine])?)?
-    /// Per-load L2 refiner retained for `retry()`.
-    @ObservationIgnored private var activeSecondReadingRefiner: (@Sendable (CGImage, [OCRLine]) async -> [OCRLine])?
+    @ObservationIgnored var freshElements: (() -> TextRecognitionWindowController.Elements?)?
+    var localHandwritingReader: (@Sendable (CGImage) async throws -> String)?
+    private(set) var isReadingHandwriting = false
+    private var handwritingText: String?
+    @ObservationIgnored private var handwritingTask: Task<Void, Never>?
     /// Prompts before replacing edited text when a new image is loaded into this singleton window.
     @ObservationIgnored var confirmDiscardEdits: @MainActor () -> Bool = { TextRecognitionModel.defaultConfirmDiscardEdits() }
 
-    @ObservationIgnored private let settings: SettingsStore
+    @ObservationIgnored let settings: SettingsStore
     @ObservationIgnored private let translator: Translator
-    @ObservationIgnored private let pasteboard: NSPasteboard
+    @ObservationIgnored let pasteboard: NSPasteboard
     @ObservationIgnored private var translationTask: Task<Void, Never>?
-    @ObservationIgnored private var analyze: (@Sendable (CGImage) async throws -> TextAnalysis)?
+    @ObservationIgnored private var importTask: Task<Void, Never>?
     @ObservationIgnored private var analysis: Task<Void, Never>?
     @ObservationIgnored private var secondReadingTask: Task<Void, Never>?
-    @ObservationIgnored private var copiedReset: Task<Void, Never>?
+    @ObservationIgnored var copiedReset: Task<Void, Never>?
     @ObservationIgnored private var elements: TextRecognitionWindowController.Elements?
     /// Finds and reads the formulas, tables, and charts, from the time the image is shown, beside Vision's reading.
     @ObservationIgnored private var elementReading: Task<TextRecognitionWindowController.Elements.Found, Never>?
@@ -232,12 +238,23 @@ final class TextRecognitionModel {
     func load(
         image: CGImage, scale: CGFloat, analyze: @escaping @Sendable (CGImage) async throws -> TextAnalysis,
         elements: TextRecognitionWindowController.Elements? = nil,
-        secondReadingRefiner: (@Sendable (CGImage, [OCRLine]) async -> [OCRLine])? = nil
+        secondReadingRefiner: (@Sendable (CGImage, [OCRLine]) async -> [OCRLine])? = nil,
+        seededCloudReading: CloudReading? = nil, allowsCloud: Bool = true,
+        recognizedElements: TextRecognitionWindowController.RecognizedElements? = nil
     ) -> Bool {
         loadInternal(
             image: image, scale: scale, analyze: analyze, elements: elements,
-            secondReadingRefiner: secondReadingRefiner, preservesFullImage: false
+            secondReadingRefiner: secondReadingRefiner ?? self.secondReadingRefiner ?? TextRecognitionWindowController.secondReadingRefiner,
+            options: .init(allowsCloud: allowsCloud, seededCloudReading: seededCloudReading, recognizedElements: recognizedElements)
         )
+    }
+
+    private struct LoadOptions {
+        var preservesFullImage = false
+        var allowsCloud: Bool
+        var automaticallyReadsCloud = true
+        var seededCloudReading: CloudReading?
+        var recognizedElements: TextRecognitionWindowController.RecognizedElements?
     }
 
     @discardableResult
@@ -245,18 +262,16 @@ final class TextRecognitionModel {
         image: CGImage, scale: CGFloat, analyze: @escaping @Sendable (CGImage) async throws -> TextAnalysis,
         elements: TextRecognitionWindowController.Elements?,
         secondReadingRefiner loadRefiner: (@Sendable (CGImage, [OCRLine]) async -> [OCRLine])?,
-        preservesFullImage: Bool
+        options: LoadOptions
     ) -> Bool {
         commitPendingTableEdit?()
         if self.image != nil, edited || tableEdited, !confirmDiscardEdits() {
             return false
         }
-        let seededCloud = preservesFullImage ? nil : TextRecognitionWindowController.consumePendingCloudReading()
         analysis?.cancel()
-        self.analyze = analyze
         self.elements = elements
-        self.activeSecondReadingRefiner = loadRefiner
-        if preservesFullImage {
+        allowsCloud = options.allowsCloud
+        if options.preservesFullImage {
             fullImage = fullImage ?? self.image
             isCropped = true
         } else {
@@ -269,7 +284,38 @@ final class TextRecognitionModel {
         clearResults()
         generation += 1
         let generation = generation
-        if let seededCloud, cloudModel != nil {
+        readCloudIfNeeded(options)
+        let recognizedElements = options.recognizedElements
+        let reading = (recognizedElements == nil ? elements : nil).map { elements in
+            Task { [weak self] in
+                await elements.read(image) { counts in
+                    Task { @MainActor in self?.elementsFound(counts, generation: generation) }
+                }
+            }
+        }
+        elementReading = reading
+        analysis = Task { [weak self] in
+            let probe = LatencyProbe("ocr.analyze")
+            do {
+                let result = try await analyze(image)
+                probe.end()
+                guard !Task.isCancelled, let self, self.generation == generation else { return }
+                applyDeviceReading(result, recognizedElements: recognizedElements)
+                if recognizedElements == nil, let loadRefiner, !result.result.lines.isEmpty {
+                    startSecondReading(refiner: loadRefiner, image: image, initialLines: result.result.lines, generation: generation)
+                }
+                if let reading, let elements { putElementsIn(reading, with: elements, image: image, generation: generation) }
+            } catch {
+                guard !Task.isCancelled, let self, self.generation == generation else { return }
+                reading?.cancel()
+                applyDeviceFailure(error)
+            }
+        }
+        return true
+    }
+
+    private func readCloudIfNeeded(_ options: LoadOptions) {
+        if options.allowsCloud, let seededCloud = options.seededCloudReading, cloudModel != nil {
             cloudOn = true
             cloud = .read(CloudResult(reading: seededCloud, tables: MarkdownTables.tables(in: seededCloud.text)))
             if !seededCloud.text.isEmpty {
@@ -278,63 +324,52 @@ final class TextRecognitionModel {
                 reportReading()
                 if translates { translate() }
             }
-        } else if cloudModel != nil, cloudSetup?.store.readsInPanel == true {
+        } else if options.allowsCloud, options.automaticallyReadsCloud, cloudModel != nil, cloudSetup?.store.readsInPanel == true {
             // Read with the cloud model from the start, beside Vision, when Settings says every picture is.
             readsInCloud = true
         }
-        let reading = elements.map { elements in
-            Task { [weak self] in
-                await elements.read(image) { counts in
-                    Task { @MainActor in self?.elementsFound(counts, generation: generation) }
-                }
-            }
+    }
+
+    private func applyDeviceReading(_ result: TextAnalysis, recognizedElements: TextRecognitionWindowController.RecognizedElements?) {
+        deviceFailure = nil
+        let merge = recognizedElements?.tableMerge
+        lines = merge?.lines ?? result.result.lines
+        translationLines = recognizedElements?.translationLines ?? result.result.lines
+        formulas = recognizedElements?.formulas ?? []
+        let tables = recognizedElements?.visionTables ?? result.tables
+        visionTables = merge.map { TableMerge.tables(tables, after: $0) } ?? tables
+        codes = result.codes
+        if source == .device {
+            regenerate()
         }
-        elementReading = reading
-        let refiner = loadRefiner ?? secondReadingRefiner ?? TextRecognitionWindowController.secondReadingRefiner
-        analysis = Task { [weak self] in
-            let probe = LatencyProbe("ocr.analyze")
-            do {
-                let result = try await analyze(image)
-                probe.end()
-                guard !Task.isCancelled, let self, self.generation == generation else { return }
-                deviceFailure = nil
-                lines = result.result.lines
-                translationLines = result.result.lines
-                visionTables = result.tables
-                codes = result.codes
-                if source == .device {
-                    regenerate()
-                }
-                let hasDeviceText = !result.result.lines.map(\.text).joined().trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                let hasText = !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                if hasText || hasDeviceText || !visionTables.isEmpty { reportReading() }
-                phase = hasText || hasDeviceText || !codes.isEmpty || !visionTables.isEmpty || source == .cloud ? .ready : .empty
-                if translates, phase == .ready, source == .device { translate() }
-                Log.capture.notice("OCR panel read \(self.lines.count, privacy: .public) lines, \(self.visionTables.count, privacy: .public) tables, \(self.codes.count, privacy: .public) codes, \(self.items.count, privacy: .public) links and contacts")
-                if let refiner, !result.result.lines.isEmpty {
-                    startSecondReading(refiner: refiner, image: image, initialLines: result.result.lines, generation: generation)
-                }
-                if let reading, let elements { putElementsIn(reading, with: elements, image: image, generation: generation) }
-            } catch {
-                guard !Task.isCancelled, let self, self.generation == generation else { return }
-                reading?.cancel()
-                beingRead = nil
-                // The details go to the log; the panel says what they mean.
-                Log.capture.error("OCR panel failed: \(String(describing: error), privacy: .public)")
-                let failure: Phase = .failed(
-                    title: String(localized: "Couldn’t read this image", bundle: .module),
-                    message: error as? OCRError == .timedOut
-                        ? String(localized: "Reading it took too long.", bundle: .module)
-                        : String(localized: "The text in it couldn’t be recognized.", bundle: .module),
-                    canRetry: true
-                )
-                deviceFailure = failure
-                if source != .cloud, !isReadingInCloud {
-                    phase = failure
-                }
-            }
+        updatePhaseAfterDeviceReading()
+        if translates, phase == .ready, source == .device { translate() }
+        Log.capture.notice("OCR panel read \(self.lines.count, privacy: .public) lines, \(self.visionTables.count, privacy: .public) tables, \(self.codes.count, privacy: .public) codes, \(self.items.count, privacy: .public) links and contacts")
+    }
+
+    private func updatePhaseAfterDeviceReading() {
+        let hasDeviceText = !lines.map(\.text).joined().trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !formulas.isEmpty
+        let hasText = !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let hasAnyText = hasText || hasDeviceText
+        if hasAnyText || !visionTables.isEmpty { reportReading() }
+        phase = hasAnyText || !codes.isEmpty || !visionTables.isEmpty || source == .cloud ? .ready : .empty
+    }
+
+    private func applyDeviceFailure(_ error: any Error) {
+        beingRead = nil
+        // The details go to the log; the panel says what they mean.
+        Log.capture.error("OCR panel failed: \(String(describing: error), privacy: .public)")
+        let failure: Phase = .failed(
+            title: String(localized: "Couldn’t read this image", bundle: .module),
+            message: error as? OCRError == .timedOut
+                ? String(localized: "Reading it took too long.", bundle: .module)
+                : String(localized: "The text in it couldn’t be recognized.", bundle: .module),
+            canRetry: true
+        )
+        deviceFailure = failure
+        if source == .device, !isReadingInCloud {
+            phase = failure
         }
-        return true
     }
 
     private func startSecondReading(
@@ -378,45 +413,77 @@ final class TextRecognitionModel {
         return alert.runModal() == .alertFirstButtonReturn
     }
 
-    /// Reads the same image again.
-    func retry() {
-        guard let image, let analyze else { return }
-        loadInternal(
-            image: image, scale: scale, analyze: analyze, elements: elements,
-            secondReadingRefiner: activeSecondReadingRefiner, preservesFullImage: isCropped
-        )
+    func rereadOnThisMac() {
+        guard let image else { return }
+        readFresh(image, preservesFullImage: isCropped, automaticallyReadsCloud: false)
+    }
+
+    func readHandwritingOnThisMac() {
+        guard let image, let localHandwritingReader, !isReadingHandwriting else { return }
+        let generation = generation
+        isReadingHandwriting = true
+        notice = nil
+        handwritingTask = Task { [weak self] in
+            do {
+                let reading = try await localHandwritingReader(image)
+                guard !Task.isCancelled, let self, generation == self.generation else { return }
+                isReadingHandwriting = false
+                handwritingTask = nil
+                guard !reading.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                    showNotice(String(localized: "No handwriting found.", bundle: .module))
+                    return
+                }
+                commitPendingTableEdit?()
+                guard !edited || confirmDiscardEdits() else { return }
+                if isReadingInCloud {
+                    cloudTask?.cancel()
+                    cloudTask = nil
+                    cloud = .idle
+                }
+                cloudOn = false
+                handwritingText = reading
+                phase = .ready
+                sourceChanged()
+                reportReading()
+                if translates { translate() }
+                announce(String(localized: "Handwriting read on this Mac.", bundle: .module))
+            } catch {
+                guard !Task.isCancelled, let self, generation == self.generation else { return }
+                isReadingHandwriting = false
+                handwritingTask = nil
+                showNotice(String(localized: "Couldn’t read the handwriting on this Mac.", bundle: .module))
+            }
+        }
     }
 
     func fail(_ failure: TextRecognitionWindowController.OpenFailure) {
-        analysis?.cancel()
-        analyze = nil
-        elements = nil
-        activeSecondReadingRefiner = nil
-        image = nil
-        fullImage = nil
-        isCropped = false
-        clearResults()
-        phase = switch failure {
+        let title: String
+        let message: String
+        switch failure {
         case .unreadableFile:
-            .failed(
-                title: String(localized: "Couldn’t open this file", bundle: .module),
-                message: String(localized: "It isn’t an image OhMyShot can read.", bundle: .module),
-                canRetry: false
-            )
+            title = String(localized: "Couldn’t open this file", bundle: .module)
+            message = String(localized: "It isn’t an image OhMyShot can read.", bundle: .module)
         case .noImageOnClipboard:
-            .failed(
-                title: String(localized: "No image on the clipboard", bundle: .module),
-                message: String(localized: "Copy an image or an image file, then choose Recognize Text in Clipboard Image again.", bundle: .module),
-                canRetry: false
-            )
+            title = String(localized: "No image on the clipboard", bundle: .module)
+            message = String(localized: "Copy a picture or an image file, then try again.", bundle: .module)
         }
+        if image == nil {
+            phase = .failed(title: title, message: message, canRetry: false)
+            announce(title)
+        } else {
+            showNotice("\(title)\n\(message)")
+        }
+    }
+
+    func showNotice(_ message: String) {
+        notice = message
+        announce(message)
     }
 
     func unload() {
         analysis?.cancel()
-        analyze = nil
         elements = nil
-        activeSecondReadingRefiner = nil
+        generation += 1
         image = nil
         fullImage = nil
         isCropped = false
@@ -430,12 +497,7 @@ final class TextRecognitionModel {
         guard let current = image else { return }
         let change: PictureChange = clockwise ? .rotateRight : .rotateLeft
         guard let rotated = change.apply(to: current) else { return }
-        let nextAnalyze = freshAnalyzer?() ?? analyze ?? makeFreshAnalyzer()
-        let nextRefiner = freshSecondReadingRefiner?()
-        guard loadInternal(
-            image: rotated, scale: scale, analyze: nextAnalyze, elements: elements,
-            secondReadingRefiner: nextRefiner, preservesFullImage: false
-        ) else { return }
+        guard readFresh(rotated, preservesFullImage: false) else { return }
         announce(clockwise
             ? String(localized: "Rotated image right", bundle: .module)
             : String(localized: "Rotated image left", bundle: .module))
@@ -448,72 +510,74 @@ final class TextRecognitionModel {
         let clamped = pixelRect.integral.intersection(bounds)
         guard !clamped.isNull, clamped.width >= 8, clamped.height >= 8,
               let cropped = current.cropping(to: clamped) else { return }
-        let nextAnalyze = freshAnalyzer?() ?? analyze ?? makeFreshAnalyzer()
-        let nextRefiner = freshSecondReadingRefiner?()
-        guard loadInternal(
-            image: cropped, scale: scale, analyze: nextAnalyze, elements: elements,
-            secondReadingRefiner: nextRefiner, preservesFullImage: true
-        ) else { return }
+        guard readFresh(cropped, preservesFullImage: true) else { return }
         announce(String(localized: "Recognizing selected area", bundle: .module))
     }
 
     /// Restores the full uncropped image and re-runs OCR on it.
     func restoreFullImage() {
         guard isCropped, let full = fullImage else { return }
-        let nextAnalyze = freshAnalyzer?() ?? analyze ?? makeFreshAnalyzer()
-        let nextRefiner = freshSecondReadingRefiner?()
-        guard loadInternal(
-            image: full, scale: scale, analyze: nextAnalyze, elements: elements,
-            secondReadingRefiner: nextRefiner, preservesFullImage: false
-        ) else { return }
+        guard readFresh(full, preservesFullImage: false) else { return }
         announce(String(localized: "Restored full image", bundle: .module))
     }
 
     /// Recognizes an image from `pasteboard` directly in this window. Returns whether the pasteboard held an image.
     @discardableResult
     func pasteImage(from pasteboard: NSPasteboard = .general) -> Bool {
-        guard let content = PasteboardImage.read(pasteboard) else { return false }
+        guard let content = PasteboardImage.read(pasteboard) else {
+            fail(.noImageOnClipboard)
+            return false
+        }
         let source: String = if case .file(let url) = content {
             url.lastPathComponent
         } else {
             String(localized: "Clipboard", bundle: .module)
         }
-        Task { [weak self] in
-            let fallbackScale = NSScreen.main?.backingScaleFactor ?? 1
-            guard let loaded = await Self.decodeImage(content, fallbackScale: fallbackScale) else {
-                self?.fail(.unreadableFile)
-                return
-            }
-            self?.openIncomingImage(loaded.image, scale: loaded.scale, source: source)
-        }
+        importImage(content, fallbackScale: NSScreen.main?.backingScaleFactor ?? 1, source: source)
         return true
     }
 
     /// Recognizes a dropped image file directly in this window.
     @discardableResult
     func openDroppedFile(at url: URL) -> Bool {
-        guard ImageLoader.canLoad(url) else { return false }
-        let source = url.lastPathComponent
-        Task { [weak self] in
-            guard let loaded = await Self.decodeImage(.file(url), fallbackScale: 1) else {
-                self?.fail(.unreadableFile)
-                return
-            }
-            self?.openIncomingImage(loaded.image, scale: loaded.scale, source: source)
+        guard ImageLoader.canLoad(url) else {
+            fail(.unreadableFile)
+            return false
         }
+        importImage(.file(url), fallbackScale: 1, source: url.lastPathComponent)
         return true
     }
 
     /// Recognizes dropped image data directly in this window.
     func openDroppedImageData(_ data: Data, source: String) {
-        Task { [weak self] in
-            let fallbackScale = NSScreen.main?.backingScaleFactor ?? 1
-            guard let loaded = await Self.decodeImage(.data(data), fallbackScale: fallbackScale) else {
-                self?.fail(.unreadableFile)
+        importImage(.data(data), fallbackScale: NSScreen.main?.backingScaleFactor ?? 1, source: source)
+    }
+
+    private func importImage(_ content: PasteboardImage.Content, fallbackScale: CGFloat, source: String) {
+        importTask?.cancel()
+        importTask = Task { [weak self] in
+            let loaded = await Self.decodeImage(content, fallbackScale: fallbackScale)
+            guard !Task.isCancelled, let self else { return }
+            importTask = nil
+            guard let loaded else {
+                fail(.unreadableFile)
                 return
             }
-            self?.openIncomingImage(loaded.image, scale: loaded.scale, source: source)
+            openIncomingImage(loaded.image, scale: loaded.scale, source: source)
         }
+    }
+
+    @discardableResult
+    private func readFresh(_ image: CGImage, preservesFullImage: Bool, automaticallyReadsCloud: Bool = true) -> Bool {
+        let nextElements = if let freshElements { freshElements() } else { elements }
+        let refiner = if let freshSecondReadingRefiner { freshSecondReadingRefiner() } else {
+            secondReadingRefiner ?? TextRecognitionWindowController.secondReadingRefiner
+        }
+        return loadInternal(
+            image: image, scale: scale, analyze: freshAnalyzer?() ?? makeFreshAnalyzer(), elements: nextElements,
+            secondReadingRefiner: refiner,
+            options: .init(preservesFullImage: preservesFullImage, allowsCloud: allowsCloud, automaticallyReadsCloud: automaticallyReadsCloud)
+        )
     }
 
     func openIncomingImage(_ image: CGImage, scale: CGFloat, source: String) {
@@ -540,6 +604,13 @@ final class TextRecognitionModel {
     }
 
     private func clearResults() {
+        importTask?.cancel()
+        importTask = nil
+        handwritingTask?.cancel()
+        handwritingTask = nil
+        isReadingHandwriting = false
+        handwritingText = nil
+        notice = nil
         reportedReading = false
         secondReadingTask?.cancel()
         secondReadingTask = nil
@@ -577,7 +648,7 @@ final class TextRecognitionModel {
 
     /// Line count appropriate for VoiceOver on the image pane: cloud readings have no Vision line boxes.
     var displayedLineCount: Int {
-        if source == .cloud {
+        if source != .device {
             return text.components(separatedBy: .newlines).filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }.count
         }
         return lines.count
@@ -589,6 +660,8 @@ final class TextRecognitionModel {
         displayedSource = source
         if source == .cloud, case .read(let result) = cloud {
             replaceText(with: TextAssembler.Assembly(text: result.reading.text), preservingViewState: preservingViewState)
+        } else if source == .handwriting, let handwritingText {
+            replaceText(with: TextAssembler.Assembly(text: handwritingText), preservingViewState: preservingViewState)
         } else {
             replaceText(with: TextAssembler.assembly(lines, options: .init(joinsWrappedLines: joinLines)), preservingViewState: preservingViewState)
         }
@@ -778,7 +851,7 @@ final class TextRecognitionModel {
     /// Whose reading the text side shows: the cloud model's while Read with is on and it found text.
     var source: TextSource {
         if cloudOn, cloudModel != nil, case .read(let result) = cloud, !result.reading.text.isEmpty { return .cloud }
-        return .device
+        return handwritingText == nil ? .device : .handwriting
     }
 
     /// The toolbar's Read with. On, the picture is sent the first time (its reading is kept for the picture); off, this
@@ -800,6 +873,9 @@ final class TextRecognitionModel {
         let beforeDisplayed = displayedSource
         cloudOn = on
         if on {
+            handwritingTask?.cancel()
+            handwritingTask = nil
+            isReadingHandwriting = false
             switch cloud {
             case .idle, .failed: startCloudReading()
             case .reading: break
@@ -884,9 +960,9 @@ final class TextRecognitionModel {
         guard source == .cloud else {
             if displayedSource != source {
                 sourceChanged()
-                if let failure = deviceFailure {
+                if source == .device, let failure = deviceFailure {
                     phase = failure
-                } else if lines.isEmpty, codes.isEmpty, visionTables.isEmpty, phase == .ready {
+                } else if source == .device, lines.isEmpty, codes.isEmpty, visionTables.isEmpty, phase == .ready {
                     phase = .empty
                 }
             } else if let failure = deviceFailure, phase == .loading {
@@ -947,7 +1023,7 @@ final class TextRecognitionModel {
                     self?.targets = targets
                 }
             }
-            let wantsTextOnly = source == .cloud || edited
+            let wantsTextOnly = source != .device || edited
             let needsTranslate = translation == nil
                 || translation?.choice != settings.translationTarget
                 || translation?.isTextOnly != wantsTextOnly
@@ -994,7 +1070,7 @@ final class TextRecognitionModel {
     func translate() {
         guard let image, phase == .ready else { return }
         translationTask?.cancel()
-        let textOnly = source == .cloud || edited
+        let textOnly = source != .device || edited
         let snapshotText = text
         let lines = translationLines.isEmpty ? self.lines : translationLines
         let scale = scale
@@ -1118,272 +1194,8 @@ final class TextRecognitionModel {
         }
     }
 
-    // MARK: Copying and translated image export
-
-    /// Rendered translated overlay image when showing an image translation.
-    var translatedImage: CGImage? {
-        translates ? translation?.image : nil
-    }
-
-    var canPinImage: Bool {
-        onPinImage != nil || TextRecognitionWindowController.onPinImage != nil
-    }
-
-    func copyTranslatedImage() {
-        guard let image = translatedImage,
-              let png = try? ImageExporter.encoded(image, as: .png, pixelsPerPoint: Double(scale))
-        else {
-            NSSound.beep()
-            return
-        }
-        PasteboardWriter.write(png: png, image: image, to: pasteboard)
-        flashCopied(String(localized: "Translated image copied", bundle: .module))
-    }
-
-    func saveTranslatedImage() {
-        guard let image = translatedImage else { return }
-        let scale = scale
-        let directory = settings.exportDirectory
-        Task { [weak self] in
-            let url = await SavePanel.ask(
-                name: String(localized: "Translated Image", bundle: .module),
-                types: [.png, .jpeg, .heic],
-                directory: directory
-            )
-            guard let url else { return }
-            let format: ImageExporter.Format = switch url.pathExtension.lowercased() {
-            case "jpg", "jpeg": .jpeg
-            case "heic", "heif": .heic
-            default: .png
-            }
-            do {
-                try await ImageExporter.write(image, to: url, format: format, pixelsPerPoint: Double(scale))
-                self?.announce(String(localized: "Translated image saved", bundle: .module))
-            } catch {
-                NSSound.beep()
-            }
-        }
-    }
-
-    func pinTranslatedImage() {
-        guard let image = translatedImage, let pin = onPinImage ?? TextRecognitionWindowController.onPinImage else { return }
-        pin(image, scale)
-    }
-
-    /// Formats a LaTeX formula with the configured `formulaDelimiter` and copies it to the clipboard.
-    func copyFormula(_ latex: String) {
-        let wrapped = formulaDelimiter().wrap(latex)
-        guard !wrapped.isEmpty else { return }
-        write { $0.setString(wrapped, forType: .string) }
-        flashCopied(String(localized: "Copied", bundle: .module))
-    }
-
-    /// Returns `text` formatted for clipboard copy, applying `formulaDelimiter` consistently to recognized math lines.
-    func formattedTextForCopy() -> String {
-        Self.formatFormulas(
-            in: text, lines: lines, edited: edited || source == .cloud,
-            delimiter: formulaDelimiter(), lineRanges: lineRanges
-        )
-    }
-
-    static func formatFormulas(
-        in text: String, lines: [OCRLine], edited: Bool, delimiter: FormulaDelimiter,
-        lineRanges: [NSRange]? = nil
-    ) -> String {
-        guard !edited, lines.contains(where: { $0.math != nil }) else { return text }
-        let nonEmpty = text.split(separator: "\n", omittingEmptySubsequences: true)
-        let pureFormulaLines = !nonEmpty.isEmpty && lines.allSatisfy { $0.math != nil }
-            && nonEmpty.allSatisfy { Self.unwrappedMath(String($0)) != nil }
-        if pureFormulaLines {
-            return text
-                .split(separator: "\n", omittingEmptySubsequences: false)
-                .map { segment -> String in
-                    if let inner = Self.unwrappedMath(String(segment)) {
-                        return delimiter.wrap(inner)
-                    }
-                    return String(segment)
-                }
-                .joined(separator: "\n")
-        }
-        guard delimiter != .raw else { return text }
-        guard let regex = try? NSRegularExpression(pattern: #"\$\$(.+?)\$\$|\$([^$\n]+?)\$"#) else { return text }
-        let ns = text as NSString
-        // Only rewrite math delimiters inside recognized math lines, never prose currency like "$5 to $10".
-        let mathRanges: [NSRange]? = {
-            if let lineRanges, lineRanges.count == lines.count {
-                return zip(lines, lineRanges).compactMap { $0.math != nil ? $1 : nil }
-            }
-            let segments = text.split(separator: "\n", omittingEmptySubsequences: false)
-            if segments.count == lines.count {
-                var ranges: [NSRange] = []
-                var offset = 0
-                for (index, segment) in segments.enumerated() {
-                    let length = (String(segment) as NSString).length
-                    if lines[index].math != nil {
-                        ranges.append(NSRange(location: offset, length: length))
-                    }
-                    offset += length + 1
-                }
-                return ranges
-            }
-            return nil
-        }()
-        let mathLineTexts = lines.filter { $0.math != nil }.map(\.text)
-        let matches = regex.matches(in: text, range: NSRange(location: 0, length: ns.length))
-        guard !matches.isEmpty else { return text }
-        var result = ""
-        var cursor = 0
-        for match in matches {
-            let fullText = ns.substring(with: match.range)
-            let isRecognizedMath: Bool
-            if let mathRanges {
-                isRecognizedMath = mathRanges.contains { NSIntersectionRange($0, match.range).length == match.range.length }
-            } else {
-                isRecognizedMath = mathLineTexts.contains { $0.contains(fullText) }
-            }
-            guard isRecognizedMath else { continue }
-            if match.range.location > cursor {
-                result += ns.substring(with: NSRange(location: cursor, length: match.range.location - cursor))
-            }
-            let innerRange = match.range(at: 1).location != NSNotFound ? match.range(at: 1) : match.range(at: 2)
-            let inner = ns.substring(with: innerRange)
-            result += delimiter.wrap(inner)
-            cursor = NSMaxRange(match.range)
-        }
-        if cursor < ns.length {
-            result += ns.substring(from: cursor)
-        }
-        return result
-    }
-
-    private static func unwrappedMath(_ line: String) -> String? {
-        let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmed.hasPrefix("$$"), trimmed.hasSuffix("$$"), trimmed.count >= 4 {
-            return String(trimmed.dropFirst(2).dropLast(2))
-        }
-        if trimmed.hasPrefix("$"), trimmed.hasSuffix("$"), trimmed.count >= 2,
-           !trimmed.dropFirst().dropLast().contains("$") {
-            return String(trimmed.dropFirst().dropLast())
-        }
-        if trimmed.hasPrefix(#"\("#), trimmed.hasSuffix(#"\)"#), trimmed.count >= 4 {
-            return String(trimmed.dropFirst(2).dropLast(2))
-        }
-        return nil
-    }
-
-    func copyText() {
-        guard !text.isEmpty else { return }
-        let output = formattedTextForCopy()
-        write { $0.setString(output, forType: .string) }
-        flashCopied(String(localized: "Copied", bundle: .module))
-    }
-
-    func copyTranslation() {
-        guard let translation, !translation.outcome.translations.isEmpty else { return }
-        write { $0.setString(translation.text, forType: .string) }
-        flashCopied(String(localized: "Translation copied", bundle: .module))
-    }
-
-    /// What the toolbar's Copy does now: the translation, the table, or the text.
-    var canCopy: Bool {
-        guard phase == .ready else { return false }
-        if translates {
-            return translation.map { !$0.outcome.translations.isEmpty } ?? false
-        }
-        if pane == .table {
-            return currentTable != nil
-        }
-        return !text.isEmpty
-    }
-
-    func copyShown() {
-        commitPendingTableEdit?()
-        if translates {
-            copyTranslation()
-        } else if pane == .table {
-            copyTable()
-        } else {
-            copyText()
-        }
-    }
-
-    /// The table as spreadsheets paste it (tab-separated and HTML), with Markdown as its plain text.
-    func copyTable() {
-        commitPendingTableEdit?()
-        guard let table = currentTable else { return }
-        write { item in
-            item.setString(table.tsv, forType: NSPasteboard.PasteboardType("public.utf8-tab-separated-values-text"))
-            item.setString(table.html, forType: .html)
-            item.setString(table.markdown, forType: .string)
-        }
-        flashCopied(String(localized: "Table copied", bundle: .module))
-    }
-
-    func copyTable(as format: TableFormat) {
-        commitPendingTableEdit?()
-        guard let table = currentTable else { return }
-        let output: String = switch format {
-        case .markdown: table.markdown
-        case .csv: table.csv
-        case .tsv: table.tsv
-        }
-        write { item in
-            if format == .tsv {
-                item.setString(output, forType: NSPasteboard.PasteboardType("public.utf8-tab-separated-values-text"))
-            }
-            item.setString(output, forType: .string)
-        }
-        flashCopied(String(localized: "Table copied", bundle: .module))
-    }
-
-    /// Exports the current table as an RFC-4180 CSV file via `NSSavePanel`.
-    func exportTableCSV() {
-        commitPendingTableEdit?()
-        guard let table = currentTable else { return }
-        let csv = table.csv
-        let directory = settings.exportDirectory
-        Task { [weak self] in
-            let url = await SavePanel.ask(
-                name: String(localized: "Table", bundle: .module),
-                types: [.commaSeparatedText],
-                directory: directory
-            )
-            guard let url else { return }
-            do {
-                try csv.write(to: url, atomically: true, encoding: .utf8)
-                self?.announce(String(localized: "Table exported as CSV", bundle: .module))
-            } catch {
-                Log.capture.error("Could not export table as CSV: \(error.localizedDescription, privacy: .public)")
-                NSSound.beep()
-            }
-        }
-    }
-
-    func copy(_ string: String) {
-        write { $0.setString(string, forType: .string) }
-        announce(String(localized: "Copied", bundle: .module))
-    }
-
-    private func write(_ fill: (NSPasteboardItem) -> Void) {
-        let item = NSPasteboardItem()
-        fill(item)
-        pasteboard.clearContents()
-        pasteboard.writeObjects([item])
-    }
-
-    private func flashCopied(_ announcement: String) {
-        copied = true
-        announce(announcement)
-        copiedReset?.cancel()
-        copiedReset = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(1.5))
-            guard !Task.isCancelled else { return }
-            self?.copied = false
-        }
-    }
-
     /// Copying changes nothing on screen but a symbol; VoiceOver hears it.
-    private func announce(_ message: String) {
+    func announce(_ message: String) {
         guard let window = NSApp?.keyWindow ?? NSApp?.mainWindow else { return }
         VoiceOver.announce(message, from: window)
     }
@@ -1395,16 +1207,6 @@ public extension TextRecognitionWindowController {
     @MainActor static var secondReadingRefiner: (@Sendable (CGImage, [OCRLine]) async -> [OCRLine])?
     /// Optional pin action wired by the app to float a rendered translated image.
     @MainActor static var onPinImage: ((CGImage, CGFloat) -> Void)?
-    @MainActor private static var pendingCloudReading: CloudReading?
-
-    /// Seeds a Cloud OCR reading already fetched by Capture Text for the next image loaded into the panel,
-    /// avoiding a duplicate cloud API request.
-    @MainActor static func seedNextCloudReading(_ reading: CloudReading?) {
-        pendingCloudReading = reading
-    }
-
-    @MainActor internal static func consumePendingCloudReading() -> CloudReading? {
-        defer { pendingCloudReading = nil }
-        return pendingCloudReading
-    }
+    @available(*, deprecated, message: "Pass seededCloudReading to show(image:…) instead. Unscoped readings are ignored.")
+    @MainActor static func seedNextCloudReading(_ reading: CloudReading?) {}
 }

@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import OMSCore
+import OMSDesign
 
 /// How pins look, from Settings; every pin takes it again when it changes.
 struct PinAppearance: Equatable {
@@ -215,39 +216,31 @@ final class PinWindow: NSPanel, NSWindowDelegate {
         }
         isTransformed = true
         // Transformed pixels diverge from any history capture file, so handovers use this pin's own pixels.
-        updateImage(transformed, scale: scale, pinnedAt: .distantPast, clearBackground: true, resetTransform: false)
+        updateImage(transformed, scale: scale, options: .init(pinnedAt: .distantPast, resetTransform: false))
     }
 
     /// Captures all state needed to restore this pin if closed accidentally.
-    func closedSnapshot() -> PinController.ClosedSnapshot {
-        PinController.ClosedSnapshot(
-            content: pin.content,
-            origin: pin.origin,
-            pinnedAt: pin.pinnedAt,
+    func closedSnapshot() -> PinController.ClosedSnapshot? {
+        guard let record else { return nil }
+        return PinController.ClosedSnapshot(
+            record: record,
             onBackground: pin.onBackground,
-            requiresBackground: pin.requiresBackground,
-            frame: frame,
-            zoom: zoom,
-            opacity: opacity,
-            shadowOverride: shadowOverride,
-            borderOverride: borderOverride,
             rotationSteps: rotationSteps,
             flippedHorizontal: flippedHorizontal,
-            flippedVertical: flippedVertical,
-            isTransformed: isTransformed
+            flippedVertical: flippedVertical
         )
     }
 
     /// Restores opacity, per-pin style overrides, and transform metadata without flashing readings.
     func restoreState(from snapshot: PinController.ClosedSnapshot) {
-        opacity = PinGeometry.clamp(snapshot.opacity, to: PinGeometry.opacityRange)
+        opacity = PinGeometry.clamp(snapshot.record.opacity, to: PinGeometry.opacityRange)
         pinView.setPictureOpacity(opacity)
-        shadowOverride = snapshot.shadowOverride
-        borderOverride = snapshot.borderOverride
+        shadowOverride = snapshot.record.shadowOverride
+        borderOverride = snapshot.record.borderOverride
         rotationSteps = snapshot.rotationSteps
         flippedHorizontal = snapshot.flippedHorizontal
         flippedVertical = snapshot.flippedVertical
-        isTransformed = snapshot.isTransformed
+        isTransformed = snapshot.record.isTransformed == true
         apply(baseAppearance)
         updateAccessibilityValue()
     }
@@ -312,10 +305,17 @@ final class PinWindow: NSPanel, NSWindowDelegate {
         try? FileManager.default.removeItem(at: url)
     }
 
+    struct ImageUpdateOptions {
+        var pinnedAt: Date = .now
+        var clearBackground = true
+        var resetTransform = true
+        var detachOrigin = false
+    }
+
     /// Refreshes a picture pin in place with an updated image and scale.
-    func updateImage(_ image: CGImage, scale: CGFloat, pinnedAt: Date = .now, clearBackground: Bool = true, resetTransform: Bool = true) {
+    func updateImage(_ image: CGImage, scale: CGFloat, options: ImageUpdateOptions = .init()) {
         guard case .image = pin.content else { return }
-        if resetTransform {
+        if options.resetTransform {
             rotationSteps = 0
             flippedHorizontal = false
             flippedVertical = false
@@ -323,10 +323,12 @@ final class PinWindow: NSPanel, NSWindowDelegate {
         }
         let updatedContent = PinController.Content.image(image, scale: scale)
         pin = PinController.Pin(
-            id: pin.id, content: updatedContent, origin: pin.origin, pinnedAt: pinnedAt,
-            onBackground: clearBackground ? nil : pin.onBackground,
-            requiresBackground: clearBackground ? false : pin.requiresBackground,
-            imageRevision: pin.imageRevision &+ 1
+            id: pin.id, content: updatedContent, origin: options.detachOrigin ? .clipboard : pin.origin, pinnedAt: options.pinnedAt,
+            onBackground: options.clearBackground ? nil : pin.onBackground,
+            requiresBackground: options.clearBackground ? false : pin.requiresBackground,
+            imageRevision: pin.imageRevision &+ 1,
+            output: pin.output,
+            clipboardFormat: pin.clipboardFormat
         )
         baseSize = Self.baseSize(of: updatedContent)
         let center = CGPoint(x: frame.midX, y: frame.midY)
@@ -471,24 +473,30 @@ final class PinWindow: NSPanel, NSWindowDelegate {
     /// Copies what the pin holds: the picture, the text, or the color's hex.
     func copyPin() {
         switch pin.content {
-        case .image: actions.copy(pin)
-        case .text(let text): Self.copy(text)
-        case .color(let color): Self.copy(color.hex)
+        case .image:
+            guard let copyAsync = actions.copyAsync else {
+                actions.copy(pin)
+                return
+            }
+            let pin = pin
+            Task { [weak self] in
+                let copied = await copyAsync(pin)
+                self?.reportCopy(copied)
+            }
+        case .text(let text): reportCopy(Self.copy(text))
+        case .color(let color): reportCopy(Self.copy(color.hex))
         }
-        pinView.showReading(String(localized: "Copied", bundle: .module))
     }
 
     /// Copies text selected in the picture with Live Text.
     func copySelectedText(_ text: String) {
-        Self.copy(text)
-        pinView.showReading(String(localized: "Copied", bundle: .module))
+        reportCopy(Self.copy(text))
     }
 
     /// Copies a color pin's value in the requested `ColorFormat`.
     func copyColor(format: ColorFormat) {
         guard case .color(let color) = pin.content else { return }
-        Self.copy(color.string(in: format))
-        pinView.showReading(String(localized: "Copied", bundle: .module))
+        reportCopy(Self.copy(color.string(in: format)))
     }
 
     /// Copies a color pin's value as rgb().
@@ -496,10 +504,16 @@ final class PinWindow: NSPanel, NSWindowDelegate {
         copyColor(format: .rgb)
     }
 
-    private static func copy(_ text: String) {
+    private static func copy(_ text: String) -> Bool {
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
-        pasteboard.setString(text, forType: .string)
+        return pasteboard.setString(text, forType: .string)
+    }
+
+    private func reportCopy(_ copied: Bool) {
+        let message = copied ? String(localized: "Copied", bundle: .module) : String(localized: "Couldn’t copy", bundle: .module)
+        pinView.showReading(message)
+        VoiceOver.announce(message, from: self)
     }
 
     // Saving, marking up, and reading text are for pictures.

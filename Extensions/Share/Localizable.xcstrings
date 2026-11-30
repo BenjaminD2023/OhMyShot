@@ -137,6 +137,40 @@
         }
       }
     },
+    "Couldn’t prepare the shared pictures: %@" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudieron preparar las imágenes compartidas: %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible de préparer les images partagées : %@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "共有された画像を準備できませんでした：%@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法准备共享的图片：%@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法準備共享的圖片：%@"
+          }
+        }
+      }
+    },
     "Couldn’t reach %@. Open %@ once, then try again." : {
       "localizations" : {
         "en" : {
@@ -177,7 +211,48 @@
         }
       }
     },
+    "No pictures were sent. Picture %lld: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "No pictures were sent. Picture %1$lld: %2$@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se envió ninguna imagen. Imagen %1$lld: %2$@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucune image n’a été envoyée. Image %1$lld : %2$@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "画像は送信されませんでした。画像%1$lld：%2$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未发送任何图片。图片 %1$lld：%2$@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未傳送任何圖片。圖片 %1$lld：%2$@"
+          }
+        }
+      }
+    },
     "No readable pictures were found in the shared items." : {
+      "extractionState" : "stale",
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -241,6 +316,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "沒有分享可讀取的圖片。%@ 接收要標註、釘選或辨識文字的圖片。"
+          }
+        }
+      }
+    },
+    "Only %lld of %lld pictures are ready. These items couldn’t be sent: %@. First error: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Only %1$lld of %2$lld pictures are ready. These items couldn’t be sent: %3$@. First error: %4$@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Solo %1$lld de %2$lld imágenes están listas. Estos elementos no se pudieron enviar: %3$@. Primer error: %4$@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seules %1$lld des %2$lld images sont prêtes. Ces éléments n’ont pas pu être envoyés : %3$@. Première erreur : %4$@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%2$lld枚中%1$lld枚の画像のみ準備できました。送信できなかった項目：%3$@。最初のエラー：%4$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "共 %2$lld 张图片，仅 %1$lld 张准备就绪。无法发送的项目：%3$@。首个错误：%4$@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "共 %2$lld 張圖片，僅 %1$lld 張準備就緒。無法傳送的項目：%3$@。第一個錯誤：%4$@"
           }
         }
       }
@@ -349,6 +464,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "辨識文字"
+          }
+        }
+      }
+    },
+    "Send Available Pictures" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enviar imágenes disponibles"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Envoyer les images disponibles"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "利用可能な画像を送信"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "发送可用图片"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "傳送可用圖片"
           }
         }
       }

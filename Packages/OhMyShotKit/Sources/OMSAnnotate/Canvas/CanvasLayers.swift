@@ -76,6 +76,9 @@ nonisolated final class MarkLayer: StillLayer {
     var underlay: BackdropPainter.Underlay? {
         didSet { if underlay != oldValue { setNeedsDisplay() } }
     }
+    var spotlight: AnnotationRenderer.Spotlight? {
+        didSet { if spotlight != oldValue { setNeedsDisplay() } }
+    }
     /// What a magnifier shows, from `MagnifierPainter.lensPicture`.
     var lens: CGImage? {
         didSet { if lens !== oldValue { setNeedsDisplay() } }
@@ -103,6 +106,7 @@ nonisolated final class MarkLayer: StillLayer {
         mapping = other.mapping
         coverage = other.coverage
         underlay = other.underlay
+        spotlight = other.spotlight
         lens = other.lens
         ground = other.ground
         super.init(layer: layer)
@@ -152,7 +156,8 @@ nonisolated final class MarkLayer: StillLayer {
     override func draw(in context: CGContext) {
         let flipped = prepareDocumentSpace(context, mapping: mapping)
         AnnotationRenderer.draw(
-            mark, in: context, scale: scale, coverage: coverage, ground: ground, flippedBacking: flipped, underlay: underlay, lens: lens
+            mark, in: context, scale: scale, coverage: coverage, ground: ground, flippedBacking: flipped, underlay: underlay, lens: lens,
+            spotlight: spotlight
         )
     }
 }
@@ -312,6 +317,9 @@ nonisolated final class SelectionLayer: StillLayer {
     var outlines: [Outline] = [] {
         didSet { if outlines != oldValue { setNeedsDisplay() } }
     }
+    var placementCursor: CGPoint? {
+        didSet { if placementCursor != oldValue { setNeedsDisplay() } }
+    }
     var accent: CGColor = NSColor.controlAccentColor.cgColor {
         didSet { setNeedsDisplay() }
     }
@@ -365,22 +373,25 @@ nonisolated final class SelectionLayer: StillLayer {
             context.scaleBy(x: 1, y: -1)
         }
         let line: CGFloat = increasedContrast ? 2 : 1
+        if let cursor = placementCursor {
+            let segments = [
+                CGPoint(x: cursor.x - 8, y: cursor.y), CGPoint(x: cursor.x + 8, y: cursor.y),
+                CGPoint(x: cursor.x, y: cursor.y - 8), CGPoint(x: cursor.x, y: cursor.y + 8),
+            ]
+            context.setStrokeColor(.white)
+            context.setLineWidth(line + 2)
+            context.strokeLineSegments(between: segments)
+            context.setStrokeColor(accent)
+            context.setLineWidth(line)
+            context.strokeLineSegments(between: segments)
+        }
         if let dropFrame {
             // The accent ring Finder puts around a drop target, just outside the picture.
             context.setStrokeColor(accent)
             context.setLineWidth(3)
             context.stroke(dropFrame.insetBy(dx: -2.5, dy: -2.5))
         }
-        if let marquee = marqueeRect, !marquee.isNull, !marquee.isEmpty {
-            let rect = marquee.standardized
-            if let fill = accent.copy(alpha: increasedContrast ? 0.18 : 0.10) {
-                context.setFillColor(fill)
-                context.fill(rect)
-            }
-            context.setStrokeColor(accent)
-            context.setLineWidth(line)
-            context.stroke(rect.insetBy(dx: line / 2, dy: line / 2))
-        }
+        drawMarquee(line: line, in: context)
         if !alignmentGuides.isEmpty {
             context.saveGState()
             context.setStrokeColor(accent)
@@ -390,122 +401,142 @@ nonisolated final class SelectionLayer: StillLayer {
             }
             context.restoreGState()
         }
-        for outline in outlines {
-            if let box = outline.box {
-                context.saveGState()
-                context.setStrokeColor(accent)
-                context.setLineWidth(line)
-                if outline.angle != 0 {
-                    context.translateBy(x: box.midX, y: box.midY)
-                    context.rotate(by: outline.angle)
-                    context.translateBy(x: -box.midX, y: -box.midY)
-                }
-                context.stroke(box.insetBy(dx: -line / 2, dy: -line / 2))
-                context.restoreGState()
-            }
-            if let knob = outline.knob {
-                context.setStrokeColor(accent)
-                context.setLineWidth(line)
-                context.strokeLineSegments(between: [knob.base, knob.point])
-                drawRotationKnob(at: knob.point, line: line, in: context)
-            }
-            for marker in outline.handles {
-                drawHandle(marker, line: line, in: context)
-            }
+        for outline in outlines { drawOutline(outline, line: line, in: context) }
+        if let preview = eyedropperPreview { drawEyedropper(preview, in: context) }
+    }
+
+    private func drawMarquee(line: CGFloat, in context: CGContext) {
+        guard let marquee = marqueeRect, !marquee.isNull, !marquee.isEmpty else { return }
+        let rect = marquee.standardized
+        if let fill = accent.copy(alpha: increasedContrast ? 0.18 : 0.10) {
+            context.setFillColor(fill)
+            context.fill(rect)
         }
-        if let preview = eyedropperPreview {
-            let size: CGFloat = 22
-            let center = CGPoint(x: preview.point.x + 16, y: preview.point.y - 16)
-            let rect = CGRect(x: center.x - size / 2, y: center.y - size / 2, width: size, height: size)
+        context.setStrokeColor(accent)
+        context.setLineWidth(line)
+        context.stroke(rect.insetBy(dx: line / 2, dy: line / 2))
+    }
+
+    private func drawOutline(_ outline: Outline, line: CGFloat, in context: CGContext) {
+        if let box = outline.box {
             context.saveGState()
-            context.setShadow(offset: CGSize(width: 0, height: contentsAreFlipped() ? 1 : -1), blur: 3, color: CGColor(gray: 0, alpha: 0.35))
-            context.setFillColor(preview.color.cgColor)
-            context.fillEllipse(in: rect)
+            context.setStrokeColor(accent)
+            context.setLineWidth(line)
+            if outline.angle != 0 {
+                context.translateBy(x: box.midX, y: box.midY)
+                context.rotate(by: outline.angle)
+                context.translateBy(x: -box.midX, y: -box.midY)
+            }
+            context.stroke(box.insetBy(dx: -line / 2, dy: -line / 2))
             context.restoreGState()
-            context.setStrokeColor(CGColor(gray: 1, alpha: 1))
-            context.setLineWidth(2)
-            context.strokeEllipse(in: rect.insetBy(dx: 1, dy: 1))
-            context.setStrokeColor(CGColor(gray: 0, alpha: 0.25))
-            context.setLineWidth(0.5)
-            context.strokeEllipse(in: rect)
+        }
+        if let knob = outline.knob {
+            context.setStrokeColor(accent)
+            context.setLineWidth(line)
+            context.strokeLineSegments(between: [knob.base, knob.point])
+            drawRotationKnob(at: knob.point, line: line, in: context)
+        }
+        for marker in outline.handles {
+            drawHandle(marker, line: line, in: context)
         }
     }
 
+    private func drawEyedropper(_ preview: EyedropperPreview, in context: CGContext) {
+        let size: CGFloat = 22
+        let center = CGPoint(x: preview.point.x + 16, y: preview.point.y - 16)
+        let rect = CGRect(x: center.x - size / 2, y: center.y - size / 2, width: size, height: size)
+        context.saveGState()
+        context.setShadow(offset: CGSize(width: 0, height: contentsAreFlipped() ? 1 : -1), blur: 3, color: CGColor(gray: 0, alpha: 0.35))
+        context.setFillColor(preview.color.cgColor)
+        context.fillEllipse(in: rect)
+        context.restoreGState()
+        context.setStrokeColor(CGColor(gray: 1, alpha: 1))
+        context.setLineWidth(2)
+        context.strokeEllipse(in: rect.insetBy(dx: 1, dy: 1))
+        context.setStrokeColor(CGColor(gray: 0, alpha: 0.25))
+        context.setLineWidth(0.5)
+        context.strokeEllipse(in: rect)
+    }
+
     private func drawHandle(_ marker: HandleMarker, line: CGFloat, in context: CGContext) {
-        let point = marker.point
-        let shadowY: CGFloat = contentsAreFlipped() ? 1 : -1
         switch marker.kind {
-        case .corner:
-            let size: CGFloat = 8.5
-            let rect = CGRect(x: point.x - size / 2, y: point.y - size / 2, width: size, height: size)
-            let radius: CGFloat = 2
-            let path = CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil)
-            context.saveGState()
-            context.setShadow(offset: CGSize(width: 0, height: shadowY), blur: 2, color: CGColor(gray: 0, alpha: 0.3))
-            context.setFillColor(CGColor(gray: 1, alpha: 1))
-            context.addPath(path)
-            context.fillPath()
-            context.restoreGState()
-            let inset = rect.insetBy(dx: line / 2, dy: line / 2)
-            let strokeRadius = max(radius - line / 2, 0.5)
-            context.setStrokeColor(accent)
-            context.setLineWidth(line)
-            context.addPath(CGPath(roundedRect: inset, cornerWidth: strokeRadius, cornerHeight: strokeRadius, transform: nil))
-            context.strokePath()
-        case .edge:
-            let size: CGFloat = 8
-            let rect = CGRect(x: point.x - size / 2, y: point.y - size / 2, width: size, height: size)
-            context.saveGState()
-            context.setShadow(offset: CGSize(width: 0, height: shadowY), blur: 2, color: CGColor(gray: 0, alpha: 0.3))
-            context.setFillColor(CGColor(gray: 1, alpha: 1))
-            context.fillEllipse(in: rect)
-            context.restoreGState()
-            context.setStrokeColor(accent)
-            context.setLineWidth(line)
-            context.strokeEllipse(in: rect.insetBy(dx: line / 2, dy: line / 2))
-        case .tail:
-            let size = Self.handleSize
-            let rect = CGRect(x: point.x - size / 2, y: point.y - size / 2, width: size, height: size)
-            context.saveGState()
-            context.setShadow(offset: CGSize(width: 0, height: shadowY), blur: 2, color: CGColor(gray: 0, alpha: 0.3))
-            context.setFillColor(CGColor(gray: 1, alpha: 1))
-            context.fillEllipse(in: rect)
-            context.restoreGState()
-            context.setStrokeColor(accent)
-            context.setLineWidth(line + 0.5)
-            context.strokeEllipse(in: rect.insetBy(dx: (line + 0.5) / 2, dy: (line + 0.5) / 2))
-        case .arrowHead:
-            let size: CGFloat = 10
-            let rect = CGRect(x: point.x - size / 2, y: point.y - size / 2, width: size, height: size)
-            context.saveGState()
-            context.setShadow(offset: CGSize(width: 0, height: shadowY), blur: 2, color: CGColor(gray: 0, alpha: 0.32))
-            context.setFillColor(accent)
-            context.fillEllipse(in: rect)
-            context.restoreGState()
-            let ring: CGFloat = 1.5
-            context.setStrokeColor(CGColor(gray: 1, alpha: 1))
-            context.setLineWidth(ring)
-            context.strokeEllipse(in: rect.insetBy(dx: ring / 2, dy: ring / 2))
-        case .control:
-            let half: CGFloat = 5
-            let diamond = CGMutablePath()
-            diamond.move(to: CGPoint(x: point.x, y: point.y - half))
-            diamond.addLine(to: CGPoint(x: point.x + half, y: point.y))
-            diamond.addLine(to: CGPoint(x: point.x, y: point.y + half))
-            diamond.addLine(to: CGPoint(x: point.x - half, y: point.y))
-            diamond.closeSubpath()
-            context.saveGState()
-            context.setShadow(offset: CGSize(width: 0, height: shadowY), blur: 2, color: CGColor(gray: 0, alpha: 0.3))
-            context.setFillColor(CGColor(gray: 1, alpha: 1))
-            context.addPath(diamond)
-            context.fillPath()
-            context.restoreGState()
-            context.setStrokeColor(accent)
-            context.setLineWidth(line)
-            context.setLineJoin(.round)
-            context.addPath(diamond)
-            context.strokePath()
+        case .corner: drawCornerHandle(at: marker.point, line: line, in: context)
+        case .edge: drawRoundHandle(at: marker.point, size: 8, line: line, in: context)
+        case .tail: drawRoundHandle(at: marker.point, size: Self.handleSize, line: line + 0.5, in: context)
+        case .arrowHead: drawArrowHeadHandle(at: marker.point, in: context)
+        case .control: drawControlHandle(at: marker.point, line: line, in: context)
         }
+    }
+
+    private var handleShadowOffset: CGSize {
+        CGSize(width: 0, height: contentsAreFlipped() ? 1 : -1)
+    }
+
+    private func handleRect(at point: CGPoint, size: CGFloat) -> CGRect {
+        CGRect(x: point.x - size / 2, y: point.y - size / 2, width: size, height: size)
+    }
+
+    private func fillHandle(_ path: CGPath, in context: CGContext) {
+        context.saveGState()
+        context.setShadow(offset: handleShadowOffset, blur: 2, color: CGColor(gray: 0, alpha: 0.3))
+        context.setFillColor(CGColor(gray: 1, alpha: 1))
+        context.addPath(path)
+        context.fillPath()
+        context.restoreGState()
+    }
+
+    private func drawCornerHandle(at point: CGPoint, line: CGFloat, in context: CGContext) {
+        let rect = handleRect(at: point, size: 8.5)
+        let radius: CGFloat = 2
+        let path = CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil)
+        fillHandle(path, in: context)
+        let inset = rect.insetBy(dx: line / 2, dy: line / 2)
+        let strokeRadius = max(radius - line / 2, 0.5)
+        context.setStrokeColor(accent)
+        context.setLineWidth(line)
+        context.addPath(CGPath(roundedRect: inset, cornerWidth: strokeRadius, cornerHeight: strokeRadius, transform: nil))
+        context.strokePath()
+    }
+
+    private func drawRoundHandle(at point: CGPoint, size: CGFloat, line: CGFloat, in context: CGContext) {
+        let rect = handleRect(at: point, size: size)
+        context.saveGState()
+        context.setShadow(offset: handleShadowOffset, blur: 2, color: CGColor(gray: 0, alpha: 0.3))
+        context.setFillColor(CGColor(gray: 1, alpha: 1))
+        context.fillEllipse(in: rect)
+        context.restoreGState()
+        context.setStrokeColor(accent)
+        context.setLineWidth(line)
+        context.strokeEllipse(in: rect.insetBy(dx: line / 2, dy: line / 2))
+    }
+
+    private func drawArrowHeadHandle(at point: CGPoint, in context: CGContext) {
+        let rect = handleRect(at: point, size: 10)
+        context.saveGState()
+        context.setShadow(offset: handleShadowOffset, blur: 2, color: CGColor(gray: 0, alpha: 0.32))
+        context.setFillColor(accent)
+        context.fillEllipse(in: rect)
+        context.restoreGState()
+        let ring: CGFloat = 1.5
+        context.setStrokeColor(CGColor(gray: 1, alpha: 1))
+        context.setLineWidth(ring)
+        context.strokeEllipse(in: rect.insetBy(dx: ring / 2, dy: ring / 2))
+    }
+
+    private func drawControlHandle(at point: CGPoint, line: CGFloat, in context: CGContext) {
+        let half: CGFloat = 5
+        let diamond = CGMutablePath()
+        diamond.move(to: CGPoint(x: point.x, y: point.y - half))
+        diamond.addLine(to: CGPoint(x: point.x + half, y: point.y))
+        diamond.addLine(to: CGPoint(x: point.x, y: point.y + half))
+        diamond.addLine(to: CGPoint(x: point.x - half, y: point.y))
+        diamond.closeSubpath()
+        fillHandle(diamond, in: context)
+        context.setStrokeColor(accent)
+        context.setLineWidth(line)
+        context.setLineJoin(.round)
+        context.addPath(diamond)
+        context.strokePath()
     }
 
     private func drawRotationKnob(at point: CGPoint, line: CGFloat, in context: CGContext) {

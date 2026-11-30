@@ -32,25 +32,8 @@ extension CompositionRoot {
             .init(title: String(localized: "Annotate Area"), systemImage: "pencil.and.scribble", shortcut: .annotateArea) { [weak self] in self?.handle(.annotateArea, from: .menu) },
             .init(title: String(localized: "Capture Area and Pin"), systemImage: "pin", shortcut: .pinArea) { [weak self] in self?.handle(.pinArea, from: .menu) },
             // The rest of what an area can go straight to, out of the way of the ones used most.
-            .init(title: String(localized: "More Area Captures"), systemImage: "rectangle.dashed.badge.record") { [weak self] in
-                [
-                    .init(
-                        title: String(localized: "Capture Previous Area"),
-                        shortcut: .capturePreviousArea,
-                        isEnabled: { [weak self] in self?.captures.lastRecalledArea != nil }
-                    ) { [weak self] in
-                        self?.handle(.capturePreviousArea, from: .menu)
-                    },
-                    .init(title: String(localized: "Capture Area and Copy"), shortcut: .captureAreaAndCopy) { [weak self] in self?.handle(.captureAreaAndCopy, from: .menu) },
-                    .init(title: String(localized: "Capture Area and Save"), shortcut: .captureAreaAndSave) { [weak self] in self?.handle(.captureAreaAndSave, from: .menu) },
-                    .init(title: String(localized: "Capture Area and Annotate"), shortcut: .captureAreaAndAnnotate) { [weak self] in self?.handle(.captureAreaAndAnnotate, from: .menu) },
-                    .init(
-                        title: String(localized: "Capture Area and Upload"),
-                        shortcut: .captureAreaAndUpload,
-                        isHidden: { [weak self] in self?.uploads.destinations.menu.isHidden != false }
-                    ) { [weak self] in self?.handle(.captureAreaAndUpload, from: .menu) },
-                ]
-            },
+            moreAreaCapturesEntry(),
+            customShortcutsEntry(),
             .init(title: String(localized: "Capture Window"), systemImage: "macwindow", shortcut: .captureWindow) { [weak self] in self?.handle(.captureWindow, from: .menu) },
             .init(title: String(localized: "Capture Fullscreen"), systemImage: "display", shortcut: .captureFullscreen) { [weak self] in self?.handle(.captureFullscreen, from: .menu) },
             .init(
@@ -294,6 +277,52 @@ extension CompositionRoot {
     /// through `handle(_:from:)`, which counts it there.
     private func usedFromMenu(_ feature: String) {
         usageTelemetry?.recordFeature(feature, from: .menu)
+    }
+
+    private func moreAreaCapturesEntry() -> StatusItemController.Entry {
+        .init(title: String(localized: "More Area Captures"), systemImage: "rectangle.dashed.badge.record") { [weak self] in
+            [
+                .init(
+                    title: String(localized: "Capture Previous Area"),
+                    shortcut: .capturePreviousArea,
+                    isEnabled: { [weak self] in self?.captures.lastRecalledArea != nil }
+                ) { [weak self] in
+                    self?.handle(.capturePreviousArea, from: .menu)
+                },
+                .init(title: String(localized: "Capture Area and Copy"), shortcut: .captureAreaAndCopy) { [weak self] in self?.handle(.captureAreaAndCopy, from: .menu) },
+                .init(title: String(localized: "Capture Area and Save"), shortcut: .captureAreaAndSave) { [weak self] in self?.handle(.captureAreaAndSave, from: .menu) },
+                .init(title: String(localized: "Capture Area and Annotate"), shortcut: .captureAreaAndAnnotate) { [weak self] in self?.handle(.captureAreaAndAnnotate, from: .menu) },
+                .init(
+                    title: String(localized: "Capture Area and Upload"),
+                    shortcut: .captureAreaAndUpload,
+                    isHidden: { [weak self] in self?.uploads.destinations.menu.isHidden != false }
+                ) { [weak self] in self?.handle(.captureAreaAndUpload, from: .menu) },
+            ]
+        }
+    }
+
+    private func customShortcutsEntry() -> StatusItemController.Entry {
+        .init(
+            title: String(localized: "Custom Shortcuts"),
+            systemImage: "slider.horizontal.3",
+            isHidden: { [weak self] in self?.customShortcuts.shortcuts.isEmpty != false }
+        ) { [weak self] in
+            guard let self else { return [] }
+            return self.customShortcuts.shortcuts.map { preset in
+                StatusItemController.Entry(
+                    title: preset.displayTitle,
+                    systemImage: preset.mode.symbolName,
+                    shortcutName: preset.keyboardShortcutName,
+                    isEnabled: { [weak self] in
+                        guard let self else { return false }
+                        let canUpload = uploads.canUpload
+                        return canUpload || !preset.resolved(with: settings, hasUploadDestination: canUpload).explicitlyUploads
+                    }
+                ) { [weak self] in
+                    self?.handleCustomShortcut(id: preset.id, from: .menu)
+                }
+            }
+        }
     }
 
     /// The replay's menu bar entries: the displays to keep (with how saved clips sound), and Save.

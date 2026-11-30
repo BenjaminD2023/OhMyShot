@@ -25,14 +25,14 @@ final class MeasureCoordinator {
     /// Shows the overlay with the ruler.
     /// - Parameter copiesToClipboard: false for scripted checks, which never touch the clipboard.
     /// - Parameter allowsCapture: false for drawn-screen checks, which never add captures to History.
-    func measure(copiesToClipboard: Bool = true, allowsCapture: Bool = true) {
+    func measure(copiesToClipboard: Bool = true, allowsCapture: Bool = true, options: ResolvedCaptureOptions? = nil) {
         guard !overlay.isActive else { return }
         let source = allowsCapture ? NSWorkspace.shared.frontmostApplication : nil
         let appName = source?.localizedName
         let windowTitle: String? = if settings.fileNamePattern.contains(FilenameTemplate.Token.window.placeholder), let source {
             WindowCatalog.frontWindowTitle(ofProcess: source.processIdentifier)
         } else { nil }
-        configureOverlay(copiesToClipboard: copiesToClipboard)
+        configureOverlay(copiesToClipboard: copiesToClipboard, options: options)
         if !allowsCapture { overlay.onCaptureMeasurement = nil }
         overlay.begin(mode: .area, purpose: .measure) { [weak self] outcome in
             guard let self else { return }
@@ -41,7 +41,7 @@ final class MeasureCoordinator {
             overlay.onCopyMeasurement = nil
             overlay.onCaptureMeasurement = nil
             if case .region(_, _, _, let frozen?) = outcome, allowsCapture {
-                captures.deliverMeasuredCapture(frozen, appName: appName, windowTitle: windowTitle, copiesToClipboard: copiesToClipboard)
+                captures.deliverMeasuredCapture(frozen, appName: appName, windowTitle: windowTitle, copiesToClipboard: copiesToClipboard, options: options)
             }
             if case .color(let color, let point, _, let modifiers, let keyboard) = outcome {
                 colorPicker.deliver(color, at: point, modifiers: modifiers, keyboard: keyboard, copiesToClipboard: copiesToClipboard)
@@ -51,7 +51,7 @@ final class MeasureCoordinator {
 
     /// The ruler as Settings have it, and what remembers a change to it and copies its measurement: for Measure, and for
     /// All-In-One turning into Measure in its own session (whose end hands any color taken on, as a capture's does).
-    func configureOverlay(copiesToClipboard: Bool = true) {
+    func configureOverlay(copiesToClipboard: Bool = true, options: ResolvedCaptureOptions? = nil) {
         overlay.measureUnit = settings.measureUnit
         overlay.measureTolerance = settings.measureTolerance
         overlay.measureSnapsToContent = settings.measureSnapsToContent
@@ -67,7 +67,11 @@ final class MeasureCoordinator {
         overlay.onCaptureMeasurement = { [weak self] frame, measurement in
             guard let self else { return }
             let marks = AnnotationDocument(pixelSize: CGSize(width: frame.image.width, height: frame.image.height), measurement: measurement)
-            Task { await self.captures.deliverMeasured(frame, marks: marks, appName: app, windowTitle: title, copiesToClipboard: copiesToClipboard) }
+            Task {
+                await self.captures.deliverMeasured(
+                    frame, marks: marks, appName: app, windowTitle: title, copiesToClipboard: copiesToClipboard, options: options
+                )
+            }
         }
     }
 

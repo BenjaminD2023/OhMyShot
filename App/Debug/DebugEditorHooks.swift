@@ -125,17 +125,24 @@ extension DebugHooks {
             let reading = original?(image) ?? CaptureReading()
             return CaptureReading(
                 redactionSuggestions: {
-                    try? await Task.sleep(for: .seconds(delays.redactions))
-                    if await takeFailure(redactions: true) { throw CocoaError(.fileReadUnknown) }
+                    try await simulateReadingDelay(delays.redactions, redactions: true)
                     return try await reading.redactionSuggestions()
                 },
+                redactionScan: {
+                    try await simulateReadingDelay(delays.redactions, redactions: true)
+                    return try await reading.scanRedactions()
+                },
                 textLines: {
-                    try? await Task.sleep(for: .seconds(delays.textLines))
-                    if await takeFailure(redactions: false) { throw CocoaError(.fileReadUnknown) }
+                    try await simulateReadingDelay(delays.textLines, redactions: false)
                     return try await reading.textLines()
                 }
             )
         }
+    }
+
+    private nonisolated static func simulateReadingDelay(_ seconds: Int, redactions: Bool) async throws {
+        try? await Task.sleep(for: .seconds(seconds))
+        if await takeFailure(redactions: redactions) { throw CocoaError(.fileReadUnknown) }
     }
 
     /// Whether this reading is one of the failures asked for, counting it.

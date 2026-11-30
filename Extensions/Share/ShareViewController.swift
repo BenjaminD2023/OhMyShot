@@ -22,6 +22,7 @@ final class ShareViewController: NSViewController {
     private lazy var recognizeTextButton = NSButton(title: String(localized: "Recognize Text"), target: self, action: #selector(recognizeText))
     private lazy var cancelButton = NSButton(title: String(localized: "Cancel"), target: self, action: #selector(cancel))
     private lazy var closeButton = NSButton(title: String(localized: "Close"), target: self, action: #selector(cancel))
+    private lazy var sendButton = NSButton(title: String(localized: "Send Available Pictures"), target: self, action: #selector(sendStagedBatch))
 
     /// The items being shared that are pictures (capped at `ShareInbox.maximumPictures`); known once `offer()` finishes.
     private var pictures: [NSItemProvider] = []
@@ -29,9 +30,23 @@ final class ShareViewController: NSViewController {
     private var totalPictureCount = 0
     private var offerTask: Task<Void, Never>?
     private var handOverTask: Task<Void, Never>?
-    private var activeBatch: (inbox: ShareInbox, id: UUID)?
     private var keyMonitor: Any?
-    private var isFinished = false
+    private enum State {
+        case choosing
+        case copying(ShareInbox, ShareHandoff)
+        case ready(ShareInbox, ShareHandoff)
+        case opening
+        case failed(any Error)
+        case finished
+
+        func discardStagedBatch() {
+            switch self {
+            case .copying(let inbox, let handoff), .ready(let inbox, let handoff): inbox.discard(batch: handoff.batch)
+            default: break
+            }
+        }
+    }
+    private var state = State.choosing
 
     private var actionButtons: [NSButton] {
         [annotateButton, pinButton, recognizeTextButton]
@@ -49,6 +64,7 @@ final class ShareViewController: NSViewController {
         removeKeyMonitor()
         offerTask?.cancel()
         handOverTask?.cancel()
+        state.discardStagedBatch()
     }
 
     override func loadView() {
@@ -68,6 +84,8 @@ final class ShareViewController: NSViewController {
         cancelButton.keyEquivalent = "\u{1b}"
         closeButton.keyEquivalent = "\r"
         closeButton.isHidden = true
+        sendButton.keyEquivalent = "\r"
+        sendButton.isHidden = true
         // Until the items have been looked at, there is nothing to choose between.
         for button in actionButtons { button.isEnabled = false }
 
@@ -75,7 +93,7 @@ final class ShareViewController: NSViewController {
         buttonsStack.spacing = 8
         buttonsStack.addView(spinner, in: .leading)
         buttonsStack.addView(cancelButton, in: .leading)
-        for item in [closeButton, recognizeTextButton, pinButton, annotateButton] {
+        for item in [closeButton, sendButton, recognizeTextButton, pinButton, annotateButton] {
             buttonsStack.addView(item, in: .trailing)
         }
 
@@ -169,7 +187,7 @@ final class ShareViewController: NSViewController {
                 if Task.isCancelled { return }
                 if await provider.holdsPicture() { found.append(provider) }
             }
-            guard !Task.isCancelled, !isFinished else { return }
+            guard !Task.isCancelled, case .choosing = state else { return }
             spinner.stopAnimation(nil)
             show(found, announcing: true)
         }
@@ -200,24 +218,49 @@ final class ShareViewController: NSViewController {
     @objc private func recognizeText() { handOver(.recognizeText) }
 
     @objc private func cancel() {
-        guard !isFinished else { return }
-        isFinished = true
+        let error: any Error
+        switch state {
+        case .opening, .finished: return
+        case .failed(let failure): error = failure
+        case .choosing, .copying, .ready: error = CocoaError(.userCancelled)
+        }
+        state.discardStagedBatch()
+        state = .finished
         removeKeyMonitor()
         offerTask?.cancel()
         offerTask = nil
         handOverTask?.cancel()
         handOverTask = nil
-        if let activeBatch {
-            activeBatch.inbox.discard(batch: activeBatch.id)
-            self.activeBatch = nil
-        }
-        extensionContext?.cancelRequest(withError: CocoaError(.userCancelled))
+        extensionContext?.cancelRequest(withError: error)
     }
 
     private func handOver(_ action: ShareHandoff.Action) {
-        guard !isFinished else { return }
+        guard case .choosing = state, !pictures.isEmpty else { return }
         let pictures = pictures
         let totalCount = totalPictureCount
+        let inbox = ShareInbox.hosted(by: hostBundleIdentifier)
+        let batch: ShareInbox.Batch
+        do {
+            batch = try inbox.newBatch()
+        } catch {
+            return fail(String(localized: "Couldn’t prepare the shared pictures: \(error.localizedDescription)"), error: error)
+        }
+        let handoff = ShareHandoff(batch: batch.id, action: action)
+        state = .copying(inbox, handoff)
+        showCopyProgress(for: pictures, totalCount: totalCount)
+        handOverTask = Task {
+            guard let result = await copyPictures(pictures, into: batch), !Task.isCancelled, case .copying = state else { return }
+            var failures = result.failures
+            if !result.copied.isEmpty {
+                failures.append(contentsOf: await Self.verificationFailures(for: result.copied, in: inbox, batch: batch.id))
+                guard !Task.isCancelled, case .copying = state else { return }
+            }
+            state = .ready(inbox, handoff)
+            showStagedPictures(pictures, failures: failures)
+        }
+    }
+
+    private func showCopyProgress(for pictures: [NSItemProvider], totalCount: Int) {
         for button in actionButtons { button.isEnabled = false }
         if totalCount > pictures.count {
             say(String(localized: "Sending the first \(pictures.count) of \(totalCount) pictures…"))
@@ -226,52 +269,70 @@ final class ShareViewController: NSViewController {
         }
         spinner.startAnimation(nil)
         updatePreferredContentSize()
-        handOverTask = Task {
-            let inbox = ShareInbox.hosted(by: hostBundleIdentifier)
+    }
+
+    private func copyPictures(_ pictures: [NSItemProvider], into batch: ShareInbox.Batch) async -> (copied: [CopiedPicture], failures: [CopyFailure])? {
+        var failures = [CopyFailure]()
+        var copied = [CopiedPicture]()
+        for (index, provider) in pictures.enumerated() {
+            guard !Task.isCancelled else { return nil }
             do {
-                let batch = try inbox.newBatch()
-                activeBatch = (inbox, batch.id)
-                var stored = 0
-                for provider in pictures {
-                    if Task.isCancelled {
-                        inbox.discard(batch: batch.id)
-                        activeBatch = nil
-                        return
-                    }
-                    // One picture that cannot be read does not stop the others.
-                    if (try? await batch.addPicture(from: provider)) != nil { stored += 1 }
-                }
-                if Task.isCancelled {
-                    inbox.discard(batch: batch.id)
-                    activeBatch = nil
-                    return
-                }
-                guard stored > 0 else {
-                    inbox.discard(batch: batch.id)
-                    activeBatch = nil
-                    throw ShareInbox.Failure.noPictures
-                }
-                guard await open(ShareHandoff(batch: batch.id, action: action).url(scheme: urlScheme)) else {
-                    // Nobody is coming for them.
-                    inbox.discard(batch: batch.id)
-                    activeBatch = nil
-                    throw HandOverFailure.appNotOpened
-                }
-                activeBatch = nil
-                guard !isFinished else { return }
-                isFinished = true
-                removeKeyMonitor()
-                extensionContext?.completeRequest(returningItems: nil)
-            } catch ShareInbox.Failure.noPictures {
-                guard !isFinished else { return }
-                fail(String(localized: "No readable pictures were found in the shared items."))
-            } catch HandOverFailure.appNotOpened {
-                guard !isFinished else { return }
-                fail(String(localized: "Couldn’t reach \(appName). Open \(appName) once, then try again."))
+                guard let file = try await batch.addPicture(from: provider) else { throw CocoaError(.fileReadUnknown) }
+                copied.append((index + 1, file))
             } catch {
-                guard !isFinished else { return }
-                fail(String(localized: "Couldn’t reach \(appName). Open \(appName) once, then try again."))
+                failures.append((index + 1, error))
             }
+        }
+        return (copied, failures)
+    }
+
+    private typealias CopyFailure = (position: Int, error: any Error)
+    private typealias CopiedPicture = (position: Int, file: URL)
+
+    private static func verificationFailures(for copied: [CopiedPicture], in inbox: ShareInbox, batch: UUID) async -> [CopyFailure] {
+        do {
+            let readable = Set(try await readableFiles(in: inbox, batch: batch).map(\.lastPathComponent))
+            return copied.filter { !readable.contains($0.file.lastPathComponent) }.map { ($0.position, CocoaError(.fileReadUnknown)) }
+        } catch ShareInbox.Failure.noPictures {
+            return copied.map { ($0.position, CocoaError(.fileReadUnknown)) }
+        } catch {
+            return copied.map { ($0.position, error) }
+        }
+    }
+
+    private func showStagedPictures(_ pictures: [NSItemProvider], failures: [CopyFailure]) {
+        guard let first = failures.first else { return sendStagedBatch() }
+        let stored = pictures.count - failures.count
+        guard stored > 0 else {
+            return fail(String(localized: "No pictures were sent. Picture \(first.position): \(first.error.localizedDescription)"), error: first.error)
+        }
+        spinner.stopAnimation(nil)
+        for button in actionButtons { button.isHidden = true }
+        sendButton.isHidden = false
+        let positions = ListFormatter.localizedString(byJoining: failures.map(\.position).sorted().map { $0.formatted() })
+        say(String(localized: "Only \(stored) of \(pictures.count) pictures are ready. These items couldn’t be sent: \(positions). First error: \(first.error.localizedDescription)"))
+    }
+
+    @concurrent
+    private nonisolated static func readableFiles(in inbox: ShareInbox, batch: UUID) async throws -> [URL] {
+        try inbox.pictures(inBatch: batch)
+    }
+
+    @objc private func sendStagedBatch() {
+        guard case .ready(let inbox, let handoff) = state else { return }
+        state = .opening
+        cancelButton.isEnabled = false
+        sendButton.isHidden = true
+        spinner.startAnimation(nil)
+        say(String(localized: "Sending…"))
+        handOverTask = Task {
+            guard await open(handoff.url(scheme: urlScheme)) else {
+                inbox.discard(batch: handoff.batch)
+                return fail(String(localized: "Couldn’t reach \(appName). Open \(appName) once, then try again."), error: HandOverFailure.appNotOpened)
+            }
+            state = .finished
+            removeKeyMonitor()
+            extensionContext?.completeRequest(returningItems: nil)
         }
     }
 
@@ -280,10 +341,12 @@ final class ShareViewController: NSViewController {
         case appNotOpened
     }
 
-    private func fail(_ message: String) {
+    private func fail(_ message: String, error: any Error = ShareInbox.Failure.noPictures) {
+        state.discardStagedBatch()
+        state = .failed(error)
         spinner.stopAnimation(nil)
         say(message)
-        for button in actionButtons + [cancelButton] { button.isHidden = true }
+        for button in actionButtons + [cancelButton, sendButton] { button.isHidden = true }
         closeButton.isHidden = false
         updatePreferredContentSize()
     }

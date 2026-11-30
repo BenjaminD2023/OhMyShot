@@ -20,17 +20,21 @@ import OSLog
 public final class HistoryTextReader {
     /// Screenshots being read now, for the History window to say so.
     public private(set) var reading = 0
+    public private(set) var generation: UInt64 = 0
 
     /// Told each time a screenshot's text is kept.
     @ObservationIgnored public var onRead: ((UUID) -> Void)?
+    @ObservationIgnored public var onInvalidPack: ((URL) -> Void)?
 
     @ObservationIgnored private let store: HistoryStore
     @ObservationIgnored private let helper: URL?
+    @ObservationIgnored private let resources: ActiveResources
     @ObservationIgnored private let pack: () -> TextReaderPack?
     @ObservationIgnored private let languages: () -> [String]
     @ObservationIgnored private var run: Run?
     /// While the screenshots waiting are being found, before a run starts.
     @ObservationIgnored private(set) var starting = false
+    @ObservationIgnored private var scanTask: Task<Void, Never>?
     @ObservationIgnored private var stopped = false
     @ObservationIgnored private var runsAgain: QualityOfService?
     @ObservationIgnored private var pending: [UUID: HistoryItem] = [:]
@@ -49,6 +53,7 @@ public final class HistoryTextReader {
 
     /// Maximum silence per item before the helper is assumed hung and terminated.
     static var itemTimeout: Duration = .seconds(90)
+    @ObservationIgnored var exitTimeout: Duration = .seconds(2)
 
     /// How many readings a screenshot is sent to before it waits for History to open.
     static let maxAttempts = 3
@@ -56,7 +61,8 @@ public final class HistoryTextReader {
     private final class Run {
         let process: Process
         let priority: QualityOfService
-        let lease: ActiveResources.Lease
+        let generation: UInt64
+        let folder: URL?
         /// The pack the run reads beside Vision, kept with what it reads.
         let reading: String?
         /// What was sent, by id: the record and its file as it was when sent.
@@ -67,13 +73,14 @@ public final class HistoryTextReader {
         var watchdog: Task<Void, Never>?
 
         init(
-            process: Process, priority: QualityOfService, lease: ActiveResources.Lease, reading: String?,
+            process: Process, priority: QualityOfService, generation: UInt64, pack: TextReaderPack?,
             sent: [String: (item: HistoryItem, stamp: HistoryText.Stamp)], order: [String]
         ) {
             self.process = process
             self.priority = priority
-            self.lease = lease
-            self.reading = reading
+            self.generation = generation
+            self.reading = pack?.reading
+            self.folder = pack?.folder
             self.sent = sent
             self.order = order
         }
@@ -85,10 +92,11 @@ public final class HistoryTextReader {
     ///   - languages: explicit OCR recognition languages from Settings; empty uses automatic preferred languages.
     public init(
         store: HistoryStore, helper: URL?, pack: @escaping () -> TextReaderPack? = { nil },
-        languages: @escaping () -> [String] = { [] }
+        languages: @escaping () -> [String] = { [] }, resources: ActiveResources = .shared
     ) {
         self.store = store
         self.helper = helper
+        self.resources = resources
         self.pack = pack
         self.languages = languages
     }
@@ -106,7 +114,7 @@ public final class HistoryTextReader {
         if rescanning { needsScan = true }
         guard helper != nil, !stopped, !ProcessInfo.processInfo.isLowPowerModeEnabled else { return }
         soon?.cancel()
-        soonLease = soonLease ?? ActiveResources.shared.acquire(.timer)
+        soonLease = soonLease ?? resources.acquire(.timer)
         soon = Task { [weak self] in
             try? await Task.sleep(for: Self.delay)
             guard !Task.isCancelled, let self else { return }
@@ -130,18 +138,34 @@ public final class HistoryTextReader {
 
     /// Stops reading (the app is quitting); what was read is kept.
     public func stop() {
+        stopped = true
+        cancelPendingAndIncrementGeneration()
+    }
+
+    @discardableResult
+    public func cancelPendingAndIncrementGeneration() -> UInt64 {
+        generation += 1
         soon?.cancel()
         soon = nil
         soonLease?.end()
         soonLease = nil
         runsAgain = nil
-        stopped = true
+        scanTask?.cancel()
+        scanTask = nil
+        starting = false
+        pending.removeAll()
+        attempts.removeAll()
+        needsScan = true
+        scannedReading = nil
+        reading = 0
         if let run {
+            self.run = nil
             run.stopped = true
             run.watchdog?.cancel()
             run.watchdog = nil
             Self.terminate(run.process)
         }
+        return generation
     }
 
     func read(priority: QualityOfService) {
@@ -168,13 +192,15 @@ public final class HistoryTextReader {
         starting = true
         needsScan = false
         scannedReading = pack?.reading
-        Task {
+        let generation = generation
+        scanTask = Task {
             let waiting = try? await Self.waiting(
                 in: store, candidates: scan ? nil : Array(due.values), except: failed, pack: pack,
                 languages: configuredLanguages.isEmpty ? nil : configuredLanguages
             )
+            guard self.generation == generation, !stopped, !Task.isCancelled else { return }
+            scanTask = nil
             starting = false
-            guard !stopped else { return }
             guard let waiting else {
                 needsScan = true
                 return runAgainIfAsked()
@@ -199,6 +225,7 @@ public final class HistoryTextReader {
             items = try store.readItems().filter { !failed.contains($0.id) }
         }
         for item in store.needingText(items, reading: pack?.reading) {
+            try Task.checkCancellation()
             let job = TextReaderWire.Job(
                 id: item.id.uuidString, path: store.fileURL(for: item).path(percentEncoded: false),
                 pack: pack?.folder.path(percentEncoded: false), languages: languages
@@ -230,19 +257,22 @@ public final class HistoryTextReader {
         process.standardOutput = output
         process.standardError = FileHandle.nullDevice
         let (exited, exiting) = AsyncStream.makeStream(of: Int32.self)
+        let lease = resources.acquire(.helperProcess)
         process.terminationHandler = { process in
+            lease.end()
             exiting.yield(process.terminationStatus)
             exiting.finish()
         }
         do {
             try process.run()
         } catch {
+            lease.end()
             for (item, _) in sent.values { putBack(item) }
             Log.history.error("The text reader didn't start: \(Log.kind(of: error), privacy: .public), \(error.localizedDescription, privacy: .private)")
             return runAgainIfAsked()
         }
         let run = Run(
-            process: process, priority: priority, lease: ActiveResources.shared.acquire(.helperProcess), reading: pack?.reading, sent: sent, order: order
+            process: process, priority: priority, generation: generation, pack: pack, sent: sent, order: order
         )
         self.run = run
         reading = sent.count
@@ -259,11 +289,15 @@ public final class HistoryTextReader {
             try? writer.close()
         }
         // Every answer is taken before the run counts as over: the reader can exit before the last lines are read.
-        let reader = output.fileHandleForReading
+        observeAnswers(from: output.fileHandleForReading, exited: exited, in: run)
+    }
+
+    private func observeAnswers(from reader: FileHandle, exited: AsyncStream<Int32>, in run: Run) {
         Task { [weak self] in
             do {
                 for try await line in reader.bytes.lines {
                     self?.received(line, in: run)
+                    if run.sent.isEmpty || self?.generation != run.generation { break }
                 }
             } catch {}
             var status: Int32 = -1
@@ -274,11 +308,7 @@ public final class HistoryTextReader {
 
     private func armWatchdog(for run: Run) {
         run.watchdog?.cancel()
-        guard !run.sent.isEmpty else {
-            run.watchdog = nil
-            return
-        }
-        let timeout = Self.itemTimeout
+        let timeout = run.sent.isEmpty ? exitTimeout : Self.itemTimeout
         run.watchdog = Task { [weak self, weak run] in
             try? await Task.sleep(for: timeout)
             guard !Task.isCancelled, let self, let run, self.run === run, !run.stopped else { return }
@@ -298,7 +328,8 @@ public final class HistoryTextReader {
     }
 
     private func received(_ line: String, in run: Run) {
-        guard let result = try? JSONDecoder().decode(TextReaderWire.Answer.self, from: Data(line.utf8)),
+        guard self.run === run, generation == run.generation,
+              let result = try? JSONDecoder().decode(TextReaderWire.Answer.self, from: Data(line.utf8)),
               let (item, stamp) = run.sent.removeValue(forKey: result.id)
         else { return }
         reading = run.sent.count
@@ -314,7 +345,9 @@ public final class HistoryTextReader {
         if let text = result.text {
             attempts[item.id] = nil
             do {
-                try store.setText(text, of: item, readFrom: stamp, reading: run.reading)
+                let invalid = result.invalidPack != nil && result.invalidPack == run.folder?.path(percentEncoded: false)
+                try store.setText(text, of: item, readFrom: stamp, reading: invalid ? nil : run.reading)
+                if invalid, let folder = run.folder { onInvalidPack?(folder) }
                 onRead?(item.id)
             } catch {
                 putBack(item)
@@ -332,7 +365,6 @@ public final class HistoryTextReader {
         run.watchdog?.cancel()
         run.watchdog = nil
         self.run = nil
-        run.lease.end()
         Log.history.notice("The text reader finished with status \(status, privacy: .public)")
         // It stopped partway: the first capture it hadn't answered for is the one it had, which counts as a try; the
         // ones after it were never tried, and are sent again at the next reading.

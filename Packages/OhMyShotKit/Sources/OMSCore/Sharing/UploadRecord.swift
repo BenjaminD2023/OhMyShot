@@ -17,6 +17,7 @@ public struct UploadRecord: Codable, Identifiable, Equatable, Sendable {
     public var destinationName: String
     /// `S3`, `WebDAV` or `Custom HTTP`.
     public var destinationKind: String
+    public let storageIdentity: UploadStorageIdentity?
     public var link: URL
     public var deletionURL: URL?
     /// When a presigned link stops working; nil for a link that does not expire.
@@ -40,6 +41,7 @@ public struct UploadRecord: Codable, Identifiable, Equatable, Sendable {
         destinationID = destination.id
         destinationName = destination.name
         destinationKind = destination.kindName
+        storageIdentity = destination.storageIdentity
         link = result.link
         deletionURL = result.deletionURL
         expiresAt = result.expiresAt
@@ -59,7 +61,7 @@ public struct UploadRecord: Codable, Identifiable, Equatable, Sendable {
     }
 
     public var removal: Removal? {
-        if remoteKey != nil { return .request }
+        if remoteKey != nil, storageIdentity != nil { return .request }
         if let deletionURL { return .openAddress(deletionURL) }
         return nil
     }
@@ -129,7 +131,8 @@ public final class UploadRecordStore {
     @discardableResult
     public func forgetDeleted(_ record: UploadRecord) -> [UploadRecord] {
         let gone = records.filter {
-            $0.id == record.id || (record.remoteKey != nil && $0.destinationID == record.destinationID && $0.remoteKey == record.remoteKey)
+            $0.id == record.id || (record.remoteKey != nil && record.storageIdentity != nil && $0.destinationID == record.destinationID
+                && $0.storageIdentity == record.storageIdentity && $0.remoteKey == record.remoteKey)
         }
         guard !gone.isEmpty else { return [] }
         records.removeAll { item in gone.contains { $0.id == item.id } }
