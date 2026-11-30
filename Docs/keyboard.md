@@ -65,13 +65,16 @@ After Space, or in a purpose that starts on windows:
 
 ## All-In-One
 
-Before an area is chosen:
+In Auto, All-In-One highlights the window under the pointer. Click to frame that window, or drag to frame a screen area. Space and the Auto button keep the selected purpose.
 
 | Key | What it does |
 | --- | --- |
-| A | Area: a plain capture, and lets go of Text, Scrolling, or Record. |
-| W | Opens the window chooser. |
-| Space | Points at a window to capture. |
+| A or Area | Locks selection to an area and clears Text, Scrolling, or Record. |
+| Auto | Restores automatic selection of windows and areas. |
+| W or Window | Opens the window chooser for screenshots or recording. With Text or Scrolling active, switches to choosing a window on screen. |
+| Space | In area selection, toggles between Auto and Area Only. In on-screen window selection, returns to the previous area mode. During a drag, moves the area. |
+| Tab, Shift-Tab | In Auto, cycle the windows under the pointer when at least two overlap there. Otherwise cycle the windows on the active display. |
+| Return | Frames the highlighted window or the windows selected with Shift-click. |
 | F | Captures the whole screen. |
 | O | Text: the next area is read and its text copied. |
 | S | Scrolling: the next area becomes a scrolling capture. |
@@ -92,6 +95,7 @@ Once an area is framed:
 | B | On a frozen screen, fits the area to the edges of what it holds, as Measure fits a box. |
 | B again, Command-Z | Put back the area as it was before B. |
 | Tab | Goes to the width and height, to type them. |
+| Delete, Space, W | Clear the frame and return to area selection, point at a window on screen, or open the window chooser, respectively. |
 | Q | Opens the next QR code's or barcode's card, when codes were found in the area. |
 | ? | Shows these keys. |
 | Escape | Ends an adjustment, then cancels. |

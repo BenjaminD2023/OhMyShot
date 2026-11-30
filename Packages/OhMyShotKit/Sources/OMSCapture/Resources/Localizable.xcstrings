@@ -659,6 +659,40 @@
         }
       }
     },
+    "Area only. Press Space or click Auto for automatic selection." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Solo área. Pulsa Espacio o haz clic en Automático para volver."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zone uniquement. Appuyez sur Espace ou cliquez sur Auto pour revenir à la sélection automatique."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "範囲のみ。Space キーを押すか「自動」をクリックすると自動選択に戻ります。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仅选区域。按空格键或点击“自动”返回自动选择。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "僅選區域。按空白鍵或點按「自動」返回自動選取。"
+          }
+        }
+      }
+    },
     "Area size" : {
       "localizations" : {
         "es" : {
@@ -2328,40 +2362,6 @@
         }
       }
     },
-    "Click a window or drag over an area, then choose what to do with it. Press W or Space to capture a window, F the whole screen, O to copy text, S for a scrolling capture, R to record, or M to measure. Press Escape to cancel." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Haz clic en una ventana o arrastra sobre un área y elige qué hacer con ella. Pulsa W o Espacio para capturar una ventana, F para toda la pantalla, O para copiar texto, S para una captura con desplazamiento, R para grabar o M para medir. Pulsa Escape para cancelar."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cliquez sur une fenêtre ou faites glisser le pointeur sur une zone, puis choisissez quoi en faire. Appuyez sur W ou Espace pour capturer une fenêtre, F pour tout l’écran, O pour copier du texte, S pour une capture défilante, R pour enregistrer ou M pour mesurer. Appuyez sur Échap pour annuler."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ウインドウをクリックするか範囲をドラッグして選択し、その範囲に対する操作を選んでください。Wキーまたはスペースバーでウインドウのキャプチャ、Fキーで画面全体、Oキーでテキストのコピー、Sキーでスクロールキャプチャ、Rキーで収録、Mキーで計測します。キャンセルするにはescキーを押します。"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "点按一个窗口或拖移选择一个区域，然后选择要对它执行的操作。按下 W 或空格键截取窗口，按 F 截取整个屏幕，按 O 拷贝文字，按 S 进行滚动截图，按 R 进行录制，按 M 进行测量。按下 Esc 键取消。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "按一下一個視窗或拖移選取一個區域，然後選擇要對它做什麼。按 W 或空白鍵擷取視窗、F 擷取整個螢幕、O 拷貝文字、S 進行捲動擷取、R 錄製，或 M 測量。按 Esc 鍵取消。"
-          }
-        }
-      }
-    },
     "Click a window to capture it (Space)" : {
       "localizations" : {
         "es" : {
@@ -3384,40 +3384,6 @@
         }
       }
     },
-    "Drag to capture an area (A)" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Arrastra para capturar un área (A)"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Faites glisser pour capturer une zone (A)"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ドラッグして範囲をキャプチャ（A）"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "拖移以截取区域（A）"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "拖移以擷取區域（A）"
-          }
-        }
-      }
-    },
     "Drag to capture an area, or press Space to capture a window." : {
       "localizations" : {
         "es" : {
@@ -3516,6 +3482,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "拖移以擷取區域。方向鍵可將角落移動一個像素，按住 Shift 則移動十個。按住 Shift 可保持形狀。按 Tab 鍵可輸入大小，或按空白鍵改為擷取視窗。按 Esc 鍵取消。"
+          }
+        }
+      }
+    },
+    "Drag to select an area. In Auto, you can also click a window. Press W to choose a window, F to capture the whole screen, O to copy text, S for a scrolling capture, R to record, or M to measure. Press Escape to cancel." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arrastra para seleccionar un área. En Automático también puedes hacer clic en una ventana. Pulsa W para seleccionar una ventana, F para capturar toda la pantalla, O para copiar texto, S para una captura con desplazamiento, R para grabar o M para medir. Pulsa Escape para cancelar."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Faites glisser pour sélectionner une zone. En mode Auto, vous pouvez aussi cliquer sur une fenêtre. Appuyez sur W pour choisir une fenêtre, F pour capturer tout l’écran, O pour copier le texte, S pour une capture défilante, R pour enregistrer ou M pour mesurer. Appuyez sur Échap pour annuler."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ドラッグして範囲を選択します。「自動」ではウインドウもクリックできます。W でウインドウを選択、F で全画面を撮影、O でテキストをコピー、S でスクロール撮影、R で録画、M で計測します。Esc でキャンセルします。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "拖动以选择区域。在“自动”模式下也可点击窗口。按 W 选择窗口，按 F 截取整个屏幕，按 O 复制文本，按 S 滚动截图，按 R 录制，按 M 测量。按 Esc 取消。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "拖曳以選取區域。在「自動」模式下也可點按視窗。按 W 選擇視窗，按 F 擷取整個螢幕，按 O 拷貝文字，按 S 捲動截圖，按 R 錄製，按 M 測量。按 Esc 取消。"
           }
         }
       }
@@ -4712,6 +4712,40 @@
         }
       }
     },
+    "Open the window chooser (W)" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abrir el selector de ventanas (W)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ouvrir le sélecteur de fenêtres (W)"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ウインドウ選択画面を開く（W）"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开窗口选择器（W）"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開啟視窗選擇器（W）"
+          }
+        }
+      }
+    },
     "Options" : {
       "localizations" : {
         "es" : {
@@ -5426,6 +5460,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "按 Return 鍵開始，然後捲動區域下方的內容。方向鍵可移動區域；按住 Option 則調整大小。Tab 鍵會移到以像素表示的寬度和高度欄位。按 Esc 鍵取消。"
+          }
+        }
+      }
+    },
+    "Press Space or A for area only. Use Tab to cycle windows and Return to choose." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pulsa Espacio o A para seleccionar solo un área. Usa Tab para recorrer las ventanas y Retorno para elegir."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Appuyez sur Espace ou A pour sélectionner uniquement une zone. Utilisez Tab pour parcourir les fenêtres et Retour pour en choisir une."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Space または A キーで範囲のみに切り替えます。Tab キーでウインドウを切り替え、Return キーで選択します。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按空格键或 A 仅选区域。按 Tab 切换窗口，按 Return 选择。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按空白鍵或 A 僅選區域。按 Tab 切換視窗，按 Return 選取。"
           }
         }
       }
@@ -6514,6 +6582,108 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "在螢幕上選取"
+          }
+        }
+      }
+    },
+    "Select a window on screen (W)" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seleccionar una ventana en pantalla (W)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choisir une fenêtre à l’écran (W)"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "画面上のウインドウを選択（W）"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在屏幕上选择窗口 (W)"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在螢幕上選擇視窗 (W)"
+          }
+        }
+      }
+    },
+    "Select only an area (A)" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seleccionar solo un área (A)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sélectionner uniquement une zone (A)"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "範囲のみを選択（A）"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仅选区域（A）"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "僅選區域（A）"
+          }
+        }
+      }
+    },
+    "Select windows or areas automatically (Space)" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seleccionar ventanas o áreas automáticamente (Espacio)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sélectionner automatiquement des fenêtres ou des zones (Espace)"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ウインドウまたは範囲を自動選択（Space）"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自动选择窗口或区域（空格键）"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自動選取視窗或區域（空白鍵）"
           }
         }
       }

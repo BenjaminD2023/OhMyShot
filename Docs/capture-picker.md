@@ -13,7 +13,7 @@ Unit coverage (`OverlayLoupeTests`) includes 1×/2× geometry, display edges, th
 
 ## Windows on other displays and Spaces
 
-**Window** is the single entry in Capture Area, Record Screen, and All-In-One. **W** opens the app preview chooser. Capture Window opens it directly, without first capturing or covering every display. Space keeps the quick, native-style interaction: point at a visible window and click it.
+**Window** or **W** opens the app preview chooser in Capture Area, Record Screen, and All-In-One. With Text or Scrolling active in All-In-One, both switch to choosing a window on screen. Capture Window opens the chooser directly, without first capturing or covering every display. In All-In-One, **Space** switches between Auto and Area Only while choosing an area. It returns to the previous area mode from on-screen window selection. **A** selects Area Only and clears the selected purpose. In Capture Area and Record Screen, **Space** switches between area and on-screen window selection.
 
 The chooser starts with the app that was in front. It shows one actual window preview and a horizontally scrollable strip of app icons. Click another app to preview its window. Only when that app has multiple windows does a window switcher appear; it remembers the last chosen window of each app. Capture / Record acts on the displayed target. The search button (or Command-F) reveals app/window search when needed. Left/Right switches apps. Return captures or records. Escape closes search first, then goes back to selection (or cancels a direct Capture Window); Back provides the same way out with the pointer.
 

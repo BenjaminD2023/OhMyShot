@@ -282,18 +282,13 @@ final class CaptureCoordinator {
                 }
                 return
             }
-            let window = overlay.window(framing: area)
-            let appName = window?.ownerName ?? app, windowTitle = window.map(\.title) ?? title
-            if let window {
+            if let frozen {
                 desktopHide?.release()
-                Task { await captureWindow(window, copiesToClipboard: copiesToClipboard, followUp: followUp, clipTo: display) }
-            } else if let frozen {
-                desktopHide?.release()
-                Task { await deliver(frozen, appName: appName, windowTitle: windowTitle, copiesToClipboard: copiesToClipboard, followUp: followUp) }
+                Task { await deliver(frozen, appName: app, windowTitle: title, copiesToClipboard: copiesToClipboard, followUp: followUp) }
             } else {
                 Task {
                     await captureArea(
-                        area, appName: appName, windowTitle: windowTitle, copiesToClipboard: copiesToClipboard,
+                        area, appName: app, windowTitle: title, copiesToClipboard: copiesToClipboard,
                         followUp: followUp, desktopHide: desktopHide
                     )
                 }

@@ -30,7 +30,10 @@ protocol OverlayViewDelegate: AnyObject {
     func overlayView(_ view: OverlayView, didChangeSelectedWindows targets: [WindowTarget])
     /// Keyboard cycling changed the hovered window; the controller mirrors it across all displays and moves focus.
     func overlayView(_ view: OverlayView, didCycleWindow target: WindowTarget?)
+    func overlayView(_ view: OverlayView, cycleAutomaticWindowBackward backward: Bool) -> Bool
+    func overlayView(_ view: OverlayView, confirmAutomaticWindowWith modifiers: NSEvent.ModifierFlags) -> Bool
     func overlayView(_ view: OverlayView, didSwitchTo mode: OverlayView.Mode)
+    func overlayViewDidRequestAutomaticSelection(_ view: OverlayView)
     func overlayViewDidRequestWindowPicker(_ view: OverlayView)
     func overlayViewDidCancel(_ view: OverlayView)
     /// A color taken at a point in global space (a click, Return, or C), with the keys held then; `keyboard`
@@ -79,7 +82,10 @@ extension OverlayViewDelegate {
     }
     func overlayView(_ view: OverlayView, didChangeSelectedWindows targets: [WindowTarget]) {}
     func overlayView(_ view: OverlayView, didCycleWindow target: WindowTarget?) {}
+    func overlayView(_ view: OverlayView, cycleAutomaticWindowBackward backward: Bool) -> Bool { false }
+    func overlayView(_ view: OverlayView, confirmAutomaticWindowWith modifiers: NSEvent.ModifierFlags) -> Bool { false }
     func overlayView(_ view: OverlayView, didChangeColorFormat format: ColorFormat) {}
+    func overlayViewDidRequestAutomaticSelection(_ view: OverlayView) {}
     func overlayViewDidRequestWindowPicker(_ view: OverlayView) {}
     func overlayViewDidRequestLastArea(_ view: OverlayView) {}
     func overlayViewDidResetDrag(_ view: OverlayView) {}
@@ -285,24 +291,8 @@ final class OverlayView: NSView {
             measure?.layer.removeFromSuperlayer()
             measure = nil
         }
-        // The bars first: the size reading and hint pill steer clear of them.
-        toolbar.isHidden = !showsToolbar
-        toolbar.alphaValue = 1
-        toolbar.showModes(isAllInOne)
-        let takesW = purpose == .screenshot || purpose == .record
-        toolbar.usesWindowPreview(takesW, takesW: takesW)
-        toolbar.markPurpose(nil)
-        toolbar.select(mode == .area ? .area : .window)
-        let normalizedDelay = selfTimerDelay.map { max($0, 1) }
-        self.selfTimerDelay = normalizedDelay
-        showsSelfTimerBar = showsToolbar && normalizedDelay != nil
-        if let normalizedDelay {
-            selfTimerBar.configure(selected: normalizedDelay)
-        }
-        selfTimerBar.isHidden = !showsSelfTimerBar
-        selfTimerBar.alphaValue = 1
-        layoutToolbar()
-        layoutSelfTimerBar()
+        // The size reading and hint pill steer clear of the bars.
+        configureToolbars(shown: showsToolbar, selfTimerDelay: selfTimerDelay)
         window?.invalidateCursorRects(for: self)
         updateHelp()
         putKeysAway()
@@ -325,31 +315,62 @@ final class OverlayView: NSView {
         }
     }
 
+    private func configureToolbars(shown: Bool, selfTimerDelay: Int?) {
+        toolbar.isHidden = !shown
+        toolbar.alphaValue = 1
+        toolbar.markAreaOnly(false)
+        toolbar.showModes(isAllInOne)
+        let takesW = purpose == .screenshot || purpose == .record
+        toolbar.markPurpose(nil)
+        toolbar.usesWindowPreview(takesW, allInOne: isAllInOne)
+        markSelection(window: false, areaOnly: toolbar.areaOnly)
+        let normalizedDelay = selfTimerDelay.map { max($0, 1) }
+        self.selfTimerDelay = normalizedDelay
+        showsSelfTimerBar = shown && normalizedDelay != nil
+        if let normalizedDelay {
+            selfTimerBar.configure(selected: normalizedDelay)
+        }
+        selfTimerBar.isHidden = !showsSelfTimerBar
+        selfTimerBar.alphaValue = 1
+        layoutToolbar()
+        layoutSelfTimerBar()
+    }
+
     /// The keys of what is being chosen, for VoiceOver's help and for ? to show: the purpose's while an area is chosen, and
-    /// choosing a window's (after Space, or for Capture Window) outside All-In-One, which says both in one.
+    /// while pointing at a window, the window controls.
     private func updateHelp() {
         var help: String
-        if mode == .window, !isAllInOne {
+        if mode == .window {
             help = String(localized: "Click a window to choose it, or press Tab to go through the windows and Return to choose one. Press Space to drag over an area instead. Press Escape to cancel.", bundle: .module)
         } else {
-            help = switch purpose {
-            case .text: String(localized: "Drag over text to copy it. Press Space to choose a window instead. Press Escape to cancel.", bundle: .module)
-            case .annotate: String(localized: "Drag over an area to mark it up. The arrow keys move the corner a pixel, ten with Shift. Hold Shift to keep its shape. Press Tab to type a size, or Space to choose a window instead. Press Escape to cancel.", bundle: .module)
-            case .screenshot where isAllInOne: String(localized: "Click a window or drag over an area, then choose what to do with it. Press W or Space to capture a window, F the whole screen, O to copy text, S for a scrolling capture, R to record, or M to measure. Press Escape to cancel.", bundle: .module)
-            case .screenshot: String(localized: "Drag to capture an area. The arrow keys move the corner a pixel, ten with Shift. Hold Shift to keep its shape. Press Tab to type a size, or Space to capture a window instead. Press Escape to cancel.", bundle: .module)
-            case .color: String(localized: "Click or press Return to copy the color under the crosshair; with Option, see it in every notation. Press Tab to switch notations. The arrow keys move the crosshair a pixel, ten with Shift. Press Escape to cancel.", bundle: .module)
-            case .measure: String(localized: "Point at something to measure it, or drag a box around it. Command-C copies the measurement, Return copies it and closes, F captures the screen with the measurement on it, and Tab switches between points and pixels. T cycles edge tolerance; plus and minus adjust it. The arrow keys move a pixel. Press Escape to cancel.", bundle: .module)
-            case .record: String(localized: "Drag over an area to record it, or click to record the whole screen. Press Space to choose a window instead. Press Escape to cancel.", bundle: .module)
-            case .scroll: String(localized: "Drag over the part that scrolls to capture all of it as one long picture. Press Space to choose a window instead. Press Escape to cancel.", bundle: .module)
-            }
+            help = areaSelectionHelp
             if snapsToText {
                 help = Sentences.joined(help, String(localized: "The selection’s edges snap to text; hold Command to place them freely.", bundle: .module))
             }
+        }
+        if isAllInOne, mode == .area {
+            let selectionKeys = toolbar.areaOnly
+                ? String(localized: "Area only. Press Space or click Auto for automatic selection.", bundle: .module)
+                : String(localized: "Press Space or A for area only. Use Tab to cycle windows and Return to choose.", bundle: .module)
+            help = Sentences.joined(help, selectionKeys)
         }
         if selfTimerDelay != nil {
             help = Sentences.joined(help, String(localized: "Press D or 1–5 to change the Self-Timer delay for this capture.", bundle: .module))
         }
         setAccessibilityHelp(help)
+    }
+
+    private var areaSelectionHelp: String {
+        switch purpose {
+        case .text: String(localized: "Drag over text to copy it. Press Space to choose a window instead. Press Escape to cancel.", bundle: .module)
+        case .annotate: String(localized: "Drag over an area to mark it up. The arrow keys move the corner a pixel, ten with Shift. Hold Shift to keep its shape. Press Tab to type a size, or Space to choose a window instead. Press Escape to cancel.", bundle: .module)
+        case .screenshot where isAllInOne: String(localized: "Drag to select an area. In Auto, you can also click a window. Press W to choose a window, F to capture the whole screen, O to copy text, S for a scrolling capture, R to record, or M to measure. Press Escape to cancel.", bundle: .module)
+        case .screenshot: String(localized: "Drag to capture an area. The arrow keys move the corner a pixel, ten with Shift. Hold Shift to keep its shape. Press Tab to type a size, or Space to capture a window instead. Press Escape to cancel.", bundle: .module)
+        case .color: String(localized: "Click or press Return to copy the color under the crosshair; with Option, see it in every notation. Press Tab to switch notations. The arrow keys move the crosshair a pixel, ten with Shift. Press Escape to cancel.", bundle: .module)
+        case .measure: String(localized: "Point at something to measure it, or drag a box around it. Command-C copies the measurement, Return copies it and closes, F captures the screen with the measurement on it, and Tab switches between points and pixels. T cycles edge tolerance; plus and minus adjust it. The arrow keys move a pixel. Press Escape to cancel.", bundle: .module)
+        case .record: String(localized: "Drag over an area to record it, or click to record the whole screen. Press Space to choose a window instead. Press Escape to cancel.", bundle: .module)
+        case .scroll: String(localized: "Drag over the part that scrolls to capture all of it as one long picture. Press Space to choose a window instead. Press Escape to cancel.", bundle: .module)
+        }
     }
 
     /// Hands the view this display's captured frame, which the magnifier enlarges. In freeze mode the
@@ -415,7 +436,7 @@ final class OverlayView: NSView {
         selectedWindows = []
         highlightedWindow = nil
         selection.reset()
-        toolbar.select(mode == .area ? .area : .window)
+        markSelection(window: false, areaOnly: toolbar.areaOnly)
         updateHelp()
         withoutAnimation {
             updateSelectionLayers()
@@ -508,6 +529,9 @@ final class OverlayView: NSView {
     }
 
     var debugToolbarFrame: CGRect { toolbar.frame }
+    var debugToolbarChoices: Set<AllInOneBar.Choice> { toolbar.onChoices }
+    var debugAreaOnly: Bool { toolbar.areaOnly }
+    func debugClickToolbar(_ choice: AllInOneBar.Choice) { toolbar.debugClick(choice) }
 
     var debugSelfTimerBarFrame: CGRect? {
         (!selfTimerBar.isHidden && selfTimerBar.alphaValue > 0) ? selfTimerBar.frame : nil
@@ -638,7 +662,7 @@ final class OverlayView: NSView {
         transientContent.isHidden = mode != .area
         toolbar.isHidden = !showsToolbar
         toolbar.alphaValue = 1
-        toolbar.select(mode == .area ? .area : .window)
+        markSelection(window: false, areaOnly: toolbar.areaOnly)
         showsSelfTimerBar = showsToolbar && selfTimerDelay != nil
         selfTimerBar.isHidden = !showsSelfTimerBar
         selfTimerBar.alphaValue = 1
@@ -1106,8 +1130,7 @@ final class OverlayView: NSView {
         case 51 where isDraggingSelection && mode == .area, 117 where isDraggingSelection && mode == .area:
             delegate?.overlayViewDidResetDrag(self)
         case 49 where !picks:
-            // While dragging, Space moves the selection; before a drag it switches between capturing a
-            // region and capturing a window, as in macOS's own screenshot tool.
+            // While dragging, Space moves the selection. Otherwise it changes the selection mode.
             delegate?.overlayView(self, didPressSpace: event.isARepeat)
         // A case's `where` binds only its last pattern, so these test the purpose inside: as `case 36, 76 where
         // purpose == .color`, Return picked a color in every overlay (Measure's Return copied a color, a frozen
@@ -1126,36 +1149,7 @@ final class OverlayView: NSView {
             }
             delegate?.overlayView(self, didNudge: CGVector(dx: direction.dx * step, dy: direction.dy * step))
         case 36, 76: // Return, and Enter on the keypad
-            if mode == .area, isAllInOne, purpose == .screenshot, !isDraggingSelection, !selectedWindows.isEmpty {
-                delegate?.overlayView(self, didSelectWindows: selectedWindows, modifiers: event.modifierFlags.subtracting(.shift))
-                return
-            }
-            if mode == .window {
-                if !selectedWindows.isEmpty {
-                    if selectedWindows.count == 1 {
-                        delegate?.overlayView(self, didSelectWindow: selectedWindows[0], modifiers: event.modifierFlags)
-                    } else {
-                        delegate?.overlayView(self, didSelectWindows: selectedWindows, modifiers: event.modifierFlags)
-                    }
-                    return
-                }
-                if let element = pickedElement {
-                    delegate?.overlayView(self, didSelectElement: element.frame, modifiers: event.modifierFlags)
-                    return
-                }
-                if let hoveredWindow {
-                    delegate?.overlayView(self, didSelectWindow: hoveredWindow, modifiers: event.modifierFlags)
-                    return
-                }
-            }
-            switch purpose {
-            case .color:
-                if let pointer { delegate?.overlayView(self, didPickColorAt: global(pointer), modifiers: event.modifierFlags, keyboard: true) }
-            case .measure:
-                if let text = measure?.measurement { delegate?.overlayView(self, didCopyMeasurement: text, ending: true) }
-            case .screenshot, .text, .annotate, .record, .scroll:
-                super.keyDown(with: event)
-            }
+            confirmSelection(with: event)
         case 48 where purpose == .color:
             let all = ColorFormat.allCases
             if let index = all.firstIndex(of: colorFormat) {
@@ -1167,6 +1161,10 @@ final class OverlayView: NSView {
             if let measure { delegate?.overlayView(self, didChangeUnit: measure.unit.toggled) }
         case 48 where mode == .window && !windows.isEmpty:
             cycleWindow(backward: event.modifierFlags.contains(.shift))
+        case 48 where mode == .area && isAllInOne && !isDraggingSelection:
+            if delegate?.overlayView(self, cycleAutomaticWindowBackward: event.modifierFlags.contains(.shift)) != true {
+                super.keyDown(with: event)
+            }
         case 48 where mode == .area && purpose.opensSizeControl(allInOne: isAllInOne):
             // Tab frames the area for a size typed and a shape kept; the drag itself needs none of this.
             delegate?.overlayViewDidRequestSizing(self)
@@ -1182,7 +1180,7 @@ final class OverlayView: NSView {
                 if let imprint = measure?.imprint { delegate?.overlayView(self, didCaptureMeasurement: imprint.measurement, of: imprint.frame) }
             } else if isAllInOne, !event.modifierFlags.contains(.command), let choice = character.flatMap(AllInOneBar.Choice.init(key:)) {
                 // All-In-One's letters, before an area is chosen: A, W, and F, O, S, R, and M, as the bar has them.
-                toolbarChose(choice)
+                if choice != .area || !event.isARepeat { toolbarChose(choice) }
             } else if character == "l", !event.modifierFlags.contains(.command), mode == .area, !isDraggingSelection,
                       purpose.recallsLastArea {
                 delegate?.overlayViewDidRequestLastArea(self)
@@ -1194,6 +1192,43 @@ final class OverlayView: NSView {
                 super.keyDown(with: event)
             }
         }
+    }
+
+    private func confirmSelection(with event: NSEvent) {
+        if confirmAutomaticSelection(with: event.modifierFlags) || confirmWindowSelection(with: event.modifierFlags) { return }
+        switch purpose {
+        case .color:
+            if let pointer { delegate?.overlayView(self, didPickColorAt: global(pointer), modifiers: event.modifierFlags, keyboard: true) }
+        case .measure:
+            if let text = measure?.measurement { delegate?.overlayView(self, didCopyMeasurement: text, ending: true) }
+        case .screenshot, .text, .annotate, .record, .scroll:
+            super.keyDown(with: event)
+        }
+    }
+
+    private func confirmAutomaticSelection(with modifiers: NSEvent.ModifierFlags) -> Bool {
+        guard mode == .area, isAllInOne, !isDraggingSelection else { return false }
+        if purpose == .screenshot, !selectedWindows.isEmpty {
+            delegate?.overlayView(self, didSelectWindows: selectedWindows, modifiers: modifiers.subtracting(.shift))
+            return true
+        }
+        return delegate?.overlayView(self, confirmAutomaticWindowWith: modifiers) == true
+    }
+
+    private func confirmWindowSelection(with modifiers: NSEvent.ModifierFlags) -> Bool {
+        guard mode == .window else { return false }
+        if selectedWindows.count == 1 {
+            delegate?.overlayView(self, didSelectWindow: selectedWindows[0], modifiers: modifiers)
+        } else if !selectedWindows.isEmpty {
+            delegate?.overlayView(self, didSelectWindows: selectedWindows, modifiers: modifiers)
+        } else if let element = pickedElement {
+            delegate?.overlayView(self, didSelectElement: element.frame, modifiers: modifiers)
+        } else if let hoveredWindow {
+            delegate?.overlayView(self, didSelectWindow: hoveredWindow, modifiers: modifiers)
+        } else {
+            return false
+        }
+        return true
     }
 
     /// ⌘C copies the ruler's measurement; the overlay stays for the next one. Any ⌘ key first puts away the keys ? showed,
@@ -1289,8 +1324,7 @@ final class OverlayView: NSView {
     /// Marks what All-In-One's next area is for on the bar; nil for a plain capture.
     func markPurpose(_ choice: AllInOneBar.Choice?) {
         toolbar.markPurpose(choice)
-        let takesW = purpose == .screenshot || purpose == .record
-        toolbar.usesWindowPreview(takesW && choice != .text && choice != .scroll, takesW: takesW)
+        toolbar.usesWindowPreview(purpose == .screenshot || purpose == .record, allInOne: isAllInOne)
         layoutToolbar()
         layoutSelfTimerBar()
     }
@@ -1306,6 +1340,19 @@ final class OverlayView: NSView {
         if changed {
             VoiceOver.announce(String(localized: "Self-Timer: \(clamped) seconds", bundle: .module), from: self)
             delegate?.overlayView(self, didChangeSelfTimerDelay: clamped)
+        }
+    }
+
+    func markSelection(window: Bool, areaOnly: Bool) {
+        let locksArea = areaOnly && mode == .area
+        if isAllInOne, mode == .area, !locksArea {
+            toolbar.select(.auto, highlightingWindow: window)
+        } else {
+            toolbar.select(mode == .window ? .window : .area)
+        }
+        if locksArea != toolbar.areaOnly {
+            toolbar.markAreaOnly(locksArea)
+            updateHelp()
         }
     }
 
@@ -1347,9 +1394,10 @@ final class OverlayView: NSView {
             return
         }
         switch choice {
+        case .auto where isAllInOne:
+            delegate?.overlayViewDidRequestAutomaticSelection(self)
         case .area where isAllInOne:
             // All-In-One's Area is a plain capture of an area: whatever the next area was for is let go.
-            if mode != .area { delegate?.overlayView(self, didSwitchTo: .area) }
             delegate?.overlayView(self, didChooseMode: .screenshot(nil))
         case .area where mode != .area:
             delegate?.overlayView(self, didSwitchTo: .area)
