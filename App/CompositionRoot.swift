@@ -17,6 +17,9 @@ final class CompositionRoot {
     // Read legacy installation markers before start() installs this launch's default shortcuts.
     private let onboardingProgress = OnboardingProgress()
     let settings = SettingsStore()
+    let customShortcuts = CustomCaptureShortcutStore()
+    /// Per-capture export/clipboard overrides retained while a custom shortcut's Quick Access card is open.
+    var captureOutputProfiles: [UUID: ScreenshotFiles.OutputProfile] = [:]
     private(set) lazy var usageTelemetry = UsageTelemetry.production(settings: settings)
     let permissions = PermissionCenter()
     let displays = DisplayTopology()
@@ -209,7 +212,7 @@ final class CompositionRoot {
     }()
     /// The replay (macOS 27), kept as any object: a stored property can't be of a type this macOS may lack.
     private(set) var replayStorage: AnyObject?
-    private let hotkeys: HotkeyCenter
+    let hotkeys: HotkeyCenter
     let urlScheme: String
     private(set) var statusItem: StatusItemController?
     /// Release builds' updates; nil in builds without a feed, until a debug hook starts one against a feed of its own.
@@ -229,7 +232,7 @@ final class CompositionRoot {
     var historyWindow: HistoryWindowController?
     /// Combine into Collage's window, while it is open.
     var collageWindow: CollageWindowController?
-    private var observations: [Task<Void, Never>] = []
+    var observations: [Task<Void, Never>] = []
     /// Vision's text models, compiled again in the background once a cleaner or a macOS update takes them.
     private var textModelWarmup: TextModelWarmup?
     /// How long captures stay: as Keep Captures says, and with history off, as long as something holds them.
@@ -312,10 +315,7 @@ final class CompositionRoot {
         self.statusItem = statusItem
         automation = makeAutomationController()
 
-        hotkeys.installDefaultShortcutsIfNeeded()
-        hotkeys.activate { [weak self] shortcut in
-            self?.handle(shortcut, from: .hotkey)
-        }
+        startHotkeys()
 
         let settings = settings
         observations.append(Task {
@@ -396,8 +396,8 @@ final class CompositionRoot {
             }
         })
 
-        captures.onCaptured = { [weak self] item in
-            self?.runWithoutUpdateReminder { self?.didCapture(item) }
+        captures.onCaptured = { [weak self] item, forceQuickAccess in
+            self?.runWithoutUpdateReminder { self?.didCapture(item, forceQuickAccess: forceQuickAccess) }
         }
         recordings.onRecorded = { [weak self] item in
             self?.runWithoutUpdateReminder { self?.didCapture(item) }
@@ -422,7 +422,7 @@ final class CompositionRoot {
             self?.retention.releaseIfUnheld(id)
             self?.retryUpdateReminderAfterActivity()
         }
-        captures.uploadKept = { [weak self] entry in self?.uploadKept(entry) }
+        captures.uploadKept = { [weak self] entry, output in self?.uploadKept(entry, output: output) }
         recordings.uploadKept = { [weak self] entry in self?.uploadKept(entry) }
         captures.saveFailed = { [weak self] failure, id in self?.showSaveFailure(failure, onCardOf: id) }
         recordings.saveFailed = { [weak self] failure, id in self?.showSaveFailure(failure, onCardOf: id) }
@@ -895,6 +895,7 @@ final class CompositionRoot {
     func makeSettingsWindow() -> SettingsWindowController {
         let controller = SettingsWindowController(dependencies: SettingsDependencies(
             settings: settings,
+            customShortcuts: customShortcuts,
             permissions: permissions,
             urlScheme: urlScheme,
             relaunch: { Relauncher.relaunch() },

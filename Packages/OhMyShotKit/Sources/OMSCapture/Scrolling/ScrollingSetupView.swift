@@ -14,9 +14,12 @@ final class ScrollingSetupView: AreaSetupView<ScrollingBar> {
 
     /// The area in global points.
     private(set) var area: CGRect
+    /// Optional locked aspect ratio for custom scrolling capture shortcuts.
+    private let ratio: AspectRatio?
 
-    init(display: DisplayInfo, area: CGRect) {
+    init(display: DisplayInfo, area: CGRect, ratio: AspectRatio? = nil) {
         self.area = area
+        self.ratio = ratio
         super.init(display: display, bar: ScrollingBar())
         bar.onStart = { [weak self] in self?.start(autoScrolls: false) }
         bar.onAutoScroll = { [weak self] in self?.start(autoScrolls: true) }
@@ -44,6 +47,8 @@ final class ScrollingSetupView: AreaSetupView<ScrollingBar> {
     }
 
     override var adjustableArea: CGRect? { area }
+
+    override var keptRatio: CGFloat? { ratio?.value }
 
     override func areaAdjusted(_ area: CGRect) {
         self.area = area

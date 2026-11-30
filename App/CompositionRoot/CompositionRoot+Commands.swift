@@ -82,21 +82,10 @@ extension CompositionRoot {
         }
         // Pressing the active capture mode's shortcut again toggles the overlay off; pressing a different capture
         // shortcut switches straight to the new mode without requiring Escape first.
-        let trackerKey = ObjectIdentifier(self)
-        if overlay.isActive {
-            let previous = OverlayShortcutTracker.active[trackerKey]
-            // Preserve unsaved marks when another capture hotkey fires during in-place annotation.
-            if overlay.annotationDisplay != nil {
-                captures.inPlaceView?.openInEditorIfMarked()
-            }
-            overlay.cancel()
-            OverlayShortcutTracker.active[trackerKey] = nil
-            if previous == shortcut {
-                if keepsLauncherOpen { statusItem?.dismissLauncher() }
-                return
-            }
+        if handleActiveOverlaySwitch(for: .builtIn(shortcut), opensOverlay: Self.opensOverlay(shortcut)) {
+            if keepsLauncherOpen { statusItem?.dismissLauncher() }
+            return
         }
-        OverlayShortcutTracker.active[trackerKey] = Self.opensOverlay(shortcut) ? shortcut : nil
         switch shortcut {
         case .captureArea:
             captures.captureArea(includingLauncherWindowID: launcherWindowID)
@@ -157,6 +146,124 @@ extension CompositionRoot {
         default:
             Log.hotkeys.notice("Not available yet: \(shortcut.rawValue, privacy: .public)")
         }
+    }
+
+    func startHotkeys() {
+        hotkeys.installDefaultShortcutsIfNeeded()
+        hotkeys.activate { [weak self] shortcut in
+            self?.handle(shortcut, from: .hotkey)
+        }
+        hotkeys.syncCustomShortcuts(customShortcuts.shortcuts.map(\.id)) { [weak self] id in
+            self?.handleCustomShortcut(id: id, from: .hotkey)
+        }
+        captures.onDeliveryProfile = { [weak self] id, profile in
+            self?.captureOutputProfiles[id] = profile
+        }
+        observations.append(Task { [weak self] in
+            guard let self else { return }
+            for await ids in Observations({ self.customShortcuts.shortcuts.map(\.id) }) {
+                self.hotkeys.syncCustomShortcuts(ids)
+            }
+        })
+    }
+
+    /// Runs a user-defined custom capture shortcut with its per-shortcut overrides applied over global settings.
+    func handleCustomShortcut(id: UUID, from source: UsageTelemetry.Source) {
+        guard let preset = customShortcuts.shortcut(id: id) else { return }
+        let options = preset.resolved(with: settings)
+        let keepsLauncherOpen = preset.mode.keepsLauncherOpen(annotate: options.annotate)
+        let launcherWindowID = keepsLauncherOpen ? statusItem?.launcherWindowID : nil
+        if !keepsLauncherOpen { statusItem?.dismissLauncher() }
+        Log.signposter.emitEvent("hotkey")
+        Log.hotkeys.notice("hotkey.custom.\(preset.mode.rawValue, privacy: .public)")
+        recordCustomUse(mode: preset.mode, from: source)
+        quickAccess.dismissFirstCaptureHint()
+        guard canStartCustomShortcut(preset, options: options) else {
+            if keepsLauncherOpen { statusItem?.dismissLauncher() }
+            return
+        }
+        dispatchCustomShortcut(preset, options: options, launcherWindowID: launcherWindowID)
+    }
+
+    private func canStartCustomShortcut(_ preset: CustomCaptureShortcut, options: ResolvedCaptureOptions) -> Bool {
+        permissions.refresh([.screenRecording])
+        guard permissions.status(of: .screenRecording) == .granted else {
+            usageTelemetry?.record(.permissionBlocked)
+            showOnboarding()
+            return false
+        }
+        if handleActiveOverlaySwitch(for: .custom(preset.id), opensOverlay: preset.mode.opensOverlay) {
+            return false
+        }
+        if options.explicitlyUploads, !uploads.canUpload {
+            uploads.tellNoDestination()
+            return false
+        }
+        return true
+    }
+
+    private func dispatchCustomShortcut(
+        _ preset: CustomCaptureShortcut, options: ResolvedCaptureOptions, launcherWindowID: CGWindowID?
+    ) {
+        let followUp = CaptureFollowUp(options: options)
+        switch preset.mode {
+        case .area:
+            dispatchAreaCustomShortcut(options: options, followUp: followUp, launcherWindowID: launcherWindowID)
+        case .fullscreen:
+            captures.captureFullscreen(followUp: followUp)
+        case .window:
+            captures.captureWindow(followUp: followUp)
+        case .previousArea:
+            captures.capturePreviousArea(followUp: followUp)
+        case .scrolling:
+            scrolling.begin(options: options, doneKeys: hotkeys.keys(forCustomShortcut: preset.id))
+        case .allInOne:
+            captures.allInOne(options: options)
+        case .selfTimer:
+            captures.selfTimer(cancelKeys: hotkeys.keys(forCustomShortcut: preset.id), followUp: followUp)
+        }
+    }
+
+    private func dispatchAreaCustomShortcut(
+        options: ResolvedCaptureOptions, followUp: CaptureFollowUp, launcherWindowID: CGWindowID?
+    ) {
+        if options.annotate == .inPlace {
+            captures.annotateArea(options: options)
+        } else {
+            captures.captureArea(followUp: followUp, includingLauncherWindowID: launcherWindowID)
+        }
+    }
+
+    private func recordCustomUse(mode: CustomCaptureShortcut.Mode, from source: UsageTelemetry.Source) {
+        let feature = switch mode {
+        case .area: "captureArea"
+        case .fullscreen: "captureFullscreen"
+        case .window: "captureWindow"
+        case .previousArea: "capturePreviousArea"
+        case .scrolling: "scrollingCapture"
+        case .allInOne: "allInOne"
+        case .selfTimer: "selfTimer"
+        }
+        recordUse(of: feature, from: source)
+    }
+
+    /// Cancels an active overlay when another shortcut fires; returns true if pressing the same shortcut toggled it off.
+    private func handleActiveOverlaySwitch(for trigger: OverlayShortcutTracker.Trigger, opensOverlay: Bool) -> Bool {
+        let trackerKey = ObjectIdentifier(self)
+        if overlay.isActive {
+            let previous = OverlayShortcutTracker.active[trackerKey]
+            // Preserve unsaved marks when another capture hotkey fires during in-place annotation.
+            if overlay.annotationDisplay != nil {
+                captures.inPlaceView?.openInEditorIfMarked()
+            }
+            overlay.cancel()
+            OverlayShortcutTracker.active[trackerKey] = nil
+            if previous == trigger {
+                return true
+            }
+        }
+        OverlayShortcutTracker.active[trackerKey] = opensOverlay ? trigger : nil
+        return false
     }
 
     /// Counts a feature's use in usage data, unless running it now only stops what it started: a recording or its
@@ -396,7 +503,12 @@ extension CompositionRoot {
 /// toggles it off while pressing another capture shortcut switches directly to the new mode.
 @MainActor
 private enum OverlayShortcutTracker {
-    static var active: [ObjectIdentifier: CaptureShortcut] = [:]
+    enum Trigger: Equatable {
+        case builtIn(CaptureShortcut)
+        case custom(UUID)
+    }
+
+    static var active: [ObjectIdentifier: Trigger] = [:]
 }
 
 extension AutomationCommand {

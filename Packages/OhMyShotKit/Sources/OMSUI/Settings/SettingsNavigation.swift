@@ -252,7 +252,15 @@ extension SettingsTab {
                 ], keywords: String(localized: "SEARCH_KEYWORDS_RECENT_UPLOADS", defaultValue: "upload history, links, uploaded files", bundle: .module)),
             ]
         case .shortcuts:
-            CaptureShortcut.allCases.filter(\.isAvailable).map { SettingsSearchRow($0.title) }
+            [
+                SettingsSearchRow(String(localized: "Custom shortcuts", bundle: .module), terms: [
+                    String(localized: "New Capture Shortcut…", bundle: .module),
+                ], keywords: String(
+                    localized: "SEARCH_KEYWORDS_CUSTOM_SHORTCUTS",
+                    defaultValue: "custom capture, per shortcut, override, fixed size, preset, workflow",
+                    bundle: .module
+                )),
+            ] + CaptureShortcut.allCases.filter(\.isAvailable).map { SettingsSearchRow($0.title) }
         case .automation:
             [
                 SettingsSearchRow(String(localized: "URL scheme", bundle: .module), terms: [

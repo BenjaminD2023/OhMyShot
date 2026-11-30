@@ -32,15 +32,26 @@ final class ScreenshotFiles {
         Task.detached(priority: .background) { ExportedFiles.removeOld() }
     }
 
+    /// Output settings paired with clipboard format for a single capture or custom shortcut.
+    struct OutputProfile: Equatable, Sendable {
+        var output: ScreenshotOutput
+        var clipboardFormat: ClipboardFormat
+    }
+
     /// How screenshots are written now.
     var output: ScreenshotOutput { settings.screenshotOutput }
+
+    /// The current global output and clipboard settings together.
+    var defaultProfile: OutputProfile {
+        OutputProfile(output: output, clipboardFormat: settings.clipboardFormat)
+    }
 
     /// Makes the copy a drag will hand over, off the main actor and before anyone drags: when Settings change the file
     /// (another format, 1×, sRGB, a border), a drag converts on the main actor between two frames otherwise, 36–154 ms
     /// for a full-screen capture (Docs/perf.md › Main-thread work after a capture). Nothing to do while Settings leave
     /// captures as they are.
-    func prepareHandOver(_ url: URL, scale: Double?) {
-        let output = output
+    func prepareHandOver(_ url: URL, scale: Double?, output overrideOutput: ScreenshotOutput? = nil) {
+        let output = overrideOutput ?? output
         guard !output.isUnchanged, ExportedFiles.isPicture(url) else { return }
         // A copy is made for every capture now, dragged or not: the old ones go as they do after a drag.
         sweepConvertedCopies()
@@ -128,9 +139,9 @@ final class ScreenshotFiles {
     /// Saves a copy of a capture to the export folder: a screenshot as `saveScreenshot` saves it, asking for the name
     /// first when Settings say so and `asks` is true (a save nobody waits at, as a card's closing by itself or Save All
     /// is, passes false); a recording as `saveRecording` does.
-    func saveCapture(fileAt url: URL, asks: Bool = true) async -> SaveOutcome {
+    func saveCapture(fileAt url: URL, asks: Bool = true, output overrideOutput: ScreenshotOutput? = nil) async -> SaveOutcome {
         guard ExportedFiles.isPicture(url) else { return saveRecording(fileAt: url) }
-        return await saveScreenshot(fileAt: url, asks: asks)
+        return await saveScreenshot(fileAt: url, asks: asks, output: overrideOutput)
     }
 
     /// Saves a copy of a recording's file, or any file that is no screenshot, to the export folder, under the file's
@@ -162,9 +173,9 @@ final class ScreenshotFiles {
 
     /// Asks where to save a copy of a capture. A screenshot is saved in the format of the name typed, else the one
     /// Settings choose; a recording as the kind of file it is.
-    func saveCaptureAs(fileAt url: URL) async -> SaveOutcome {
+    func saveCaptureAs(fileAt url: URL, output overrideOutput: ScreenshotOutput? = nil) async -> SaveOutcome {
         guard ExportedFiles.isPicture(url) else { return await saveRecordingAs(url) }
-        return await saveScreenshotAs(fileAt: url)
+        return await saveScreenshotAs(fileAt: url, output: overrideOutput)
     }
 
     /// Saves a screenshot to the export folder, in the format Settings choose and named from the pattern.
@@ -174,18 +185,23 @@ final class ScreenshotFiles {
     ///   - asks: asks for the name first, when Settings say to; a save nobody is waiting at (the URL API's, a
     ///     shortcut's) passes false.
     /// - Returns: where it went, that it was cancelled, or why it failed, which the caller shows.
-    func saveScreenshot(fileAt url: URL, entry: HistoryItem? = nil, scale: Double? = nil, picture: Picture? = nil, asks: Bool) async -> SaveOutcome {
+    func saveScreenshot(
+        fileAt url: URL, entry: HistoryItem? = nil, scale: Double? = nil, picture: Picture? = nil, asks: Bool,
+        output overrideOutput: ScreenshotOutput? = nil
+    ) async -> SaveOutcome {
         let entry = entry ?? history.item(forFileAt: url)
-        return await save(.file(url, picture), entry: entry, scale: scale ?? entry?.pixelsPerPoint, asks: asks)
+        return await save(.file(url, picture), entry: entry, scale: scale ?? entry?.pixelsPerPoint, asks: asks, output: overrideOutput)
     }
 
     /// The same for a picture that has no file of its own.
-    func saveScreenshot(_ picture: Picture, scale: Double?, asks: Bool) async -> SaveOutcome {
-        await save(.picture(picture), entry: nil, scale: scale, asks: asks)
+    func saveScreenshot(_ picture: Picture, scale: Double?, asks: Bool, output overrideOutput: ScreenshotOutput? = nil) async -> SaveOutcome {
+        await save(.picture(picture), entry: nil, scale: scale, asks: asks, output: overrideOutput)
     }
 
-    private func save(_ source: Source, entry: HistoryItem?, scale: Double?, asks: Bool) async -> SaveOutcome {
-        let output = output
+    private func save(
+        _ source: Source, entry: HistoryItem?, scale: Double?, asks: Bool, output overrideOutput: ScreenshotOutput? = nil
+    ) async -> SaveOutcome {
+        let output = overrideOutput ?? output
         // A capture left as it is, a PNG, is copied: what the history holds is what is saved.
         let copied: URL? = if case .file(let url, _) = source, output.isUnchanged { url } else { nil }
         let fileExtension = copied?.pathExtension ?? output.format.fileExtension
@@ -237,10 +253,10 @@ final class ScreenshotFiles {
     /// Asks where to save a screenshot and how, and saves it there. The panel opens in the export folder with the
     /// format and picture options Settings choose, which the person may change for this file; a name typed with
     /// another format's extension saves in that format. Says where it went, that it was cancelled, or why it failed.
-    func saveScreenshotAs(fileAt url: URL, entry: HistoryItem? = nil, scale: Double? = nil) async -> SaveOutcome {
+    func saveScreenshotAs(fileAt url: URL, entry: HistoryItem? = nil, scale: Double? = nil, output overrideOutput: ScreenshotOutput? = nil) async -> SaveOutcome {
         let entry = entry ?? history.item(forFileAt: url)
         let sourceFormat = ImageExporter.Format(fileExtension: url.pathExtension)
-        var offeredOutput = output
+        var offeredOutput = overrideOutput ?? output
         // A capture left as it is is offered as the kind of file it is.
         if offeredOutput.isUnchanged { offeredOutput.format = sourceFormat ?? .png }
         return await saveAs(.file(url, nil), entry: entry, scale: scale ?? entry?.pixelsPerPoint, offering: offeredOutput, sourceFormat: sourceFormat)
@@ -299,8 +315,8 @@ final class ScreenshotFiles {
     /// The file to hand to another app when a capture is dragged out of a card, History, the editor, or a pin, or shared:
     /// the capture's own when Settings leave it as it is, else a copy in the chosen format, made now (and kept, so a
     /// second drag is quick), or why that copy could not be made, and then nothing goes. A recording is its own file.
-    func fileToHandOver(_ url: URL, scale: Double? = nil) -> Result<URL, ExportFailure> {
-        let output = output
+    func fileToHandOver(_ url: URL, scale: Double? = nil, output overrideOutput: ScreenshotOutput? = nil) -> Result<URL, ExportFailure> {
+        let output = overrideOutput ?? output
         guard !output.isUnchanged, ExportedFiles.isPicture(url) else { return .success(url) }
         defer { sweepConvertedCopies() }
         let scale = scale ?? history.item(forFileAt: url)?.pixelsPerPoint
@@ -321,9 +337,9 @@ final class ScreenshotFiles {
     /// The same where nobody drags, for a capture whose bytes are in hand: an upload, which must not depend on the
     /// capture's file staying. Converted off the main actor; why it could not be, when the bytes are no picture or
     /// the copy cannot be written.
-    func exportedFile(forPictureData data: Data, named name: String, scale: Double?) async -> Result<URL, ExportFailure> {
+    func exportedFile(forPictureData data: Data, named name: String, scale: Double?, output overrideOutput: ScreenshotOutput? = nil) async -> Result<URL, ExportFailure> {
         defer { sweepConvertedCopies() }
-        return Self.logged(await ExportedFiles.handOver(pictureData: data, named: name, pixelsPerPoint: scale, output: output), "Converting", name)
+        return Self.logged(await ExportedFiles.handOver(pictureData: data, named: name, pixelsPerPoint: scale, output: overrideOutput ?? output), "Converting", name)
     }
 
     /// Logs a copy of `name` that could not be made to hand over, and passes the result on.
@@ -361,17 +377,18 @@ final class ScreenshotFiles {
 
     /// The fast paths retain their synchronous behavior for capture and automation callers.
     /// Nil means the picture needs asynchronous conversion.
-    private func copyImmediately(fileAt url: URL) -> Bool? {
+    private func copyImmediately(fileAt url: URL, profile overrideProfile: OutputProfile? = nil) -> Bool? {
         guard !HistoryStore.isRecording(url) else {
             PasteboardWriter.write(fileURL: url)
             // After the write, which the clipboard's change count then tells apart from a later copy.
             if let entry = history.item(forFileAt: url) { recordingCopied?(entry.id) }
             return true
         }
+        let profile = overrideProfile ?? defaultProfile
         // As it has always been: the capture's PNG, as it is. Non-PNG history files (JPEG/HEIC) fall through
         // to async PNG re-encoding so raw JPEG/HEIC bytes are never tagged as `public.png`.
         let isPNG = url.pathExtension.lowercased() == "png"
-        if isPNG, !output.changesPicture, settings.clipboardFormat == .pictureOnly {
+        if isPNG, !profile.output.changesPicture, profile.clipboardFormat == .pictureOnly {
             guard
                 let data = try? Data(contentsOf: url),
                 let source = CGImageSourceCreateWithData(data as CFData, nil),
@@ -386,14 +403,17 @@ final class ScreenshotFiles {
     }
 
     /// Returns only once the clipboard owns the capture, so its card can safely close.
-    func copyToClipboard(fileAt url: URL) async -> Bool {
-        if let copied = copyImmediately(fileAt: url) { return copied }
+    func copyToClipboard(fileAt url: URL, profile overrideProfile: OutputProfile? = nil) async -> Bool {
+        if let copied = copyImmediately(fileAt: url, profile: overrideProfile) { return copied }
         guard let loaded = await Self.load(url) else {
             Log.capture.error("Could not read \(url.lastPathComponent, privacy: .private) to copy it")
             return false
         }
         let png = url.pathExtension.lowercased() == "png" ? loaded.data : nil
-        return await copy(Picture(loaded.image), png: png, name: url.deletingPathExtension().lastPathComponent, scale: history.item(forFileAt: url)?.pixelsPerPoint, historyFile: url)
+        return await copy(
+            Picture(loaded.image), png: png, name: url.deletingPathExtension().lastPathComponent,
+            scale: history.item(forFileAt: url)?.pixelsPerPoint, historyFile: url, profile: overrideProfile
+        )
     }
 
     /// Puts a picture on the clipboard: its PNG, scaled, converted, and given a border as Settings say, and with
@@ -405,8 +425,12 @@ final class ScreenshotFiles {
     ///     and the history keeps captures.
     ///   - withFile: false for a picture that is to go alone (a pin's).
     @discardableResult
-    func copy(_ picture: Picture, png: Data?, name: String, scale: Double?, historyFile: URL? = nil, withFile: Bool = true) async -> Bool {
-        let output = output
+    func copy(
+        _ picture: Picture, png: Data?, name: String, scale: Double?, historyFile: URL? = nil, withFile: Bool = true,
+        profile overrideProfile: OutputProfile? = nil
+    ) async -> Bool {
+        let profile = overrideProfile ?? defaultProfile
+        let output = profile.output
         var shown = picture.image
         var data = png
         if output.changesPicture {
@@ -420,7 +444,7 @@ final class ScreenshotFiles {
         if data == nil { data = try? await ImageExporter.encode(shown, as: .png, pixelsPerPoint: scale) }
         guard let data else { NSSound.beep(); return false }
         var file: URL?
-        if withFile, settings.clipboardFormat == .fileAndPicture {
+        if withFile, profile.clipboardFormat == .fileAndPicture {
             // The history's file only where it stays: with History off, a capture leaves it when its card closes.
             if output.isUnchanged, let historyFile, settings.historyRetention != .never {
                 file = historyFile

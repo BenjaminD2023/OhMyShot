@@ -50,6 +50,7 @@ extension SettingsTab {
 /// What the settings screens read and change.
 public struct SettingsDependencies {
     public let settings: SettingsStore
+    public let customShortcuts: CustomCaptureShortcutStore
     public let permissions: PermissionCenter
     public let urlScheme: String
     public let relaunch: () -> Void
@@ -131,6 +132,7 @@ public struct SettingsDependencies {
 
     public init(
         settings: SettingsStore,
+        customShortcuts: CustomCaptureShortcutStore? = nil,
         permissions: PermissionCenter,
         urlScheme: String,
         relaunch: @escaping () -> Void,
@@ -147,6 +149,7 @@ public struct SettingsDependencies {
         acknowledgments: URL? = nil
     ) {
         self.settings = settings
+        self.customShortcuts = customShortcuts ?? CustomCaptureShortcutStore()
         self.permissions = permissions
         self.urlScheme = urlScheme
         self.relaunch = relaunch
@@ -365,7 +368,12 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
                 records: dependencies.uploadRecords, actions: dependencies.recordActions
             ))
         case .shortcuts:
-            host(ShortcutsSettingsView(destinations: dependencies.destinations) { [modelPacks = dependencies.modelPacks, settings = dependencies.settings] in
+            host(ShortcutsSettingsView(
+                settings: dependencies.settings,
+                customShortcuts: dependencies.customShortcuts,
+                destinations: dependencies.destinations,
+                backgrounds: dependencies.backgrounds
+            ) { [modelPacks = dependencies.modelPacks, settings = dependencies.settings] in
                 modelPacks?.installedFolder(of: ModelPackCatalog.ppFormulaNetPlusL) != nil
                     && settings.isModelPackEnabled(ModelPackCatalog.ppFormulaNetPlusL.id)
             })

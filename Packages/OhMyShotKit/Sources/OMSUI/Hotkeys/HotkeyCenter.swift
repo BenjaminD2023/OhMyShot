@@ -1,6 +1,17 @@
 import AppKit
 import Foundation
 import KeyboardShortcuts
+import OMSCore
+
+public extension CustomCaptureShortcut {
+    var keyboardShortcutName: KeyboardShortcuts.Name {
+        KeyboardShortcuts.Name(shortcutNameRawValue)
+    }
+
+    static func keyboardShortcutName(for id: UUID) -> KeyboardShortcuts.Name {
+        KeyboardShortcuts.Name(shortcutNameRawValue(for: id))
+    }
+}
 
 /// The global shortcuts that start a capture.
 public enum CaptureShortcut: String, CaseIterable, Sendable {
@@ -145,6 +156,8 @@ public final class HotkeyCenter {
 
     private let profile: Profile
     private let defaults: UserDefaults
+    private var registeredCustomIDs: Set<UUID> = []
+    private var customHandler: ((UUID) -> Void)?
 
     public init(profile: Profile, defaults: UserDefaults = .standard) {
         self.profile = profile
@@ -176,12 +189,66 @@ public final class HotkeyCenter {
         KeyboardShortcuts.getShortcut(for: shortcut.name)?.description
     }
 
-    /// Restores every available shortcut to its default keys (and clears shortcuts without defaults).
+    /// The keys a custom capture shortcut is set to, or nil when unset.
+    public func keys(forCustomShortcut id: UUID) -> String? {
+        KeyboardShortcuts.getShortcut(for: CustomCaptureShortcut.keyboardShortcutName(for: id))?.description
+    }
+
+    /// Restores every available built-in shortcut to its default keys (and clears shortcuts without defaults).
     public func resetToDefaults() {
+        resetToDefaults(clearingConflictsOn: [])
+    }
+
+    /// Restores every available built-in shortcut to its default keys, and clears any colliding keys on custom
+    /// capture shortcuts without deleting the custom presets themselves.
+    public func resetToDefaults(clearingConflictsOn customShortcuts: [CustomCaptureShortcut]) {
+        var restoredKeys: Set<KeyboardShortcuts.Shortcut> = []
         for shortcut in CaptureShortcut.allCases where shortcut.isAvailable {
-            KeyboardShortcuts.setShortcut(defaultShortcut(for: shortcut), for: shortcut.name)
+            let candidate = defaultShortcut(for: shortcut)
+            KeyboardShortcuts.setShortcut(candidate, for: shortcut.name)
+            if let candidate { restoredKeys.insert(candidate) }
         }
+        clearCollidingCustomShortcuts(customShortcuts, against: restoredKeys)
         defaults.set(CaptureShortcut.allCases.filter(\.isAvailable).map(\.rawValue).sorted(), forKey: "installedDefaultShortcuts")
+    }
+
+    private func clearCollidingCustomShortcuts(
+        _ customShortcuts: [CustomCaptureShortcut],
+        against restoredKeys: Set<KeyboardShortcuts.Shortcut>
+    ) {
+        for custom in customShortcuts {
+            let name = custom.keyboardShortcutName
+            if let assigned = KeyboardShortcuts.getShortcut(for: name), restoredKeys.contains(assigned) {
+                KeyboardShortcuts.setShortcut(nil, for: name)
+            }
+        }
+    }
+
+    /// Every built-in and custom shortcut name, used to guarantee single ownership of any recorded key combination.
+    public static func allShortcutNames(customShortcuts: [CustomCaptureShortcut]) -> [KeyboardShortcuts.Name] {
+        CaptureShortcut.allCases.map(\.name) + customShortcuts.map(\.keyboardShortcutName)
+    }
+
+    /// Unregisters and clears any persisted key binding for a removed custom capture shortcut.
+    public static func removeCustomShortcutKeys(for id: UUID) {
+        let name = CustomCaptureShortcut.keyboardShortcutName(for: id)
+        KeyboardShortcuts.removeHandler(for: name)
+        KeyboardShortcuts.setShortcut(nil, for: name)
+    }
+
+    /// Synchronizes Carbon hot key handlers for the active list of custom capture shortcuts.
+    public func syncCustomShortcuts(_ ids: [UUID], handler: ((UUID) -> Void)? = nil) {
+        if let handler { customHandler = handler }
+        let next = Set(ids)
+        for removed in registeredCustomIDs.subtracting(next) {
+            KeyboardShortcuts.removeHandler(for: CustomCaptureShortcut.keyboardShortcutName(for: removed))
+        }
+        for added in next.subtracting(registeredCustomIDs) {
+            KeyboardShortcuts.onKeyDown(for: CustomCaptureShortcut.keyboardShortcutName(for: added)) { [weak self] in
+                self?.customHandler?(added)
+            }
+        }
+        registeredCustomIDs = next
     }
 
     /// The recorder has already saved the new assignment. Give it sole ownership of the keys so one

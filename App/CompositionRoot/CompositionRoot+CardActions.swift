@@ -16,26 +16,28 @@ import UniformTypeIdentifiers
 extension CompositionRoot {
     // MARK: Kept captures
 
-    func didCapture(_ item: QuickAccessItem, forceQuickAccess: Bool = false) {
-        if forceQuickAccess || settings.afterCapture(for: item.kind).showsQuickAccess {
+    func didCapture(_ item: QuickAccessItem, forceQuickAccess: Bool? = nil) {
+        let showsCard = forceQuickAccess ?? settings.afterCapture(for: item.kind).showsQuickAccess
+        if showsCard {
             quickAccess.add(item)
         } else {
             // With history off and no card, nothing else may hold on to it: a screenshot already went to the clipboard
             // as a picture, and a copy was saved to the export folder. A recording's Studio window, for one, holds it.
+            captureOutputProfiles.removeValue(forKey: item.id)
             retention.releaseIfUnheld(item.id)
         }
         retention.removeExpired()
     }
 
     /// Settings' Upload after a capture: to the default destination, when there is one.
-    func uploadKept(_ entry: HistoryItem) {
+    func uploadKept(_ entry: HistoryItem, output: ScreenshotOutput? = nil) {
         guard uploads.canUpload else { return }
-        uploadAfterCapture(entry)
+        uploadAfterCapture(entry, output: output)
     }
 
     /// The URL API's `action=upload`: the capture just kept goes to the default destination.
-    func uploadAfterCapture(_ entry: HistoryItem) {
-        upload(captureID: entry.id, fileURL: history.fileURL(for: entry))
+    func uploadAfterCapture(_ entry: HistoryItem, output: ScreenshotOutput? = nil) {
+        upload(captureID: entry.id, fileURL: history.fileURL(for: entry), output: output)
     }
 
     /// Uploads a capture's picture as Settings write it: the capture itself when they leave it as it is, else a copy in
@@ -43,8 +45,9 @@ extension CompositionRoot {
     /// the copy is made. When that copy cannot be made nothing is sent, and the card, or the reading by the pointer, says
     /// why: the capture itself would leave without the watermark, format, or border Settings promise. `scale` is the picture's
     /// pixels per point where the history has no record of it (a project's).
-    func upload(captureID: UUID, fileURL: URL, to destination: UUID? = nil, scale: Double? = nil) {
-        guard !files.output.isUnchanged, ExportedFiles.isPicture(fileURL) else {
+    func upload(captureID: UUID, fileURL: URL, to destination: UUID? = nil, scale: Double? = nil, output overrideOutput: ScreenshotOutput? = nil) {
+        let effectiveOutput = overrideOutput ?? captureOutputProfiles[captureID]?.output ?? files.output
+        guard !effectiveOutput.isUnchanged, ExportedFiles.isPicture(fileURL) else {
             uploads.upload(captureID: captureID, fileURL: fileURL, destinationID: destination)
             return
         }
@@ -57,7 +60,7 @@ extension CompositionRoot {
         let name = fileURL.deletingPathExtension().lastPathComponent
         let scale = history.item(id: captureID)?.pixelsPerPoint ?? scale
         Task {
-            switch await files.exportedFile(forPictureData: data, named: name, scale: scale) {
+            switch await files.exportedFile(forPictureData: data, named: name, scale: scale, output: effectiveOutput) {
             case .success(let file):
                 quickAccess.clearHandOverFailure(for: captureID)
                 uploads.upload(captureID: captureID, fileURL: file, destinationID: destination)
@@ -140,7 +143,7 @@ extension CompositionRoot {
             await previous?.value
             if quickAccess.item(entry.id) != nil {
                 // Its card hands over the new picture when dragged: converted meanwhile, off the main actor.
-                files.prepareHandOver(history.fileURL(for: entry), scale: entry.pixelsPerPoint)
+                files.prepareHandOver(history.fileURL(for: entry), scale: entry.pixelsPerPoint, output: captureOutputProfiles[entry.id]?.output)
             }
             await thumbnail?.value
             if pins.contains(captureID: entry.id) {
@@ -162,8 +165,9 @@ extension CompositionRoot {
     /// Opens an exported handover copy in the default external app so edits in apps like Preview never modify
     /// or corrupt OhMyShot's lossless History original or its editable annotations.
     private func openInExternalApp(_ url: URL, scale: Double?, captureID: UUID? = nil) {
+        let overrideOutput = captureID.flatMap { captureOutputProfiles[$0]?.output }
         let handover: URL
-        switch files.fileToHandOver(url, scale: scale) {
+        switch files.fileToHandOver(url, scale: scale, output: overrideOutput) {
         case .success(let file):
             if let captureID { quickAccess.clearHandOverFailure(for: captureID) }
             handover = file
@@ -193,14 +197,14 @@ extension CompositionRoot {
 
     func makeQuickAccessActions() -> QuickAccessController.Actions {
         var actions = QuickAccessController.Actions(
-            copy: { [weak self] item in await self?.files.copyToClipboard(fileAt: item.fileURL) ?? false },
+            copy: { [weak self] item in await self?.files.copyToClipboard(fileAt: item.fileURL, profile: self?.captureOutputProfiles[item.id]) ?? false },
             save: { [weak self] item, asks in
                 guard let self else { return .cancelled }
-                return countingFailure(await files.saveCapture(fileAt: item.fileURL, asks: asks))
+                return countingFailure(await files.saveCapture(fileAt: item.fileURL, asks: asks, output: captureOutputProfiles[item.id]?.output))
             },
             saveAs: { [weak self] item in
                 guard let self else { return .cancelled }
-                return countingFailure(await files.saveCaptureAs(fileAt: item.fileURL))
+                return countingFailure(await files.saveCaptureAs(fileAt: item.fileURL, output: captureOutputProfiles[item.id]?.output))
             },
             open: { [weak self] item in
                 guard let self else { return }
@@ -229,27 +233,12 @@ extension CompositionRoot {
                 return true
             },
             moveToTrash: { [weak self] item in
-                guard let self, let entry = history.item(id: item.id) else { throw CocoaError(.fileNoSuchFile) }
-                try history.moveToTrash(entry)
-                uploads.cancel(captureID: item.id)
-                // As in CleanShot, the capture goes as a whole: the copy this card saved goes to the Trash
-                // with it. Both can be put back from the Trash. A copy saved from the editor or Capture History
-                // stays where it was saved.
-                if let saved = item.ownSavedURL {
-                    do {
-                        try FileManager.default.trashItem(at: saved, resultingItemURL: nil)
-                    } catch let error as CocoaError where error.code == .fileNoSuchFile {
-                        // The user already removed the copy.
-                    } catch {
-                        NSApp.presentError(error)
-                    }
-                }
-                historyWindow?.reload()
-                retention.sweepWallpaperPictures()
+                guard let self else { throw CocoaError(.fileNoSuchFile) }
+                try trashQuickAccessCard(item)
             },
             // With history off, a capture lives only as long as something holds it: its card, its editor or window, an
             // upload, the clipboard. The card is already out of the stack when this is called.
-            closed: { [weak self] item in self?.retention.releaseIfUnheld(item.id) }
+            closed: { [weak self] item in self?.closedQuickAccessCard(item) }
         )
         actions.print = { [weak self] item in
             guard let self, item.kind == .screenshot else { return false }
@@ -265,7 +254,7 @@ extension CompositionRoot {
             guard let self, item.kind == .screenshot else { return .noText }
             return await textCopier.copyText(ofPictureAt: item.fileURL)
         }
-        actions.fileToHandOver = { [weak self] item in self?.files.fileToHandOver(item.fileURL) ?? .success(item.fileURL) }
+        actions.fileToHandOver = { [weak self] item in self?.handOverFile(for: item) ?? .success(item.fileURL) }
         actions.codes = { [weak self] item in
             guard let self, settings.showsCodesInSelection, item.kind == .screenshot,
                   let loaded = await Self.loadImage(item.fileURL) else { return [] }
@@ -295,6 +284,36 @@ extension CompositionRoot {
         }
         actions.sharing = makeSharingActions()
         return actions
+    }
+
+    private func trashQuickAccessCard(_ item: QuickAccessItem) throws {
+        guard let entry = history.item(id: item.id) else { throw CocoaError(.fileNoSuchFile) }
+        try history.moveToTrash(entry)
+        captureOutputProfiles.removeValue(forKey: item.id)
+        uploads.cancel(captureID: item.id)
+        // As in CleanShot, the capture goes as a whole: the copy this card saved goes to the Trash
+        // with it. Both can be put back from the Trash. A copy saved from the editor or Capture History
+        // stays where it was saved.
+        if let saved = item.ownSavedURL {
+            do {
+                try FileManager.default.trashItem(at: saved, resultingItemURL: nil)
+            } catch let error as CocoaError where error.code == .fileNoSuchFile {
+                // The user already removed the copy.
+            } catch {
+                NSApp.presentError(error)
+            }
+        }
+        historyWindow?.reload()
+        retention.sweepWallpaperPictures()
+    }
+
+    private func closedQuickAccessCard(_ item: QuickAccessItem) {
+        captureOutputProfiles.removeValue(forKey: item.id)
+        retention.releaseIfUnheld(item.id)
+    }
+
+    private func handOverFile(for item: QuickAccessItem) -> Result<URL, ExportFailure> {
+        files.fileToHandOver(item.fileURL, output: captureOutputProfiles[item.id]?.output)
     }
 
     /// What cards offer for uploading. Every closure asks the destinations when it is called, so a destination

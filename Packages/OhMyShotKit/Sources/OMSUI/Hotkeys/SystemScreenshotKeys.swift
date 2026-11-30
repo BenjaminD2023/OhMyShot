@@ -61,14 +61,7 @@ public enum SystemScreenshotKeys {
     /// OhMyShot's shortcuts that have the keys of one of macOS's screenshot shortcuts, on or off, in the order macOS
     /// lists those (⇧⌘3, ⇧⌘4, ⇧⌘5). The debug build's ⌃⌥⌘ keys never clash.
     public static func clashes(hotKeys: [String: Any]?, bindings: [Binding]) -> [Clash] {
-        let system = screenshotHotKeys.map { hotKey -> (keyCode: Int, modifiers: NSEvent.ModifierFlags, isOn: Bool) in
-            let entry = hotKeys?[hotKey.id] as? [String: Any]
-            let isOn = (entry?["enabled"] as? NSNumber)?.boolValue ?? true
-            guard let parameters = (entry?["value"] as? [String: Any])?["parameters"] as? [Int], parameters.count == 3 else {
-                return (hotKey.keyCode, hotKey.modifiers, isOn)
-            }
-            return (parameters[1], NSEvent.ModifierFlags(rawValue: UInt(parameters[2])).intersection(keyModifiers), isOn)
-        }
+        let system = parsedSystemHotKeys(from: hotKeys)
         return bindings.compactMap { binding -> (order: Int, clash: Clash)? in
             let modifiers = binding.modifiers.intersection(keyModifiers)
             let same = system.indices.filter { system[$0].keyCode == binding.keyCode && system[$0].modifiers == modifiers }
@@ -77,5 +70,28 @@ public enum SystemScreenshotKeys {
         }
         .sorted { $0.order < $1.order }
         .map(\.clash)
+    }
+
+    /// Checks whether a single shortcut (such as a custom capture shortcut) clashes with any macOS screenshot hot key.
+    public static func clash(
+        for shortcut: KeyboardShortcuts.Shortcut,
+        hotKeys: [String: Any]?
+    ) -> (keys: String, takenByMacOS: Bool)? {
+        let system = parsedSystemHotKeys(from: hotKeys)
+        let modifiers = shortcut.modifiers.intersection(keyModifiers)
+        let same = system.filter { $0.keyCode == shortcut.carbonKeyCode && $0.modifiers == modifiers }
+        guard !same.isEmpty else { return nil }
+        return (shortcut.description, same.contains { $0.isOn })
+    }
+
+    private static func parsedSystemHotKeys(from hotKeys: [String: Any]?) -> [(keyCode: Int, modifiers: NSEvent.ModifierFlags, isOn: Bool)] {
+        screenshotHotKeys.map { hotKey in
+            let entry = hotKeys?[hotKey.id] as? [String: Any]
+            let isOn = (entry?["enabled"] as? NSNumber)?.boolValue ?? true
+            guard let parameters = (entry?["value"] as? [String: Any])?["parameters"] as? [Int], parameters.count == 3 else {
+                return (hotKey.keyCode, hotKey.modifiers, isOn)
+            }
+            return (parameters[1], NSEvent.ModifierFlags(rawValue: UInt(parameters[2])).intersection(keyModifiers), isOn)
+        }
     }
 }

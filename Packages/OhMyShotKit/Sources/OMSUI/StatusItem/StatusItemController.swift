@@ -24,8 +24,10 @@ public final class StatusItemController {
         /// Asked each time the launcher opens, for an entry whose icon reflects live state (such as Hide/Show toggles).
         public let currentSystemImage: (() -> String)?
         public let keyEquivalent: String
-        /// A global shortcut to show beside the title.
+        /// A global built-in shortcut to show beside the title.
         public let shortcut: CaptureShortcut?
+        /// Any global shortcut name (built-in or custom) whose key equivalent is shown in menus.
+        public let shortcutName: KeyboardShortcuts.Name?
         /// Checked each time the menu opens; the entry is dimmed when it returns false.
         public let isEnabled: (() -> Bool)?
         /// Asked each time the menu opens, for an entry whose title follows what is going on.
@@ -47,6 +49,7 @@ public final class StatusItemController {
             currentSystemImage: (() -> String)? = nil,
             keyEquivalent: String = "",
             shortcut: CaptureShortcut? = nil,
+            shortcutName: KeyboardShortcuts.Name? = nil,
             isEnabled: (() -> Bool)? = nil,
             currentTitle: (() -> String)? = nil,
             isHidden: (() -> Bool)? = nil,
@@ -60,6 +63,7 @@ public final class StatusItemController {
             self.currentSystemImage = currentSystemImage
             self.keyEquivalent = keyEquivalent
             self.shortcut = shortcut
+            self.shortcutName = shortcutName ?? shortcut?.name
             self.isEnabled = isEnabled
             self.currentTitle = currentTitle
             self.isHidden = isHidden
@@ -70,16 +74,17 @@ public final class StatusItemController {
         }
 
         /// An entry that opens a submenu of `children`, made each time it opens.
-        public init(title: String, systemImage: String? = nil, children: @escaping () -> [Entry]) {
+        public init(title: String, systemImage: String? = nil, isHidden: (() -> Bool)? = nil, children: @escaping () -> [Entry]) {
             kind = .item
             self.title = title
             self.systemImage = systemImage
             currentSystemImage = nil
             keyEquivalent = ""
             shortcut = nil
+            shortcutName = nil
             isEnabled = nil
             currentTitle = nil
-            isHidden = nil
+            self.isHidden = isHidden
             isChecked = nil
             isActiveStatus = nil
             self.children = children
@@ -93,6 +98,7 @@ public final class StatusItemController {
             currentSystemImage = nil
             keyEquivalent = ""
             shortcut = nil
+            shortcutName = nil
             isEnabled = nil
             currentTitle = nil
             isHidden = nil
@@ -705,8 +711,8 @@ public final class StatusItemController {
         for group in [captureEntries + tools, imageEntries, historyEntries] where !group.isEmpty {
             for entry in group {
                 let item = menuTarget.item(for: entry)
-                if let shortcut = entry.shortcut {
-                    item.setShortcut(KeyboardShortcuts.getShortcut(for: shortcut.name))
+                if let shortcutName = entry.shortcutName {
+                    item.setShortcut(KeyboardShortcuts.getShortcut(for: shortcutName))
                 }
                 menu.addItem(item)
             }
@@ -840,8 +846,8 @@ private final class MenuTarget: NSObject, NSMenuItemValidation, NSMenuDelegate {
             let item = NSMenuItem(title: entry.title, action: #selector(runHeld(_:)), keyEquivalent: entry.keyEquivalent)
             item.target = self
             item.representedObject = Held(entry)
-            if let shortcut = entry.shortcut {
-                item.setShortcut(KeyboardShortcuts.getShortcut(for: shortcut.name))
+            if let shortcutName = entry.shortcutName {
+                item.setShortcut(KeyboardShortcuts.getShortcut(for: shortcutName))
             }
             menu.addItem(item)
         }

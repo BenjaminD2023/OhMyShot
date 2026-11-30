@@ -127,14 +127,18 @@ public final class OverlayController {
         /// Active Self-Timer countdown delay (in seconds) for this session, shown in the overlay's temporary
         /// switcher bar above the mode toolbar; nil for non-timer sessions.
         public var selfTimerDelay: Int?
+        /// Per-session behavior overrides (e.g. from a custom capture shortcut).
+        public var overrides: SessionOverrides
 
         public init(
-            allInOne: AllInOneOptions? = nil, startsScrollingAtOnce: Bool = false, recapturesLive: Bool = false, selfTimerDelay: Int? = nil
+            allInOne: AllInOneOptions? = nil, startsScrollingAtOnce: Bool = false, recapturesLive: Bool = false,
+            selfTimerDelay: Int? = nil, overrides: SessionOverrides = SessionOverrides()
         ) {
             self.allInOne = allInOne
             self.startsScrollingAtOnce = startsScrollingAtOnce
             self.recapturesLive = recapturesLive
             self.selfTimerDelay = selfTimerDelay
+            self.overrides = overrides
         }
     }
 
@@ -167,9 +171,9 @@ public final class OverlayController {
     /// pressed, so the area is cut from a screen that has it; a live one is captured later, by whoever began.
     public var showsPointer = false
     /// The session's options, as `begin` took them: All-In-One's only with a screenshot.
-    private var options = SessionOptions()
+    var options = SessionOptions()
     /// An All-In-One session, which only a screenshot's is.
-    private var isAllInOne: Bool { options.allInOne != nil }
+    var isAllInOne: Bool { options.allInOne != nil }
     /// The shape Shift keeps while an area is dragged out; nil for a square. Set from Settings.
     public var keptShape: AspectRatio?
     /// The area last captured, recalled with L before a drag begins.
@@ -249,9 +253,9 @@ public final class OverlayController {
     private var currentLayout: DisplayLayout { layoutProvider() }
     private var entries: [CGDirectDisplayID: Entry] = [:]
     private var completion: ((Outcome) -> Void)?
-    private var captureOwnWindowID: CGWindowID?
+    var captureOwnWindowID: CGWindowID?
     private var captureTransientWantsHDR = false
-    private var previousApp: NSRunningApplication?
+    var previousApp: NSRunningApplication?
     private var session = 0
     private var firstFrameArrived = false
     private var frameLeases: [CGDirectDisplayID: ActiveResources.Lease] = [:]
@@ -278,7 +282,7 @@ public final class OverlayController {
     private(set) var keyDisplayID: CGDirectDisplayID?
     /// False in unit tests so panels never order onto screen or alter the real cursor/activation.
     var presentsPanels = true
-    private var purpose: Purpose = .screenshot
+    var purpose: Purpose = .screenshot
     /// This app's windows are no window to scroll: a scrolling capture's stream never sees them, and Auto-scroll
     /// would scroll what is behind them.
     private var windowsExcluded: pid_t? { purpose == .scroll ? getpid() : nil }
@@ -409,7 +413,7 @@ public final class OverlayController {
         let holdsStill = holdsStill
         // Only a frozen screen holds still for its text to be found; the live one may change under a snapped edge.
         cancelTextDetections()
-        snapsToText = holdsStill && purpose.snapsToText && textBlocks?.isOn() == true
+        snapsToText = self.options.overrides.resolvesTextSnap(holdsStill: holdsStill, purpose: purpose, finder: textBlocks)
         for (id, entry) in entries {
             entry.panel.level = OverlayPanel.selectionLevel
             entry.view.reset(
@@ -418,8 +422,8 @@ public final class OverlayController {
                 showsPointer: !holdsStill,
                 purpose: purpose,
                 colorFormat: colorFormat,
-                captureLoupeStyle: captureLoupeStyle,
-                captureLoupeSize: captureLoupeSize,
+                captureLoupeStyle: self.options.overrides.captureLoupeStyle ?? captureLoupeStyle,
+                captureLoupeSize: self.options.overrides.captureLoupeSize ?? captureLoupeSize,
                 measureUnit: measureUnit,
                 measureTolerance: measureTolerance,
                 measureSnapsToContent: measureSnapsToContent,
@@ -432,19 +436,14 @@ public final class OverlayController {
         hasInput = false
         // Shown before the overlay takes input, which tells VoiceOver it is there; framed with its bar once the
         // overlay has the keyboard (`takeInput`), which a frozen session gets a moment later.
-        let framesAhead = purpose.framesWithBar || isAllInOne
-        chosenAhead = mode == .area && framesAhead ? area.flatMap(choose) : nil
+        chosenAhead = initialChosenArea(mode: mode, explicit: area, pointer: pointer, on: pointerDisplay).flatMap(choose)
         let session = self.session
         // Text without freezing shows no frame, but the pointer display's still arrives first: it tells
         // the watchdog that capturing works.
         let others = purpose == .text && !freezesScreen ? [] : layout.displays.filter { $0.id != pointerDisplay?.id }
         let ordered = [pointerDisplay].compactMap(\.self) + others
         let requestedOwnWindowID = captureOwnWindowID
-        let transientWindows = presentsPanels && mode == .area && purpose == .screenshot && !holdsStill && !isAllInOne
-            ? WindowCatalog.transientWindows(
-                layout: layout, frontmostPID: previousApp?.processIdentifier, includingOwnWindowID: requestedOwnWindowID
-            )
-            : []
+        let transientWindows = snapshotLiveTransientWindows(layout: layout, mode: mode, holdsStill: holdsStill)
         let capturesTransients = Self.shouldCaptureLiveTransientContent(
             mode: mode, purpose: purpose, holdsStill: holdsStill, allInOne: isAllInOne, windowCount: transientWindows.count
         )
@@ -596,7 +595,7 @@ public final class OverlayController {
         // An area given to `begin` is framed now: its bar takes the keyboard and the pointer from the overlay.
         if let chosen = chosenAhead {
             chosenAhead = nil
-            select(chosen.area, startingOn: chosen.display, modifiers: [])
+            applyChosenAhead(chosen)
         }
     }
 
@@ -991,7 +990,7 @@ public final class OverlayController {
         cancelsOnFirstFailure: Bool = true, onFirstFrame: () -> Void
     ) async {
         guard isActive, session == self.session, windowPicker == nil else { return }
-        let showsCursor = Self.framesShowPointer(showsPointer, purpose: purpose, holdsStill: holdsStill, allInOne: isAllInOne, recaptured: options.recapturesLive)
+        let showsCursor = Self.framesShowPointer(options.overrides.showsPointer ?? showsPointer, purpose: purpose, holdsStill: holdsStill, allInOne: isAllInOne, recaptured: options.recapturesLive)
         for (index, display) in displays.enumerated() {
             guard isActive, session == self.session, windowPicker == nil else { return }
             if index > 0, setup != nil || isAnnotating { return }
@@ -1142,7 +1141,7 @@ public final class OverlayController {
             return true
         }
         keepOnly(entry)
-        let setup = ScrollingSetupView(display: display, area: area)
+        let setup = ScrollingSetupView(display: display, area: area, ratio: options.overrides.lockedAspectRatio)
         setup.onStart = { [weak self] area, autoScrolls in
             self?.end(.scroll(area, display: display, autoScrolls: autoScrolls))
         }
@@ -1155,7 +1154,7 @@ public final class OverlayController {
     /// Capture, the size, and the shape on its bar, keeping `ratio`. False, and nothing framed, when too little of the
     /// area is on the display.
     @discardableResult
-    private func startAllInOneSetup(
+    func startAllInOneSetup(
         on display: DisplayInfo, area: CGRect, sizing: Bool = false, ratio: AspectRatio? = nil, targets: [WindowTarget] = []
     ) -> Bool {
         guard let entry = entries[display.id], let area = AreaFrame.fitted(area, in: display.frame) else { return false }
@@ -1168,9 +1167,9 @@ public final class OverlayController {
         let setup = AllInOneSetupView(
             display: display, area: area, offersUpload: (options.allInOne?.offersUpload ?? false) && !sizing,
             showsCopy: options.allInOne?.showsCopy ?? true, kind: sizing ? .sizing : .allInOne,
-            ratio: sizing ? ratio : nil, windowFrames: targets.map(\.frame), annotates: sizing && purpose == .annotate
+            ratio: (sizing ? ratio : nil) ?? options.overrides.lockedAspectRatio, windowFrames: targets.map(\.frame), annotates: sizing && purpose == .annotate
         )
-        setup.onShapeKept = { [weak self] shape in self?.onKeptShapeChange?(shape) }
+        setup.onShapeKept = { [weak self] shape in self?.keepShapeIfUnlocked(shape) }
         setup.onAreaAdjusted = { [weak self] _ in
             self?.allInOneCaptureWindows = []
             self?.framed = nil
@@ -1394,7 +1393,7 @@ extension OverlayController {
             pixelsPerPoint: displays.map(\.pixelsPerPoint).max() ?? display.pixelsPerPoint,
             displays: displays.map { .init(frame: $0.frame, pixelsPerPoint: $0.pixelsPerPoint) }
         )
-        selection.shape = keptShape?.value ?? 1
+        selection.shape = (options.overrides.lockedAspectRatio ?? keptShape)?.value ?? 1
         dragDisplay = display
     }
 
@@ -1430,7 +1429,7 @@ extension OverlayController {
     /// edges from snapping to text for the rest of the drag.
     private func selectionModifiers(_ flags: NSEvent.ModifierFlags) -> SelectionModel.Modifiers {
         var modifiers: SelectionModel.Modifiers = []
-        if flags.contains(.shift) { modifiers.insert(.square) }
+        if flags.contains(.shift) || options.overrides.lockedAspectRatio != nil { modifiers.insert(.square) }
         if flags.contains(.option), purpose != .text { modifiers.insert(.fromCenter) }
         // Command places edges freely: the model keeps them so for the rest of the drag.
         if flags.contains(.command) { modifiers.insert(.unsnapped) }
@@ -1542,7 +1541,7 @@ extension OverlayController {
     /// Ends the session with an area: handed to in-place annotation, or kept as it was frozen on screen,
     /// or captured once the overlay has gone. `display` is where the drag began; the outcome names the
     /// display holding most of the area.
-    private func select(_ rect: CGRect, startingOn display: DisplayInfo, modifiers: NSEvent.ModifierFlags, targets: [WindowTarget] = []) {
+    func select(_ rect: CGRect, startingOn display: DisplayInfo, modifiers: NSEvent.ModifierFlags, targets: [WindowTarget] = []) {
         if isAllInOne {
             switch allInOneMode {
             case .record?: setUpRecording(on: display, target: rect == display.frame ? .display : .area(rect))
@@ -1845,7 +1844,7 @@ extension OverlayController: OverlayViewDelegate {
             // Nothing dragged yet (or too little): a start around the crosshair, for the size to be typed.
             display = currentLayout.display(at: at) ?? view.display
         }
-        let start = Self.sizingStart(dragged: dragged, on: display, around: at, shapeLocked: drag?.modifiers.contains(.shift) ?? false, kept: keptShape)
+        let start = resolvedSizingStart(dragged: dragged, on: display, around: at, shiftHeld: drag?.modifiers.contains(.shift) ?? false)
         // The press that began the drag may still be down: its moves and its end are no longer the selection's.
         drag = nil
         selection.reset()
