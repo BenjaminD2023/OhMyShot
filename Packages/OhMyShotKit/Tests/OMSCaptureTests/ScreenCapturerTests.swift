@@ -4,6 +4,16 @@ import Testing
 @testable import OMSCore
 
 struct ScreenCapturerTests {
+    @Test func requestWindowIDsDoNotLeakIntoOverlappingCaptures() {
+        let capturer = ScreenCapturer(content: ShareableContentCache())
+        capturer.includedWindowIDs = { [17, 23] }
+        let withGuides = capturer.resolvedIncludedWindowIDs([23, 42])
+        let withoutGuides = capturer.resolvedIncludedWindowIDs([])
+        #expect(withGuides == [17, 23, 42])
+        #expect(withoutGuides == [17, 23])
+        #expect(capturer.resolvedIncludedWindowIDs([42], includingOwnWindows: true).isEmpty)
+    }
+
     static func display(_ frame: CGRect) -> DisplayInfo {
         DisplayInfo(
             id: 9,

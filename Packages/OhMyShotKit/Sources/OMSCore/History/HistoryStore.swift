@@ -1,5 +1,6 @@
 import AVFoundation
 import CoreGraphics
+import Darwin
 import Foundation
 import Synchronization
 import ImageIO
@@ -67,6 +68,10 @@ public struct HistoryItem: Codable, Identifiable, Equatable, Sendable {
     /// True for a capture added to Favorites in Capture History, which Keep captures doesn't take away (History off
     /// keeps nothing). Nil for one that isn't, as for every record from before favorites.
     public let favorite: Bool?
+    /// Optional custom capture shortcut output profile preserved across edits, restores, and launches.
+    public var output: ScreenshotOutput?
+    /// Optional custom capture shortcut clipboard format preserved alongside `output`.
+    public var clipboardFormat: ClipboardFormat?
 
     /// Whether the capture is in Favorites.
     public var isFavorite: Bool { favorite == true }
@@ -83,7 +88,9 @@ public struct HistoryItem: Codable, Identifiable, Equatable, Sendable {
         pixelsPerPoint: Double? = nil,
         windowTitle: String? = nil,
         isTemplateNamed: Bool? = nil,
-        favorite: Bool? = nil
+        favorite: Bool? = nil,
+        output: ScreenshotOutput? = nil,
+        clipboardFormat: ClipboardFormat? = nil
     ) {
         self.id = id
         self.kind = kind
@@ -97,6 +104,8 @@ public struct HistoryItem: Codable, Identifiable, Equatable, Sendable {
         self.windowTitle = windowTitle
         self.isTemplateNamed = isTemplateNamed
         self.favorite = favorite
+        self.output = output
+        self.clipboardFormat = clipboardFormat
     }
 
     /// The record added to Favorites, or taken out of them.
@@ -104,7 +113,16 @@ public struct HistoryItem: Codable, Identifiable, Equatable, Sendable {
         HistoryItem(
             id: id, kind: kind, createdAt: createdAt, pixelWidth: pixelWidth, pixelHeight: pixelHeight, appName: appName, fileName: fileName,
             duration: duration, pixelsPerPoint: pixelsPerPoint, windowTitle: windowTitle, isTemplateNamed: isTemplateNamed,
-            favorite: favorite ? true : nil
+            favorite: favorite ? true : nil, output: output, clipboardFormat: clipboardFormat
+        )
+    }
+
+    /// The record updated with a custom capture shortcut output profile.
+    public func withOutputProfile(_ output: ScreenshotOutput?, clipboardFormat: ClipboardFormat?) -> HistoryItem {
+        HistoryItem(
+            id: id, kind: kind, createdAt: createdAt, pixelWidth: pixelWidth, pixelHeight: pixelHeight, appName: appName, fileName: fileName,
+            duration: duration, pixelsPerPoint: pixelsPerPoint, windowTitle: windowTitle, isTemplateNamed: isTemplateNamed,
+            favorite: favorite, output: output, clipboardFormat: clipboardFormat
         )
     }
 }
@@ -127,6 +145,9 @@ public final class HistoryStore: Sendable {
     private var stableRecordRevision: UInt64? {
         recordWrites.withLock { $0.active == 0 ? $0.revision : nil }
     }
+
+    func beginWrite() { recordWrites.withLock { $0.active += 1; $0.revision &+= 1 } }
+    func endWrite() { recordWrites.withLock { $0.active -= 1 } }
 
     public convenience init(directory: URL) {
         self.init(directory: directory) { try $0.write(to: $1, options: .atomic) }
@@ -175,6 +196,8 @@ public final class HistoryStore: Sendable {
     public func replaceImage(
         of item: HistoryItem, with data: Data, pixelWidth: Int, pixelHeight: Int, annotations: Data, pixelsPerPoint: Double? = nil
     ) throws -> HistoryItem {
+        beginWrite()
+        defer { endWrite() }
         if !hasOriginal(item) {
             try FileManager.default.copyItem(at: fileURL(for: item), to: originalURL(for: item))
         }
@@ -191,6 +214,8 @@ public final class HistoryStore: Sendable {
     /// (1 after scaling to one pixel per point). Returns the record with the new size.
     @discardableResult
     public func replacePicture(of item: HistoryItem, with data: Data, pixelWidth: Int, pixelHeight: Int, pixelsPerPoint: Double? = nil) throws -> HistoryItem {
+        beginWrite()
+        defer { endWrite() }
         guard !hasOriginal(item) else { throw PictureError.hasOriginal }
         try data.write(to: fileURL(for: item), options: .atomic)
         return try updated(item, pixelWidth: pixelWidth, pixelHeight: pixelHeight, duration: item.duration, pixelsPerPoint: pixelsPerPoint)
@@ -206,6 +231,8 @@ public final class HistoryStore: Sendable {
     /// original's size; unchanged when it was never marked up.
     @discardableResult
     public func restoreOriginal(of item: HistoryItem, pixelsPerPoint: Double? = nil) throws -> HistoryItem {
+        beginWrite()
+        defer { endWrite() }
         guard hasOriginal(item) else { return item }
         let original = originalURL(for: item)
         let size = CGImageSourceCreateWithURL(original as CFURL, nil).flatMap(Self.pixelSize(of:))
@@ -233,6 +260,8 @@ public final class HistoryStore: Sendable {
         of item: HistoryItem, with movie: URL, pixelWidth: Int, pixelHeight: Int, duration: TimeInterval,
         studioMarker: (url: URL, data: Data)?
     ) throws -> HistoryItem {
+        beginWrite()
+        defer { endWrite() }
         let manager = FileManager.default, destination = fileURL(for: item)
         guard movie.standardizedFileURL != destination.standardizedFileURL,
               try movie.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true
@@ -270,6 +299,8 @@ public final class HistoryStore: Sendable {
     /// when it was never edited.
     @discardableResult
     public func restoreRecording(of item: HistoryItem) async throws -> HistoryItem {
+        beginWrite()
+        defer { endWrite() }
         guard hasOriginal(item) else { return item }
         _ = try FileManager.default.replaceItemAt(fileURL(for: item), withItemAt: originalURL(for: item))
         // Read where it has its extension again: AVFoundation knows a movie by it.
@@ -297,11 +328,14 @@ public final class HistoryStore: Sendable {
     /// a favorite is read from the record as it is now: `item` may be from before it was added or taken out, as an
     /// editor's is.
     func updated(_ item: HistoryItem, pixelWidth: Int, pixelHeight: Int, duration: TimeInterval?, pixelsPerPoint: Double? = nil) throws -> HistoryItem {
+        let current = record(at: sidecarURL(forFileName: item.fileName))
         let updated = HistoryItem(
             id: item.id, kind: item.kind, createdAt: item.createdAt, pixelWidth: pixelWidth, pixelHeight: pixelHeight,
             appName: item.appName, fileName: item.fileName, duration: duration, pixelsPerPoint: pixelsPerPoint ?? item.pixelsPerPoint,
             windowTitle: item.windowTitle, isTemplateNamed: item.isTemplateNamed,
-            favorite: record(at: sidecarURL(forFileName: item.fileName)).map(\.favorite) ?? item.favorite
+            favorite: current.map(\.favorite) ?? item.favorite,
+            output: current?.output ?? item.output,
+            clipboardFormat: current?.clipboardFormat ?? item.clipboardFormat
         )
         if updated != item { try writeRecord(updated) }
         return updated
@@ -461,6 +495,8 @@ public final class HistoryStore: Sendable {
         duration: TimeInterval?, pixelsPerPoint: Double? = nil, windowTitle: String? = nil, isTemplateNamed: Bool? = nil,
         date: Date, writeFile: (URL) throws -> Void, undoWrite: (URL) throws -> Void = { try FileManager.default.removeItem(at: $0) }
     ) throws -> HistoryItem {
+        beginWrite()
+        defer { endWrite() }
         let manager = FileManager.default
         try manager.createDirectory(at: directory, withIntermediateDirectories: true)
         let base = name.replacingOccurrences(of: "/", with: "-")
@@ -514,9 +550,12 @@ public final class HistoryStore: Sendable {
         (try? readItems()) ?? []
     }
 
-    private func visitItems(checkCancellation: () throws -> Void, _ visit: (HistoryItem) -> Void) throws {
+    private func visitItems(checkCancellation: () throws -> Void, sweepingOrphansExcept held: Set<UUID>? = nil, _ visit: (HistoryItem) -> Void) throws {
         try checkCancellation()
         let names = try listDirectory(directory.path(percentEncoded: false))
+        if let held {
+            try sweepOrphans(in: names, keeping: held, checkCancellation: checkCancellation)
+        }
         for name in names where name.hasSuffix(".json") {
             try checkCancellation()
             guard let item = record(at: directory.appending(path: name)),
@@ -526,9 +565,39 @@ public final class HistoryStore: Sendable {
         try checkCancellation()
     }
 
-    func readItems(checkCancellation: () throws -> Void = Task.checkCancellation) throws -> [HistoryItem] {
+    private func sweepOrphans(in names: [String], keeping held: Set<UUID>, checkCancellation: () throws -> Void) throws {
+        let suffixes = [".original", ".annotations", ".text", ".json"]
+        let candidates = Set(names.compactMap { name in
+            suffixes.first(where: name.hasSuffix).map { String(name.dropLast($0.count)) }
+        }).subtracting(names)
+        for name in candidates where !name.isEmpty {
+            try checkCancellation()
+            removeOrphanedSidecars(for: name, keeping: held)
+        }
+    }
+
+    private func removeOrphanedSidecars(for name: String, keeping: Set<UUID>) {
+        let primary = directory.appending(path: name)
+        recordWrites.withLock { state in
+            guard state.active == 0 else { return }
+            var info = stat()
+            guard lstat(primary.path(percentEncoded: false), &info) == -1, errno == ENOENT else { return }
+            let sidecar = sidecarURL(forFileName: name)
+            let item = record(at: sidecar)
+            guard item.map({ $0.fileName == name && !keeping.contains($0.id) }) ?? true else { return }
+            for suffix in ["original", "annotations", "text"] {
+                _ = unlink(primary.appendingPathExtension(suffix).path(percentEncoded: false))
+            }
+            if let item, !hasStudioProject(item) {
+                try? FileManager.default.removeItem(at: sidecar)
+                fileNames.withLock { $0[item.id] = nil }
+            }
+        }
+    }
+
+    func readItems(checkCancellation: () throws -> Void = Task.checkCancellation, sweepingOrphansExcept held: Set<UUID>? = nil) throws -> [HistoryItem] {
         var items: [HistoryItem] = []
-        try visitItems(checkCancellation: checkCancellation) { items.append($0) }
+        try visitItems(checkCancellation: checkCancellation, sweepingOrphansExcept: held) { items.append($0) }
         fileNames.withLock { names in
             for item in items { names[item.id] = item.fileName }
         }
@@ -577,6 +646,8 @@ public final class HistoryStore: Sendable {
     }
 
     public func delete(_ item: HistoryItem) {
+        beginWrite()
+        defer { endWrite() }
         fileNames.withLock { $0[item.id] = nil }
         try? FileManager.default.removeItem(at: fileURL(for: item))
         try? FileManager.default.removeItem(at: sidecarURL(forFileName: item.fileName))
@@ -589,6 +660,8 @@ public final class HistoryStore: Sendable {
     public func moveToTrash(
         _ item: HistoryItem, trash: (URL) throws -> Void = { try FileManager.default.trashItem(at: $0, resultingItemURL: nil) }
     ) throws {
+        beginWrite()
+        defer { endWrite() }
         try trash(fileURL(for: item))
         let studio = studioURL(for: item)
         if FileManager.default.fileExists(atPath: studio.path(percentEncoded: false)) {
@@ -610,8 +683,21 @@ public final class HistoryStore: Sendable {
     /// throws.
     @discardableResult
     public func setFavorite(_ favorite: Bool, of item: HistoryItem) throws -> HistoryItem {
+        beginWrite()
+        defer { endWrite() }
         guard let current = record(at: sidecarURL(forFileName: item.fileName)) else { throw CocoaError(.fileNoSuchFile) }
         let updated = current.favoriting(favorite)
+        if updated != current { try writeRecord(updated) }
+        return updated
+    }
+
+    /// Persists a custom capture shortcut's output profile on the capture's latest sidecar record.
+    @discardableResult
+    public func setOutputProfile(_ output: ScreenshotOutput, clipboardFormat: ClipboardFormat, of item: HistoryItem) throws -> HistoryItem {
+        beginWrite()
+        defer { endWrite() }
+        guard let current = record(at: sidecarURL(forFileName: item.fileName)) else { throw CocoaError(.fileNoSuchFile) }
+        let updated = current.withOutputProfile(output, clipboardFormat: clipboardFormat)
         if updated != current { try writeRecord(updated) }
         return updated
     }
@@ -619,14 +705,14 @@ public final class HistoryStore: Sendable {
     /// The items older than the retention allows, except those in `keeping` (captures still on screen as
     /// Quick Access cards) and favorites. With history off, that is everything else, favorites too.
     public func expired(retention: HistoryRetention, keeping: Set<UUID> = [], now: Date = .now) -> [HistoryItem] {
-        Self.expired(items(), retention: retention, keeping: keeping, now: now)
+        Self.expired((try? readItems(checkCancellation: {}, sweepingOrphansExcept: keeping)) ?? [], retention: retention, keeping: keeping, now: now)
     }
 
     /// `expired(retention:keeping:now:)`, listed off the caller's actor: after every capture, where a listing on the
     /// main actor took 17 ms with 300 captures and 280 ms with 5,000 (Docs/perf.md). The caller deletes; what it lists
     /// may have changed by then (see `CaptureRetention.removeExpired`).
     @concurrent public func loadExpired(retention: HistoryRetention, keeping: Set<UUID> = [], now: Date = .now) async -> [HistoryItem] {
-        Self.expired((try? readItems()) ?? [], retention: retention, keeping: keeping, now: now)
+        Self.expired((try? readItems(sweepingOrphansExcept: keeping)) ?? [], retention: retention, keeping: keeping, now: now)
     }
 
     /// A zero applies without confirmation, so discard it if a hold was released or a record was written during the scan.
@@ -696,8 +782,6 @@ public final class HistoryStore: Sendable {
 
     /// Writes `item`'s record beside its file.
     private func writeRecord(_ item: HistoryItem) throws {
-        recordWrites.withLock { $0.active += 1; $0.revision &+= 1 }
-        defer { recordWrites.withLock { $0.active -= 1 } }
         try writeRecordData(JSONEncoder.records.encode(item), sidecarURL(forFileName: item.fileName))
         fileNames.withLock { $0[item.id] = item.fileName }
     }

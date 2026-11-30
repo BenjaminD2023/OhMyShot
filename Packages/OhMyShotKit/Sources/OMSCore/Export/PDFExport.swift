@@ -72,22 +72,29 @@ public enum PDFExport {
     public static func data(_ pages: [Page], pageSize: PageSize, title: String? = nil) throws -> Data {
         guard !pages.isEmpty else { throw ExportError.nothingToWrite }
         let data = NSMutableData()
+        guard let consumer = CGDataConsumer(data: data as CFMutableData) else { throw ExportError.cannotWrite }
+        try render(to: consumer, count: pages.count, pageSize: pageSize, title: title) { pages[$0] }
+        return data as Data
+    }
+
+    static func render(to consumer: CGDataConsumer, count: Int, pageSize: PageSize, title: String?, pageAt: (Int) throws -> Page) throws {
         var info: [CFString: Any] = [kCGPDFContextCreator: "OhMyShot"]
         if let title { info[kCGPDFContextTitle] = title }
-        guard let consumer = CGDataConsumer(data: data as CFMutableData),
-              let context = CGContext(consumer: consumer, mediaBox: nil, info as CFDictionary)
-        else { throw ExportError.cannotWrite }
-        for page in pages {
-            let (box, picture) = layout(pictureSize: page.size, pageSize: pageSize)
-            var mediaBox = box
-            let boxData = Data(bytes: &mediaBox, count: MemoryLayout<CGRect>.size) as CFData
-            context.beginPDFPage([kCGPDFContextMediaBox: boxData] as CFDictionary)
-            context.interpolationQuality = .high
-            context.draw(page.image, in: picture)
-            context.endPDFPage()
+        guard let context = CGContext(consumer: consumer, mediaBox: nil, info as CFDictionary) else { throw ExportError.cannotWrite }
+        defer { context.closePDF() }
+        for index in 0..<count {
+            try Task.checkCancellation()
+            try autoreleasepool {
+                let page = try pageAt(index)
+                let (box, picture) = layout(pictureSize: page.size, pageSize: pageSize)
+                var mediaBox = box
+                let boxData = Data(bytes: &mediaBox, count: MemoryLayout<CGRect>.size) as CFData
+                context.beginPDFPage([kCGPDFContextMediaBox: boxData] as CFDictionary)
+                context.interpolationQuality = .high
+                context.draw(page.image, in: picture)
+                context.endPDFPage()
+            }
         }
-        context.closePDF()
-        return data as Data
     }
 
     /// Reads each file, writes it as `output` has every copy written, and makes the PDF of them, off the main actor.
@@ -97,15 +104,39 @@ public enum PDFExport {
     public static func data(
         ofFiles files: [(url: URL, pixelsPerPoint: Double?)], output: ScreenshotOutput, pageSize: PageSize, title: String? = nil
     ) async throws -> Data {
-        var pages: [Page] = []
-        for file in files {
-            guard let source = CGImageSourceCreateWithURL(file.url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
-                  let image = ImageLoader.orientedImage(from: source)
-            else { throw ExportError.cannotRead(file.url) }
-            let prepared = PictureExport.prepare(image, pixelsPerPoint: file.pixelsPerPoint ?? ImageLoader.pixelsPerPoint(of: source), output: output)
-            guard prepared.isComplete else { throw ExportError.cannotWrite }
-            pages.append(Page(image: prepared.image, pixelsPerPoint: prepared.pixelsPerPoint))
+        let file = FileManager.default.temporaryDirectory.appending(path: "OhMyShot-PDF-\(UUID()).pdf")
+        defer { try? FileManager.default.removeItem(at: file) }
+        try await write(ofFiles: files, to: file, output: output, pageSize: pageSize, title: title)
+        return try Data(contentsOf: file, options: .mappedIfSafe)
+    }
+
+    @concurrent
+    public static func write(
+        ofFiles files: [(url: URL, pixelsPerPoint: Double?)], to destination: URL, output: ScreenshotOutput, pageSize: PageSize, title: String? = nil
+    ) async throws {
+        try await write(
+            ofFiles: files.map { (url: $0.url, pixelsPerPoint: $0.pixelsPerPoint, output: output) },
+            to: destination, pageSize: pageSize, title: title
+        )
+    }
+
+    @concurrent
+    public static func write(
+        ofFiles files: [(url: URL, pixelsPerPoint: Double?, output: ScreenshotOutput)], to destination: URL, pageSize: PageSize, title: String? = nil
+    ) async throws {
+        guard !files.isEmpty else { throw ExportError.nothingToWrite }
+        try AtomicFileCopy.stage(at: destination, checkCancellation: Task.checkCancellation) { stage in
+            guard let consumer = CGDataConsumer(url: stage as CFURL) else { throw ExportError.cannotWrite }
+            try render(to: consumer, count: files.count, pageSize: pageSize, title: title) { index in
+                let file = files[index]
+                guard let source = CGImageSourceCreateWithURL(file.url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
+                      let image = ImageLoader.orientedImage(from: source)
+                else { throw ExportError.cannotRead(file.url) }
+                let prepared = PictureExport.prepare(image, pixelsPerPoint: file.pixelsPerPoint ?? ImageLoader.pixelsPerPoint(of: source), output: file.output)
+                guard prepared.isComplete else { throw ExportError.cannotWrite }
+                return Page(image: prepared.image, pixelsPerPoint: prepared.pixelsPerPoint)
+            }
+            guard CGPDFDocument(stage as CFURL)?.numberOfPages == files.count else { throw ExportError.cannotWrite }
         }
-        return try data(pages, pageSize: pageSize, title: title)
     }
 }

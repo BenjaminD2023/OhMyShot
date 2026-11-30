@@ -89,18 +89,8 @@ public final class CloudReader: Sendable {
         joinsLines: Bool = false,
         progress: (@Sendable (Int) -> Void)? = nil
     ) async throws -> CloudReading {
-        let key = secrets.secret(CloudModelStore.keyField, of: model.id)
-        if let issue = model.issue(hasKey: key != nil) {
-            throw model.needsKey && key == nil && model.issue(hasKey: true) == nil ? CloudReadingError.keyMissing : CloudReadingError.notSetUp(issue)
-        }
-        guard let endpoint = model.endpoint, let host = endpoint.host() else { throw CloudReadingError.notSetUp("") }
-
-        let prepared: CloudPicture.Prepared
-        do {
-            prepared = try CloudPicture.prepare(image, limits: .of(model.kind))
-        } catch {
-            throw CloudReadingError.pictureUnusable
-        }
+        let (endpoint, host, key) = try connection(for: model)
+        let prepared = try Self.preparePicture(image, for: model.kind)
         let pieces = prepared.pieces
         let request = try Self.request(for: model, endpoint: endpoint, key: key, pieces: pieces, joinsLines: joinsLines)
         try Task.checkCancellation()
@@ -114,26 +104,9 @@ public final class CloudReader: Sendable {
         let bytes = pieces.reduce(0) { $0 + $1.data.count }
         Log.cloud.notice("Cloud reading at \(host, privacy: .private) with \(model.model, privacy: .public) started: \(pieces.count, privacy: .public) pieces, \(bytes, privacy: .public) bytes, scale \(prepared.scale, privacy: .public)")
         do {
-            let (stream, response) = try await session.bytes(for: request)
-            guard let http = response as? HTTPURLResponse else { throw CloudReadingError.unexpectedAnswer }
-            guard (200..<300).contains(http.statusCode) else {
-                var body = Data()
-                for try await byte in stream {
-                    body.append(byte)
-                    if body.count >= 64 * 1024 { break }
-                }
-                throw CloudReadingError.from(status: http.statusCode, body: body)
-            }
-            var answer = CloudAnswer(kind: model.kind, requestedModel: model.model)
-            var reported = ContinuousClock.now
-            for try await line in stream.lines {
-                guard try answer.take(line: line) else { break }
-                if let progress, ContinuousClock.now - reported >= .milliseconds(100) {
-                    reported = ContinuousClock.now
-                    progress(answer.text.count)
-                }
-            }
-            let reading = try answer.reading(pieces: pieces.count, scale: prepared.scale)
+            let (stream, response) = try await session.bytes(for: request, delegate: CloudRedirect(origin: model.origin))
+            try await Self.checkResponse(response, stream: stream)
+            let reading = try await Self.streamedReading(from: stream, model: model, prepared: prepared, progress: progress)
             Log.cloud.notice("Cloud reading at \(host, privacy: .private) answered by \(reading.model, privacy: .public): \(reading.text.count, privacy: .public) characters, complete \(reading.isComplete, privacy: .public), tokens \(reading.inputTokens ?? -1, privacy: .public) in and \(reading.outputTokens ?? -1, privacy: .public) out, in \(String(describing: ContinuousClock.now - started), privacy: .public)")
             return reading
         } catch {
@@ -146,6 +119,47 @@ public final class CloudReader: Sendable {
             }
             throw mapped
         }
+    }
+
+    private static func preparePicture(_ image: CGImage, for kind: CloudModel.Kind) throws -> CloudPicture.Prepared {
+        do { return try CloudPicture.prepare(image, limits: .of(kind)) }
+        catch { throw CloudReadingError.pictureUnusable }
+    }
+
+    private func connection(for model: CloudModel) throws -> (endpoint: URL, host: String, key: String?) {
+        let key = CloudModelStore.keyField(for: model).flatMap { secrets.secret($0, of: model.id) }
+        if let issue = model.issue(hasKey: key != nil) {
+            throw model.needsKey && key == nil && model.issue(hasKey: true) == nil ? CloudReadingError.keyMissing : CloudReadingError.notSetUp(issue)
+        }
+        guard let endpoint = model.endpoint, let host = endpoint.host() else { throw CloudReadingError.notSetUp("") }
+        return (endpoint, host, key)
+    }
+
+    private static func checkResponse(_ response: URLResponse, stream: URLSession.AsyncBytes) async throws {
+        guard let http = response as? HTTPURLResponse else { throw CloudReadingError.unexpectedAnswer }
+        guard !(200..<300).contains(http.statusCode) else { return }
+        var body = Data()
+        for try await byte in stream {
+            body.append(byte)
+            if body.count >= 64 * 1024 { break }
+        }
+        throw CloudReadingError.from(status: http.statusCode, body: body)
+    }
+
+    private static func streamedReading(
+        from stream: URLSession.AsyncBytes, model: CloudModel, prepared: CloudPicture.Prepared,
+        progress: (@Sendable (Int) -> Void)?
+    ) async throws -> CloudReading {
+        var answer = CloudAnswer(kind: model.kind, requestedModel: model.model)
+        var reported = ContinuousClock.now
+        for try await line in stream.lines {
+            guard try answer.take(line: line) else { break }
+            if let progress, ContinuousClock.now - reported >= .milliseconds(100) {
+                reported = ContinuousClock.now
+                progress(answer.text.count)
+            }
+        }
+        return try answer.reading(pieces: prepared.pieces.count, scale: prepared.scale)
     }
 
     // MARK: The request
@@ -217,151 +231,17 @@ public final class CloudReader: Sendable {
     }
 }
 
-/// The streamed answer, put together line by line from the service's server-sent events.
-///
-/// Both protocols put each event's JSON on one `data:` line, which is all that is read: event names, comments, and
-/// the blank lines between events carry nothing the JSON doesn't.
-struct CloudAnswer {
-    let kind: CloudModel.Kind
-    private(set) var text = ""
-    private(set) var model: String
-    private(set) var stop: Stop?
-    private(set) var inputTokens: Int?
-    private(set) var outputTokens: Int?
+private final class CloudRedirect: NSObject, URLSessionTaskDelegate {
+    let origin: String?
 
-    enum Stop: Equatable {
-        case finished
-        case length
-        case refused(String?)
-    }
+    init(origin: String?) { self.origin = origin }
 
-    init(kind: CloudModel.Kind, requestedModel: String) {
-        self.kind = kind
-        model = requestedModel
-    }
-
-    /// Takes one line of the stream. Returns false once the stream says it is done.
-    mutating func take(line: String) throws -> Bool {
-        guard line.hasPrefix("data:") else { return true }
-        var payload = line.dropFirst(5)
-        if payload.first == " " { payload = payload.dropFirst() }
-        if payload == "[DONE]" { return false }
-        guard let object = try? JSONSerialization.jsonObject(with: Data(payload.utf8)) as? [String: Any] else {
-            throw CloudReadingError.unexpectedAnswer
-        }
-        switch kind {
-        case .openAICompatible: try takeChunk(object)
-        case .anthropic: return try takeEvent(object)
-        }
-        return true
-    }
-
-    /// A Chat Completions chunk: `choices[0].delta.content`, and once its `finish_reason`.
-    private mutating func takeChunk(_ chunk: [String: Any]) throws {
-        if let error = chunk["error"] {
-            let message = (error as? [String: Any])?["message"] as? String ?? error as? String
-            throw CloudReadingError.service(status: 200, message: message)
-        }
-        if let name = chunk["model"] as? String, !name.isEmpty { model = name }
-        if let usage = chunk["usage"] as? [String: Any] {
-            inputTokens = usage["prompt_tokens"] as? Int ?? inputTokens
-            outputTokens = usage["completion_tokens"] as? Int ?? outputTokens
-        }
-        guard let choice = (chunk["choices"] as? [[String: Any]])?.first else { return }
-        if let delta = choice["delta"] as? [String: Any] {
-            // A reasoning model's thoughts come as `reasoning_content` or `reasoning`, which aren't the answer.
-            if let content = delta["content"] as? String {
-                text += content
-            } else if let parts = delta["content"] as? [[String: Any]] {
-                for part in parts where part["type"] as? String == "text" {
-                    text += part["text"] as? String ?? ""
-                }
-            }
-        }
-        switch choice["finish_reason"] as? String {
-        case "stop"?: stop = .finished
-        case "length"?: stop = .length
-        case "content_filter"?: stop = .refused(nil)
-        default: break
-        }
-    }
-
-    /// An event of Anthropic's Messages stream. Returns false at `message_stop`.
-    private mutating func takeEvent(_ event: [String: Any]) throws -> Bool {
-        switch event["type"] as? String {
-        case "message_start":
-            let message = event["message"] as? [String: Any]
-            if let name = message?["model"] as? String, !name.isEmpty { model = name }
-            if let usage = message?["usage"] as? [String: Any] { inputTokens = usage["input_tokens"] as? Int }
-        case "content_block_start":
-            let block = event["content_block"] as? [String: Any]
-            switch block?["type"] as? String {
-            case "text":
-                text += block?["text"] as? String ?? ""
-            case "fallback":
-                // The service went on with another model; what came before stays part of the answer.
-                if let name = (block?["to"] as? [String: Any])?["model"] as? String { model = name }
-            default:
-                break
-            }
-        case "content_block_delta":
-            let delta = event["delta"] as? [String: Any]
-            // Thinking and its signature aren't the answer.
-            if delta?["type"] as? String == "text_delta" { text += delta?["text"] as? String ?? "" }
-        case "message_delta":
-            let delta = event["delta"] as? [String: Any]
-            switch delta?["stop_reason"] as? String {
-            case "end_turn"?, "stop_sequence"?: stop = .finished
-            case "max_tokens"?: stop = .length
-            case "refusal"?:
-                let details = delta?["stop_details"] as? [String: Any] ?? event["stop_details"] as? [String: Any]
-                stop = .refused(details?["explanation"] as? String)
-            default: break
-            }
-            if let usage = event["usage"] as? [String: Any], let output = usage["output_tokens"] as? Int { outputTokens = output }
-        case "message_stop":
-            return false
-        case "error":
-            let error = event["error"] as? [String: Any]
-            let message = error?["message"] as? String
-            switch error?["type"] as? String {
-            case "overloaded_error"?: throw CloudReadingError.overloaded(message)
-            case "rate_limit_error"?: throw CloudReadingError.rateLimited(message)
-            case "authentication_error"?, "permission_error"?: throw CloudReadingError.keyRejected(message)
-            case "not_found_error"?: throw CloudReadingError.notFound(message)
-            default: throw CloudReadingError.service(status: 200, message: message)
-            }
-        default:
-            break
-        }
-        return true
-    }
-
-    /// The reading, once the stream has ended.
-    func reading(pieces: Int, scale: Double) throws -> CloudReading {
-        if case .refused(let detail) = stop { throw CloudReadingError.refused(detail) }
-        // A stream that ended without saying why was cut off, unless text came and the service never says (some
-        // local servers end with [DONE] alone).
-        guard stop != nil || !text.isEmpty else { throw CloudReadingError.unexpectedAnswer }
-        return CloudReading(
-            text: Self.unwrapped(text), model: model, isComplete: stop != .length,
-            inputTokens: inputTokens, outputTokens: outputTokens, pieces: pieces, scale: scale
-        )
-    }
-
-    /// The text without a code fence the model put around all of it, and without blank lines at its ends.
-    static func unwrapped(_ text: String) -> String {
-        var lines = text.components(separatedBy: "\n")
-        while let first = lines.first, first.trimmingCharacters(in: .whitespaces).isEmpty { lines.removeFirst() }
-        while let last = lines.last, last.trimmingCharacters(in: .whitespaces).isEmpty { lines.removeLast() }
-        if lines.count >= 2,
-           let first = lines.first?.trimmingCharacters(in: .whitespaces), first.hasPrefix("```"),
-           ["", "text", "plaintext", "markdown", "md"].contains(first.dropFirst(3).lowercased()),
-           lines.last?.trimmingCharacters(in: .whitespaces) == "```",
-           !lines.dropFirst().dropLast().contains(where: { $0.trimmingCharacters(in: .whitespaces).hasPrefix("```") }) {
-            lines = Array(lines.dropFirst().dropLast())
-        }
-        return lines.joined(separator: "\n")
+    func urlSession(
+        _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void
+    ) {
+        let sameOrigin = origin != nil && origin == request.url.flatMap(CloudModel.origin(of:))
+        completionHandler(sameOrigin ? request : nil)
     }
 }
 

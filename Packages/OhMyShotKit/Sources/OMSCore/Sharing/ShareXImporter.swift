@@ -82,15 +82,9 @@ public enum ShareXImporter {
         var notes: [String] = []
 
         // A query string in the address belongs with the parameters, in every version.
-        if let question = requestURL.firstIndex(of: "?") {
-            for pair in requestURL[requestURL.index(after: question)...].split(separator: "&") {
-                let parts = pair.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
-                let name = String(parts[0]).removingPercentEncoding ?? String(parts[0])
-                let value = parts.count > 1 ? (String(parts[1]).removingPercentEncoding ?? String(parts[1])) : ""
-                if parameters[name] == nil, !name.isEmpty { parameters[name] = value }
-            }
-            requestURL = String(requestURL[..<question])
-        }
+        let query = UploadAddress.splitQuery(requestURL)
+        parameters.merge(query.parameters) { explicit, _ in explicit }
+        requestURL = query.address
 
         if version.isEmpty || compare(version, "12.3.1") <= 0 {
             if bodyName.isEmpty {
@@ -143,6 +137,14 @@ public enum ShareXImporter {
         try importUploader(from: Data(contentsOf: url))
     }
 
+    // DestinationType is a set of flags, written as "ImageUploader, FileUploader" or as a number.
+    private static func acceptsFiles(_ type: Any) -> Bool {
+        if let number = (type as? NSNumber)?.intValue { return number == 0 || number & 0b101 != 0 }
+        let text = (type as? String) ?? ""
+        if text.isEmpty || text == "None" { return true }
+        return text.contains("ImageUploader") || text.contains("FileUploader")
+    }
+
     private static func build(
         root: [String: Any], name: String, method: String, requestURL: String,
         parameters: [String: String], headers: [String: String], arguments: [String: String],
@@ -151,14 +153,7 @@ public enum ShareXImporter {
     ) throws -> ImportedUploader {
         guard !requestURL.trimmingCharacters(in: .whitespaces).isEmpty else { throw ShareXImportError.missingRequestURL }
 
-        // DestinationType is a set of flags, written as "ImageUploader, FileUploader" or as a number.
-        if let type = root["DestinationType"] {
-            let text = (type as? String) ?? ""
-            let number = (type as? NSNumber)?.intValue
-            let forFiles = number.map { $0 == 0 || $0 & 0b101 != 0 }
-                ?? (text.isEmpty || text == "None" || text.contains("ImageUploader") || text.contains("FileUploader"))
-            if !forFiles { throw ShareXImportError.notAFileUploader }
-        }
+        if let type = root["DestinationType"], !acceptsFiles(type) { throw ShareXImportError.notAFileUploader }
 
         guard let httpMethod = CustomHTTPSettings.Method(rawValue: method.uppercased()) else {
             throw ShareXImportError.unsupportedMethod(method.uppercased())
@@ -184,6 +179,7 @@ public enum ShareXImporter {
         var normalizedURL = requestURL.trimmingCharacters(in: .whitespaces)
         if !normalizedURL.contains("://") { normalizedURL = "https://" + normalizedURL }
         try request("RequestURL", normalizedURL)
+        guard UploadAddress.http(normalizedURL) != nil else { throw ShareXImportError.missingRequestURL }
         for (key, value) in parameters { try request("Parameters.\(key)", value) }
         for (key, value) in headers { try request("Headers.\(key)", value) }
         if bodyType == .multipartFormData {

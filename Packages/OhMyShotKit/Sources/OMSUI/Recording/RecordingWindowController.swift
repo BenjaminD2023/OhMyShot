@@ -115,8 +115,23 @@ public final class RecordingWindowController: NSWindowController, NSWindowDelega
     private let playerView = AVPlayerView()
     private let gifView = NSImageView()
     private var windowLease: ActiveResources.Lease?
-    /// Runs once the window has closed and its edits are kept.
-    private var closed: (() -> Void)?
+    private var closeCompletions: [(Bool) -> Void] = []
+    private var preparingToClose: Task<Void, Never>?
+    private var didClose = false
+    private var keepFailure: (any Error)?
+    var confirmDiscard: @MainActor (NSWindow, any Error) async -> Bool = { window, error in
+        if !window.isVisible {
+            window.makeKeyAndOrderFront(nil)
+            AppActivation.bringForward(window)
+        }
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = String(localized: "The edited recording couldn’t be kept", bundle: .module)
+        alert.informativeText = error.localizedDescription
+        alert.addButton(withTitle: String(localized: "Keep Editing", bundle: .module))
+        alert.addButton(withTitle: String(localized: "Discard Edits", bundle: .module)).hasDestructiveAction = true
+        return await alert.beginSheetModal(for: window) == .alertSecondButtonReturn
+    }
     /// The edits being kept now, which a second keep waits for.
     private var keeping: Task<URL?, Never>?
     /// An in-flight Make GIF export task, cancellable from the overlay.
@@ -246,36 +261,58 @@ public final class RecordingWindowController: NSWindowController, NSWindowDelega
 
     /// Closes the window, keeping its edits; `done` runs once they are kept.
     public func close(then done: @escaping () -> Void) {
-        closed = done
-        window?.close()
+        closeIfSaved { if $0 { done() } }
     }
 
-    public func windowWillClose(_ notification: Notification) {
-        model.showsGIFPopover = false
-        playerView.player?.pause()
-        let gif = makingGIFTask
-        gif?.cancel()
-        if gif != nil || hasUnkeptEdits {
-            // Kept after the window has gone; this task holds the controller until then.
-            Task {
-                await gif?.value
-                if self.hasUnkeptEdits { _ = await self.keepEdits() }
-                self.finishClosing()
+    public func closeIfSaved(then done: @escaping (Bool) -> Void) {
+        guard !didClose else { return done(true) }
+        closeCompletions.append(done)
+        prepareToClose()
+    }
+
+    public override func close() { prepareToClose() }
+
+    public func windowShouldClose(_ sender: NSWindow) -> Bool {
+        guard preparingToClose == nil, !didClose else { return false }
+        if !hasUnkeptEdits, !isBusy, !model.isTrimming { return true }
+        prepareToClose()
+        return false
+    }
+
+    private func prepareToClose() {
+        guard preparingToClose == nil, !didClose else { return }
+        preparingToClose = Task {
+            defer { preparingToClose = nil }
+            guard let window, !model.isTrimming, !(isBusy && keeping == nil && makingGIFTask == nil) else { return completeClose(false) }
+            let gif = makingGIFTask
+            gif?.cancel()
+            await gif?.value
+            if hasUnkeptEdits || keeping != nil, await keepEdits() == nil {
+                guard let keepFailure else { return completeClose(false) }
+                guard await confirmDiscard(window, keepFailure) else { return completeClose(false) }
             }
-        } else {
-            finishClosing()
+            window.close()
         }
     }
 
-    private func finishClosing() {
+    private func completeClose(_ permitsClose: Bool) {
+        let completions = closeCompletions
+        closeCompletions.removeAll()
+        completions.forEach { $0(permitsClose) }
+    }
+
+    public func windowWillClose(_ notification: Notification) {
+        guard !didClose else { return }
+        didClose = true
+        model.showsGIFPopover = false
+        playerView.player?.pause()
         playerView.player?.replaceCurrentItem(with: nil)
         playerView.player = nil
         gifView.image = nil
         windowLease?.end()
         windowLease = nil
         onClose?()
-        closed?()
-        closed = nil
+        completeClose(true)
     }
 
     // MARK: Edits
@@ -353,6 +390,7 @@ public final class RecordingWindowController: NSWindowController, NSWindowDelega
         if let keeping { return await keeping.value }
         let edit = edit
         guard !edit.isNone else { return fileURL }
+        keepFailure = nil
         model.busy = String(localized: "Saving the recording…", bundle: .module)
         model.progress = nil
         model.canCancelBusy = true
@@ -371,7 +409,10 @@ public final class RecordingWindowController: NSWindowController, NSWindowDelega
                 self.model.canRevert = true
                 return url
             } catch {
-                if !(error is CancellationError), !Task.isCancelled { self.fail(error) }
+                if !(error is CancellationError), !Task.isCancelled {
+                    self.keepFailure = error
+                    if self.preparingToClose == nil { self.fail(error) }
+                }
                 return nil
             }
         }

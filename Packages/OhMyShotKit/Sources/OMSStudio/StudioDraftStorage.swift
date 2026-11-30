@@ -41,6 +41,7 @@ nonisolated public struct StudioDraftTelemetry: Codable, Equatable, Sendable {
     public var cameraWanted: Bool
     public var showsClicks: Bool
     public var showsKeystrokes: Bool
+    public var showsCursor: Bool?
 
     public init(
         telemetry: StudioTelemetry,
@@ -52,7 +53,8 @@ nonisolated public struct StudioDraftTelemetry: Codable, Equatable, Sendable {
         cameraBubble: StudioProject.Camera? = nil,
         cameraWanted: Bool = false,
         showsClicks: Bool = true,
-        showsKeystrokes: Bool = true
+        showsKeystrokes: Bool = true,
+        showsCursor: Bool = true
     ) {
         self.telemetry = telemetry
         self.isRetimed = isRetimed
@@ -64,12 +66,13 @@ nonisolated public struct StudioDraftTelemetry: Codable, Equatable, Sendable {
         self.cameraWanted = cameraWanted
         self.showsClicks = showsClicks
         self.showsKeystrokes = showsKeystrokes
+        self.showsCursor = showsCursor
     }
 
     /// Resolves this draft telemetry onto the finished movie's timeline (`0...movieDuration`).
     public func resolvedTelemetry(movieDuration: Double, hasCameraFile: Bool) -> StudioTelemetry {
         if isRetimed {
-            var resolved = telemetry
+            var resolved = telemetry.retimed(start: 0, pauses: [], movieDuration: movieDuration)
             if resolved.camera != nil, !hasCameraFile {
                 resolved.camera = nil
                 resolved.cameraFailed = true
@@ -105,7 +108,7 @@ nonisolated public struct StudioDraftTelemetry: Codable, Equatable, Sendable {
         } else if cameraWanted {
             raw.cameraFailed = true
         }
-        return raw.retimed(start: start, pauses: ranges)
+        return raw.retimed(start: start, pauses: ranges, movieDuration: movieDuration)
     }
 
     private static func earliestHostTime(in telemetry: StudioTelemetry) -> Double? {
@@ -124,6 +127,7 @@ public actor StudioDraftCheckpointer {
         let releasedClicks: Int
         let keys: Int
         let cursors: Int
+        let windowGeometries: Int
         let movieStart: Double?
         let pauses: Int
         let openPause: Bool
@@ -171,6 +175,7 @@ public actor StudioDraftCheckpointer {
             releasedClicks: releasedClicks,
             keys: draft.telemetry.keys.count,
             cursors: draft.telemetry.cursors.count,
+            windowGeometries: draft.telemetry.windowGeometry?.count ?? 0,
             movieStart: draft.movieStart,
             pauses: draft.pauses.count,
             openPause: draft.pauses.last?.end == nil && !draft.pauses.isEmpty,
@@ -453,7 +458,7 @@ nonisolated public enum StudioProjectStorage {
         let unreadableDraftCamera = !hasExistingCamera && draftCameraExists && !hasDraftCamera
         let hasCamera = hasExistingCamera || hasDraftCamera
         let duration: Double
-        if !savedDraft.isRetimed, hasStudioSource,
+        if hasStudioSource,
            let sourceDuration = try? await AVURLAsset(url: studioSource).load(.duration).seconds,
            sourceDuration.isFinite, sourceDuration > 0 {
             duration = sourceDuration
@@ -462,7 +467,7 @@ nonisolated public enum StudioProjectStorage {
         }
         let resolvedTelemetry = savedDraft.resolvedTelemetry(movieDuration: duration, hasCameraFile: hasCamera)
 
-        var project = StudioProject(zooms: AutoZoom.zooms(for: resolvedTelemetry, duration: duration))
+        var project = StudioProject(zooms: AutoZoom.zooms(for: resolvedTelemetry, duration: duration), showsCursor: savedDraft.showsCursor ?? true)
         project.cursor.showsClicks = savedDraft.showsClicks
         project.showsKeys = savedDraft.showsKeystrokes
         project.keystrokeMode = resolvedTelemetry.keystrokeMode ?? .all

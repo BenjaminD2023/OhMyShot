@@ -118,4 +118,30 @@ struct CodeChipsViewTests {
         #expect(short.count == 30 && short.hasPrefix("aaaa") && short.hasSuffix("zzzz") && short.contains("…"))
         #expect(CodeChipsView.shortened("line\nbreak", to: 30) == "line break")
     }
+
+    @Test func openCardAndChipsRefreshInPlaceOnDisplayChanges() throws {
+        let (view, window) = view()
+        defer { window.close() }
+        view.appearance = NSAppearance(named: .aqua)
+        view.show([qr("A", at: CGPoint(x: 200, y: 200)), qr("A", at: CGPoint(x: 400, y: 200))], in: area)
+        #expect(view.openNextCard())
+        let chip = try #require(view.subviews.compactMap { $0 as? NSButton }.first)
+        let card = try #require(view.subviews.last)
+        #expect(chip.layer?.backgroundColor == Theme.Material.capsuleFill(dark: false))
+        #expect(card.layer?.backgroundColor == Theme.Material.cardFill(dark: false))
+        let titleColor = chip.attributedTitle.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor
+        view.appearance = NSAppearance(named: .darkAqua)
+        view.viewDidChangeEffectiveAppearance()
+        #expect(view.isShowingCard && view.subviews.last === card)
+        #expect(card.effectiveAppearance.isDark)
+        #expect(chip.layer?.backgroundColor == Theme.Material.capsuleFill(dark: true))
+        #expect(card.layer?.backgroundColor == Theme.Material.cardFill(dark: true))
+        #expect(chip.attributedTitle.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor != titleColor)
+        chip.layer?.borderWidth = 0
+        card.layer?.borderColor = nil
+        NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
+        let contrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+        #expect(chip.layer?.borderWidth == Theme.Material.edgeWidth(contrast: contrast))
+        #expect(card.layer?.borderColor == Theme.Material.edge(dark: true, contrast: contrast))
+    }
 }

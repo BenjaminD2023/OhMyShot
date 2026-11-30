@@ -3820,6 +3820,74 @@
         }
       }
     },
+    "Allow %@" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Permitir a %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Autoriser %@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@を許可"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "允许 %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "允許 %@"
+          }
+        }
+      }
+    },
+    "Allow All Command-line Tools" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Permitir todas las herramientas de línea de comandos"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Autoriser tous les outils en ligne de commande"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "すべてのコマンドラインツールを許可"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "允许所有命令行工具"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "允許所有命令列工具"
+          }
+        }
+      }
+    },
     "Allow Screen Recording" : {
       "localizations" : {
         "es" : {
@@ -3890,6 +3958,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "允許螢幕錄製、檢查快速鍵，然後擷取第一張圖片。大約需要一分鐘。"
+          }
+        }
+      }
+    },
+    "Allow all command-line tools?" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Permitir todas las herramientas de línea de comandos?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Autoriser tous les outils en ligne de commande ?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "すべてのコマンドラインツールを許可しますか？"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要允许所有命令行工具吗？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要允許所有命令列工具嗎？"
           }
         }
       }
@@ -7209,6 +7311,40 @@
         }
       }
     },
+    "Checking installed model packs…" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Comprobando paquetes de modelos instalados…"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vérification des packs de modèles installés…"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "インストール済みのモデルパックを確認中…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在检查已安装的模型包…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在檢查已安裝的模型包…"
+          }
+        }
+      }
+    },
     "Chinese (Simplified) & English" : {
       "localizations" : {
         "es" : {
@@ -7619,6 +7755,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "清除"
+          }
+        }
+      }
+    },
+    "Clear %@ from blocked apps" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quitar a %@ de las apps bloqueadas"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Retirer %@ des apps bloquées"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@をブロック済みアプリから解除"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "将 %@ 从已阻止应用中移除"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "將 %@ 從已封鎖的 App 中移除"
           }
         }
       }
@@ -8801,6 +8971,7 @@
       }
     },
     "Combine All into Collage" : {
+      "extractionState" : "stale",
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -9920,6 +10091,40 @@
         }
       }
     },
+    "Copy LaTeX" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copiar LaTeX"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copier en LaTeX"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LaTeXをコピー"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "复制 LaTeX"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "複製 LaTeX"
+          }
+        }
+      }
+    },
     "Copy Latest Capture" : {
       "localizations" : {
         "es" : {
@@ -9984,6 +10189,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "拷貝連結"
+          }
+        }
+      }
+    },
+    "Copy MathML" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copiar MathML"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copier en MathML"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MathMLをコピー"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "复制 MathML"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "複製 MathML"
           }
         }
       }
@@ -10261,6 +10500,40 @@
         }
       }
     },
+    "Copy a picture or an image file, then try again." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copia una imagen o un archivo de imagen e inténtalo de nuevo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copiez une image ou un fichier image, puis réessayez."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "画像または画像ファイルをコピーしてからやり直してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请先复制图片或图片文件，然后再试。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請先複製圖片或圖片檔案，然後再試。"
+          }
+        }
+      }
+    },
     "Copy all the text (⇧⌘C)" : {
       "localizations" : {
         "es" : {
@@ -10296,6 +10569,7 @@
       }
     },
     "Copy an image or an image file, then choose Recognize Text in Clipboard Image again." : {
+      "extractionState" : "stale",
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -10839,6 +11113,40 @@
         }
       }
     },
+    "Couldn’t copy" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo copiar"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible de copier"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "コピーできませんでした"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法复制"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法複製"
+          }
+        }
+      }
+    },
     "Couldn’t download · %@ of %@" : {
       "localizations" : {
         "en" : {
@@ -10943,6 +11251,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "無法打開此檔案"
+          }
+        }
+      }
+    },
+    "Couldn’t read the handwriting on this Mac." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo leer la escritura a mano en este Mac."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible de lire l’écriture manuscrite sur ce Mac."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このMacで手書き文字を読み取れませんでした。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法在这台 Mac 上识别手写内容。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法在這台 Mac 上辨識手寫內容。"
           }
         }
       }
@@ -12286,6 +12628,74 @@
         }
       }
     },
+    "Discard Edits" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Descartar cambios"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ignorer les modifications"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "編集を破棄"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "丢弃编辑"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "捨棄編輯"
+          }
+        }
+      }
+    },
+    "Dismiss message" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cerrar mensaje"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fermer le message"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "メッセージを閉じる"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "关闭提示"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "關閉訊息"
+          }
+        }
+      }
+    },
     "Display" : {
       "localizations" : {
         "es" : {
@@ -12354,7 +12764,76 @@
         }
       }
     },
+    "Don’t Allow" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No permitir"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ne pas autoriser"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "許可しない"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不允许"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不允許"
+          }
+        }
+      }
+    },
+    "Double-click or press Return or F2 to edit" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Haz doble clic o pulsa Retorno o F2 para editar"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Double-cliquez ou appuyez sur Retour ou F2 pour modifier"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ダブルクリック、またはReturnかF2で編集"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "双击或按 Return / F2 进行编辑"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按兩下或按 Return / F2 編輯"
+          }
+        }
+      }
+    },
     "Double-click to edit" : {
+      "extractionState" : "stale",
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -13762,6 +14241,7 @@
       }
     },
     "Export All as PDF" : {
+      "extractionState" : "stale",
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -16439,6 +16919,40 @@
         }
       }
     },
+    "Handwriting read on this Mac." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Escritura a mano leída en este Mac."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Écriture manuscrite lue sur ce Mac."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このMacで手書き文字を読み取りました。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已在这台 Mac 上识别手写内容。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已在這台 Mac 上辨識手寫內容。"
+          }
+        }
+      }
+    },
     "Headers" : {
       "localizations" : {
         "es" : {
@@ -18592,6 +19106,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "合併行"
+          }
+        }
+      }
+    },
+    "Keep Editing" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seguir editando"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Continuer à modifier"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "編集を続ける"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "继续编辑"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "繼續編輯"
           }
         }
       }
@@ -22319,6 +22867,40 @@
         }
       }
     },
+    "Needs repair" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Necesita reparación"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Réparation nécessaire"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "修復が必要"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "需要修复"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "需要修復"
+          }
+        }
+      }
+    },
     "Neither this Mac nor %@ found text in it." : {
       "localizations" : {
         "es" : {
@@ -23099,6 +23681,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "找不到公式"
+          }
+        }
+      }
+    },
+    "No handwriting found." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se encontró escritura a mano."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucune écriture manuscrite trouvée."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "手書き文字は見つかりませんでした。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未发现手写内容。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未發現手寫內容。"
           }
         }
       }
@@ -27110,6 +27726,74 @@
         }
       }
     },
+    "Re-read on This Mac" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Volver a leer en este Mac"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Relire sur ce Mac"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このMacで再読み取り"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在这台 Mac 上重新识别"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在這台 Mac 上重新辨識"
+          }
+        }
+      }
+    },
+    "Read Handwriting on This Mac" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Leer escritura a mano en este Mac"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lire l’écriture manuscrite sur ce Mac"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このMacで手書き文字を読み取る"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在这台 Mac 上识别手写"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在這台 Mac 上辨識手寫"
+          }
+        }
+      }
+    },
     "Read a picture with a model you have an account with, such as Claude, GPT, or Qwen, where this Mac reads it poorly: handwriting, dense tables, complex layouts. Nothing is sent until you choose Read with… in the Recognized Text window; then the picture goes from this Mac straight to the service, which may charge for it. Keys stay in the Keychain." : {
       "extractionState" : "stale",
       "localizations" : {
@@ -27466,6 +28150,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在讀取公式…"
+          }
+        }
+      }
+    },
+    "Reading handwriting…" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Leyendo escritura a mano…"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lecture de l’écriture manuscrite…"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "手書き文字を読み取り中…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在识别手写…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在辨識手寫…"
           }
         }
       }
@@ -28896,6 +29614,40 @@
         }
       }
     },
+    "Remove approval for %@" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Retirar aprobación para %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Retirer l’autorisation de %@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@の許可を取り消す"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移除 %@ 的授权"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移除 %@ 的授權"
+          }
+        }
+      }
+    },
     "Remove from Favorites" : {
       "localizations" : {
         "es" : {
@@ -29062,6 +29814,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "移除…"
+          }
+        }
+      }
+    },
+    "Repair" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reparar"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Réparer"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "修復"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "修复"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "修復"
           }
         }
       }
@@ -30524,6 +31310,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "圓角與陰影"
+          }
+        }
+      }
+    },
+    "Row %lld, column %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Row %1$lld, column %2$lld"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fila %1$lld, columna %2$lld"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ligne %1$lld, colonne %2$lld"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld行、%2$lld列"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "第 %1$lld 行，第 %2$lld 列"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "第 %1$lld 列，第 %2$lld 欄"
           }
         }
       }
@@ -38561,6 +39387,40 @@
         }
       }
     },
+    "Test the connection to save this key for this address." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prueba la conexión para guardar esta clave para esta dirección."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Testez la connexion pour enregistrer cette clé pour cette adresse."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このアドレス用にこのキーを保存するには接続をテストしてください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请测试连接，以将此密钥保存到该地址。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請測試連線，以將此金鑰儲存到此位址。"
+          }
+        }
+      }
+    },
     "Text" : {
       "localizations" : {
         "es" : {
@@ -39550,6 +40410,40 @@
         }
       }
     },
+    "This approves every script and command-line tool that sends OhMyShot commands, not just the last request. They can take screenshots, open files, and upload captures to your configured storage. You can remove this approval in Settings › Automation." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esto aprueba todos los scripts y herramientas de línea de comandos que envíen comandos a OhMyShot, no solo la última solicitud. Podrán hacer capturas de pantalla, abrir archivos y subir capturas a tu almacenamiento configurado. Puedes retirar esta aprobación en Ajustes › Automatización."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cela autorise tous les scripts et outils en ligne de commande envoyant des commandes à OhMyShot, pas seulement la dernière requête. Ils pourront prendre des captures d’écran, ouvrir des fichiers et téléverser des captures vers votre stockage configuré. Vous pourrez retirer cette autorisation dans Réglages › Automatisation."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "直前のリクエストだけでなく、OhMyShotにコマンドを送信するすべてのスクリプトとコマンドラインツールを許可します。スクリーンショットの撮影、ファイルの開封、設定済みストレージへのアップロードが可能になります。この許可は「設定」›「自動化」で取り消せます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这会授权所有向 OhMyShot 发送命令的脚本和命令行工具，而不仅仅是上一次请求。它们可以截屏、打开文件，并将截图上传到你已配置的存储。你可以在“设置 › 自动化”中移除此授权。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這會授權所有向 OhMyShot 傳送指令的腳本和命令列工具，而不僅僅是上一次請求。它們可截圖、開啟檔案，並將擷取內容上傳到你已設定的儲存空間。你可在「設定」›「自動化」中移除此授權。"
+          }
+        }
+      }
+    },
     "This capture has marks or a background. They would stay as they were." : {
       "localizations" : {
         "es" : {
@@ -39580,6 +40474,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "此擷取內容有標註或背景，它們會保持原樣。"
+          }
+        }
+      }
+    },
+    "This formula can’t be converted to MathML. You can still copy it as LaTeX." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta fórmula no se puede convertir a MathML. Aún puedes copiarla como LaTeX."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cette formule ne peut pas être convertie en MathML. Vous pouvez toujours la copier en LaTeX."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この数式はMathMLに変換できません。LaTeXとしてコピーできます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法将此公式转换为 MathML，你仍可复制为 LaTeX。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法將此公式轉換為 MathML，你仍可複製為 LaTeX。"
           }
         }
       }
@@ -39776,6 +40704,74 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "這會從 OhMyShot 移除所有已儲存的連結與遠端刪除記錄。已上傳的檔案會保留在你的儲存空間中，但之後無法從這裡刪除它們。"
+          }
+        }
+      }
+    },
+    "This shortcut has no output. Turn on an action such as Copy or Save to keep the capture." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este atajo no tiene salida. Activa una acción como Copiar o Guardar para conservar la captura."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce raccourci n’a aucune sortie. Activez une action telle que Copier ou Enregistrer pour conserver la capture."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このショートカットには出力がありません。キャプチャを保持するには「コピー」や「保存」などの操作をオンにしてください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此快捷键没有任何输出。请开启“复制”或“保存”等操作以保留截图。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此快速鍵沒有任何輸出。請開啟「複製」或「儲存」等動作以保留擷取項目。"
+          }
+        }
+      }
+    },
+    "This shortcut requires an upload destination. Add one in Settings › Sharing or turn off Upload." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este atajo requiere un destino de subida. Añade uno en Ajustes › Compartir o desactiva Subir."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce raccourci nécessite une destination de téléversement. Ajoutez-en une dans Réglages › Partage ou désactivez Téléverser."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このショートカットにはアップロード先が必要です。「設定」›「共有」で追加するか、「アップロード」をオフにしてください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此快捷键需要上传目标。请在“设置 › 共享”中添加一个，或关闭“上传”。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此快速鍵需要上傳目的地。請在「設定」›「分享」中加入一個，或關閉「上傳」。"
           }
         }
       }

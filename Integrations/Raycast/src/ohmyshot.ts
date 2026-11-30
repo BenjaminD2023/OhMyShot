@@ -10,10 +10,15 @@ interface ExtensionPreferences {
  * command makes OhMyShot ask whether it may be controlled.
  */
 export async function runCommand(command: string, parameters: Record<string, string | undefined> = {}) {
+  return runCommandURL((scheme) => commandURL(scheme, command, parameters));
+}
+
+export async function runCommandURL(makeURL: (scheme: string) => string) {
   const { scheme = "ohmyshot" } = getPreferenceValues<ExtensionPreferences>();
+  const url = makeURL(scheme);
   await closeMainWindow({ clearRootSearch: true });
   try {
-    await open(commandURL(scheme, command, parameters));
+    await open(url);
   } catch {
     await showHUD(scheme === "ohmyshot-dev" ? "OhMyShot Dev isn’t installed" : "OhMyShot isn’t installed");
   }

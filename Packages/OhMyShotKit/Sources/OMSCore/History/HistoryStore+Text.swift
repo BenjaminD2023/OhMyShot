@@ -34,6 +34,9 @@ extension HistoryStore {
     /// Keeps `text`, read from the capture's file when it was `stamp`, with `reading` the model pack read beside Vision
     /// (nil: none); if the file has changed since, the text is kept but counts as not read.
     public func setText(_ text: String, of item: HistoryItem, readFrom stamp: HistoryText.Stamp, reading: String? = nil) throws {
+        beginWrite()
+        defer { endWrite() }
+        guard self.item(forFileAt: fileURL(for: item))?.id == item.id else { throw CocoaError(.fileNoSuchFile) }
         let kept = HistoryText(version: HistoryText.version, stamp: stamp, text: text, reading: reading)
         try JSONEncoder().encode(kept).write(to: textURL(for: item), options: .atomic)
     }

@@ -11,11 +11,10 @@ struct CloudReadingRow: View {
     var help: [HelpTopic] = []
     @State private var draft: CloudModel?
     @State private var key = ""
-    @State private var problem: String?
     @State private var test = SettingsTestState.idle
     @State private var testTask: Task<Void, Never>?
+    @State private var testSequence: UInt64 = 0
     @State private var confirmingClearKey = false
-    @FocusState private var keyFocused: Bool
 
     /// Its part of its group's help: what cloud reading is, and, with a model set up, what its switches and Test do.
     static func help(store: CloudModelStore) -> [HelpTopic] {
@@ -57,19 +56,12 @@ struct CloudReadingRow: View {
             if store.hasKey { confirmingClearKey = true }
         }
         #endif
-        .onChange(of: store.model?.id) {
+        .onChange(of: store.model) {
+            guard draft != store.model else { return }
             draft = store.model
             key = ""
-            problem = nil
-            testTask?.cancel()
-            testTask = nil
-            test = .idle
+            cancelTest()
         }
-        .onChange(of: draft) {
-            if let draft { store.update(draft) }
-            if test != .running { test = .idle }
-        }
-        .onChange(of: keyFocused) { if !keyFocused { saveKey() } }
         .confirmationDialog(
             Text("Remove saved API key?", bundle: .module),
             isPresented: $confirmingClearKey,
@@ -78,7 +70,7 @@ struct CloudReadingRow: View {
             Button(role: .destructive) {
                 store.clearKey()
                 key = ""
-                test = .idle
+                cancelTest()
             } label: {
                 Text("Remove Key", bundle: .module)
             }
@@ -86,18 +78,18 @@ struct CloudReadingRow: View {
             Text("The API key saved for \(store.model?.displayName ?? "") will be deleted from the Keychain.", bundle: .module)
         }
         .onDisappear {
-            saveKey()
-            testTask?.cancel()
+            cancelTest()
+            key = ""
         }
     }
 
     /// Switches services or turns cloud reading Off while keeping each service's Keychain key intact.
     private func choose(_ preset: CloudModel.Preset?) {
         guard preset != store.model?.preset || (preset == nil) != (store.model == nil) else { return }
-        saveKey()
-        testTask?.cancel()
-        testTask = nil
+        cancelTest()
+        key = ""
         store.choose(preset)
+        draft = store.model
     }
 
     @ViewBuilder private func fields(_ model: CloudModel) -> some View {
@@ -122,12 +114,16 @@ struct CloudReadingRow: View {
             field(Text("API key", bundle: .module)) {
                 HStack(spacing: 6) {
                     SecureField(
-                        text: $key,
+                        text: Binding(get: { key }, set: {
+                            guard $0 != key else { return }
+                            cancelTest()
+                            key = $0
+                        }),
                         prompt: store.hasKey ? Text("Saved in Keychain", bundle: .module) : model.needsKey ? Text("Required", bundle: .module) : Text("Optional", bundle: .module)
                     ) { Text("API key", bundle: .module) }
                         .labelsHidden()
-                        .focused($keyFocused)
-                        .onSubmit(saveKey)
+                        .help(Text(verbatim: String(localized: "Test the connection to save this key for this address.", bundle: .module)))
+                        .onSubmit(runTest)
                     if store.hasKey {
                         Image(systemName: "lock.fill")
                             .foregroundStyle(.secondary)
@@ -149,21 +145,21 @@ struct CloudReadingRow: View {
         VStack(alignment: .leading, spacing: 4) {
             Text("Read by itself in", bundle: .module)
                 .foregroundStyle(.secondary)
-            Toggle(isOn: Binding(get: { store.readsInPanel }, set: { store.readsInPanel = $0 })) {
+            Toggle(isOn: Binding(get: { store.readsInPanel }, set: { cancelTest(); store.readsInPanel = $0 })) {
                 Text("Every picture in the Recognized Text window", bundle: .module)
             }
-            Toggle(isOn: Binding(get: { store.readsCaptureText }, set: { store.readsCaptureText = $0 })) {
+            Toggle(isOn: Binding(get: { store.readsCaptureText }, set: { cancelTest(); store.readsCaptureText = $0 })) {
                 Text("Capture Text", bundle: .module)
             }
         }
 
-        if let issue = problem ?? model.issue(hasKey: store.hasKey || keyTyped) {
+        if let issue = model.issue(hasKey: store.hasKey || keyTyped) {
             SettingsWarning(Text(issue))
                 .frame(maxWidth: 340, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)
         }
 
-        testRow(model)
+        SettingsTestRow(state: test, title: Text("Test", bundle: .module), cancel: cancelTest, run: runTest)
     }
 
     private func field<Content: View>(_ label: Text, @ViewBuilder content: () -> Content) -> some View {
@@ -177,7 +173,14 @@ struct CloudReadingRow: View {
     }
 
     private func binding(_ path: WritableKeyPath<CloudModel, String>) -> Binding<String> {
-        Binding(get: { draft?[keyPath: path] ?? "" }, set: { draft?[keyPath: path] = $0 })
+        Binding(get: { draft?[keyPath: path] ?? "" }, set: { value in
+            guard var edited = draft, edited[keyPath: path] != value else { return }
+            edited[keyPath: path] = value
+            cancelTest()
+            if edited.origin != draft?.origin { key = "" }
+            draft = edited
+            store.update(edited)
+        })
     }
 
     /// Whether a key is typed in the field, not yet saved: spaces alone are none.
@@ -185,59 +188,55 @@ struct CloudReadingRow: View {
         !key.trimmingCharacters(in: .whitespaces).isEmpty
     }
 
-    private func saveKey() {
-        guard keyTyped else { return }
-        do {
-            try store.setKey(key)
-            key = ""
-            problem = nil
-        } catch {
-            problem = error.localizedDescription
-        }
-    }
-
-    private func testRow(_ model: CloudModel) -> some View {
-        SettingsTestRow(state: test, title: Text("Test", bundle: .module), cancel: cancelTest) { runTest(model) }
-    }
-
     private func cancelTest() {
+        testSequence += 1
         testTask?.cancel()
         testTask = nil
         test = .idle
     }
 
-    private func runTest(_ model: CloudModel) {
+    private func runTest() {
+        cancelTest()
+        guard let model = draft, model == store.model else { return }
+        let sequence = testSequence
         if let issue = model.issue(hasKey: store.hasKey || keyTyped) {
             test = .failed(issue)
             return
         }
         guard let picture = CloudReader.testPicture() else { return }
         test = .running
-        let reader = CloudReader(
-            secrets: store.secrets(typing: key, for: model),
-            sessionConfiguration: CloudReader.testConfiguration
-        )
-        testTask?.cancel()
+        let snapshot = store.secrets(typing: key, for: model)
+        let verifiedKey = CloudModelStore.keyField(for: model).flatMap { snapshot.secret($0, of: model.id) }
+        let reader = CloudReader(secrets: snapshot, sessionConfiguration: CloudReader.testConfiguration)
         testTask = Task {
+            defer { if sequence == testSequence { testTask = nil } }
             let started = ContinuousClock.now
             do {
                 let reading = try await reader.read(picture, with: model)
-                guard !Task.isCancelled else { return }
-                let seconds = (ContinuousClock.now - started).components
-                let elapsed = (Double(seconds.seconds) + Double(seconds.attoseconds) / 1e18).formatted(.number.precision(.fractionLength(1)))
-                if CloudReader.answersTest(reading.text) {
-                    test = .succeeded(String(localized: "\(reading.model) read the test picture in \(elapsed) s.", bundle: .module))
-                    // It works: the key typed is the one to keep.
-                    saveKey()
-                } else {
-                    let answer = reading.text.isEmpty ? "—" : String(reading.text.prefix(120))
-                    test = .failed(String(localized: "The model answered, but not with the words in the picture: “\(answer)”. Check that it reads pictures.", bundle: .module))
-                }
-            } catch is CancellationError {
-                test = .idle
+                guard sequence == testSequence, !Task.isCancelled, model == store.model else { return }
+                try finishTest(reading, started: started, verifiedKey: verifiedKey)
             } catch {
-                test = .failed(error.localizedDescription)
+                finishTest(error, for: model, sequence: sequence)
             }
         }
+    }
+
+    private func finishTest(_ error: any Error, for model: CloudModel, sequence: UInt64) {
+        guard sequence == testSequence else { return }
+        if error is CancellationError { test = .idle }
+        else if model == store.model { test = .failed(error.localizedDescription) }
+    }
+
+    private func finishTest(_ reading: CloudReading, started: ContinuousClock.Instant, verifiedKey: String?) throws {
+        let seconds = (ContinuousClock.now - started).components
+        let elapsed = (Double(seconds.seconds) + Double(seconds.attoseconds) / 1e18).formatted(.number.precision(.fractionLength(1)))
+        guard reading.isComplete && CloudReader.answersTest(reading.text) else {
+            let answer = reading.text.isEmpty ? "—" : String(reading.text.prefix(120))
+            test = .failed(String(localized: "The model answered, but not with the words in the picture: “\(answer)”. Check that it reads pictures.", bundle: .module))
+            return
+        }
+        if let verifiedKey { try store.setKey(verifiedKey) }
+        key = ""
+        test = .succeeded(String(localized: "\(reading.model) read the test picture in \(elapsed) s.", bundle: .module))
     }
 }

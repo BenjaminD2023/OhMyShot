@@ -6,7 +6,6 @@ import OMSCore
 import OMSOCR
 import OMSUI
 import OSLog
-import UniformTypeIdentifiers
 
 /// Capture Text: drag over text, or pick a window, and the text goes to the clipboard, any formula in it as LaTeX while
 /// the formula pack is installed. The selection stays highlighted while the text is read and fades once it is copied; a
@@ -16,43 +15,39 @@ import UniformTypeIdentifiers
 /// capture's Recognize Text, an image file, the clipboard, or an image dropped on the menu bar icon. And Capture
 /// Formula: the same, for a formula, whose LaTeX goes to the clipboard.
 final class TextCaptureCoordinator {
-    private let settings: SettingsStore
-    private let displays: DisplayTopology
+    let settings: SettingsStore
+    let displays: DisplayTopology
     private let capturer: ScreenCapturer
     private let overlay: OverlayController
     /// A process's first reading after its compiled models are gone (a cache cleaner, a macOS update, a fresh install)
     /// compiles them on the Neural Engine first: about 18 s for each of the two passes, one after the other, so about
     /// 37 s in all, and longer while other apps compile. The highlight stays on meanwhile, and Escape stops the reading
     /// (Docs/ocr.md › Escape stops a reading); at 30 s nearly every such reading failed and copied nothing.
-    private var pipeline: VisionPipeline {
+    var pipeline: VisionPipeline {
         var options = VisionPipeline.Options.configured(settings.ocrLanguages)
         options.timeout = .seconds(60)
         options.overallTimeout = .seconds(60)
         return VisionPipeline(options: options)
     }
     /// Shared by the panel and Translate Area: a language pair's first translation loads its model.
-    private let translator = Translator()
-    private let highlight = TextSelectionHighlight()
+    let translator = Translator()
+    let highlight = TextSelectionHighlight()
     private let lens = TranslationLens()
     private let selection = TextSelectionSession()
-    private var hud: TextResultHUD { selection.resultCard }
+    private var activeRequest: UUID?
+    private var selectingRequest: UUID?
+    var hud: TextResultHUD { selection.resultCard }
     private var warmup: Task<Void, Never>?
-    private var panel: TextRecognitionWindowController?
+    var panel: TextRecognitionWindowController?
     /// Additional OCR panel windows opened for multi-image Share hand-overs so images never clobber one another.
-    private var extraPanels: [TextRecognitionWindowController] = []
+    var extraPanels: [TextRecognitionWindowController] = []
     /// The last recognition, so the card can switch between kept and joined line breaks.
-    private var last: Recognition?
+    var last: Recognition?
     /// The text reader and the model packs installed for it, asked as each reading starts (as each panel opens): the
     /// pack the OCR panel reads with beside Vision (L2 beside L1, Docs/ocr.md › L2 beside L1), the formula pack (Capture
     /// Formula, and the formulas among text; Docs/ocr.md › The formula pack), and the VLM pack (the tables and charts
     /// among text; Docs/ocr.md › Formulas among text, › The VLM pack). Nil while the reader isn't in the app.
     var readers: (() -> TextReaderPacks.Installed?)?
-    /// The text reader with the packs that read the formulas, tables, and charts among text, the formula pack and the
-    /// VLM pack, whichever are installed; nil while neither is.
-    private var elementReader: TextReaderPacks.Installed? {
-        guard let reader = readers?(), reader.formula != nil || reader.vlm != nil else { return nil }
-        return reader
-    }
     /// How long Capture Text lets the VLM read tables and charts before it copies Vision's reading of what is left: a
     /// table takes 0.2–1.2 s once the model's files are in memory, the first after a restart about 7 s
     /// (Docs/ocr.md › The VLM pack).
@@ -66,13 +61,10 @@ final class TextCaptureCoordinator {
     var captureTextCloud: (() -> (model: CloudModel, read: @Sendable (CGImage, _ joinsLines: Bool) async throws -> CloudReading)?)?
     /// How long Capture Text waits for the cloud model before it copies this Mac's reading instead.
     nonisolated static let cloudWait: Duration = .seconds(60)
-    /// Counts Capture Text's readings: one still waiting for the cloud model when another starts is let go, and leaves
-    /// the clipboard and the highlight to the newer one.
-    private var readings = 0
     /// The cloud model's reading Capture Text waits for, cancelled when another Capture Text starts.
-    private var waitingForCloud: Task<CloudReading, any Error>?
+    var waitingForCloud: Task<CloudReading, any Error>?
     /// Text read but left off the clipboard, which changed while the cloud model read it; the card's Copy puts it there.
-    private var uncopied: (text: String, note: String?, selection: CGRect)?
+    var uncopied: (text: String, note: String?, selection: CGRect)?
     private let resultSetting: Task<Void, Never>
     /// Cached translation target languages for `TranslationLens`'s quick language switcher.
     private var cachedTranslationTargets: [Locale.Language] = []
@@ -92,17 +84,20 @@ final class TextCaptureCoordinator {
     /// The image read by Capture Text or Capture Formula, with any already-computed OCR / Cloud reading so
     /// Open in Panel reuses them without redundant re-OCR or duplicate cloud requests. Owned only by the
     /// active result card's `onOpenInPanel` closure so it is released as soon as the card closes or is disabled.
-    private struct CapturedSnapshot {
+    struct CapturedSnapshot {
         let image: CGImage
         let scale: CGFloat
         let source: String
         let place: AppTextPlace?
+        let allowsCloud: Bool
         var cachedLines: [OCRLine]?
+        var cachedAnalysis: TextAnalysis?
         var cachedCloud: CloudReading?
+        var recognizedElements: TextRecognitionWindowController.RecognizedElements?
         var secondReadingDone: Bool = false
     }
 
-    private struct Recognition {
+    struct Recognition {
         let lines: [OCRLine]
         let selection: CGRect
         var joined: Bool
@@ -123,7 +118,7 @@ final class TextCaptureCoordinator {
         }
         hud.onToggleJoin = { [weak self] in self?.toggleJoin() }
         hud.onCopy = { [weak self] in self?.copyUncopied() }
-        highlight.onCancel = { [weak self] in self?.cancelReading() }
+        highlight.onCancel = { [weak self] in self?.cancelInteractiveCapture() }
         lens.onClose = { [weak self] in
             guard let self else { return }
             self.lensRetranslation?.cancel()
@@ -138,19 +133,53 @@ final class TextCaptureCoordinator {
     deinit { resultSetting.cancel() }
 
     /// Cancels an active text/formula selection overlay or in-flight reading (e.g. when a Shortcuts intent is cancelled).
-    func cancelInteractiveCapture() {
-        if overlay.isActive { overlay.cancel() }
-        cancelReading()
+    func cancelInteractiveCapture(requestID: UUID) {
+        guard activeRequest == requestID else { return }
+        cancelInteractiveCapture()
     }
 
-    /// Escape while the highlight showed (it has gone, without a sound): the reading stops, and nothing is copied or
-    /// shown. A wait on Vision ends at once, a run of the text reader is ended, and the cloud model is no longer waited
-    /// for; each reading's `done` is told nil, as for any reading cancelled.
-    private func cancelReading() {
-        guard selection.cancel() else { return }
+    func cancelInteractiveCapture() {
+        let cancelOverlay = selectingRequest != nil && selectingRequest == activeRequest && overlay.isActive
+        activeRequest = nil
+        selectingRequest = nil
+        selection.cancel()
         waitingForCloud?.cancel()
         waitingForCloud = nil
-        Log.capture.notice("Escape stopped the reading behind the highlight")
+        warmup?.cancel()
+        warmup = nil
+        highlight.cancel()
+        if cancelOverlay { overlay.cancel() }
+    }
+
+    private func beginRequest(_ id: UUID, selecting: Bool) {
+        cancelInteractiveCapture()
+        activeRequest = id
+        selectingRequest = selecting ? id : nil
+    }
+
+    func runReading(
+        continuing requestID: UUID? = nil, done: ((String?) -> Void)? = nil,
+        _ operation: @escaping @MainActor () async -> Void
+    ) async {
+        let id = requestID ?? UUID()
+        guard !Task.isCancelled else {
+            if let requestID { cancelInteractiveCapture(requestID: requestID) }
+            done?(nil)
+            return
+        }
+        guard requestID == nil || activeRequest == id else { done?(nil); return }
+        if requestID == nil { beginRequest(id, selecting: false) }
+        await withTaskCancellationHandler {
+            guard !Task.isCancelled, activeRequest == id else { done?(nil); return }
+            await selection.run { [self] in
+                guard !Task.isCancelled, activeRequest == id else { done?(nil); return }
+                await operation()
+            }
+        } onCancel: {
+            Task { @MainActor [weak self] in self?.cancelInteractiveCapture(requestID: id) }
+        }
+        guard activeRequest == id else { return }
+        if Task.isCancelled { cancelInteractiveCapture(requestID: id) } else { activeRequest = nil }
     }
 
     var onTextRecognized: (() -> Void)?
@@ -163,7 +192,7 @@ final class TextCaptureCoordinator {
 
     /// Shows a result card by `selection`. The Close text card choice applies to a card the user asked for (Show the
     /// copied text); one shown only to say something (a note, or text left off the clipboard) keeps its own time.
-    private func presentCard(_ state: TextResultHUD.State, near selection: CGRect, note: String? = nil, openInPanel: (() -> Void)? = nil) {
+    func presentCard(_ state: TextResultHUD.State, near selection: CGRect, note: String? = nil, openInPanel: (() -> Void)? = nil) {
         hud.setPanelAction(openInPanel, showsResult: settings.showTextResult)
         hud.show(state, near: selection, position: settings.textResultPosition,
                  closeAfter: settings.showTextResult ? settings.textResultCloseAfter : nil, note: note,
@@ -171,29 +200,19 @@ final class TextCaptureCoordinator {
     }
 
     private func panelAction(for snapshot: CapturedSnapshot) -> () -> Void {
-        return { [weak self] in
-            guard let self else { return }
-            TextRecognitionWindowController.seedNextCloudReading(snapshot.cachedCloud)
-            self.openPanel(
-                image: snapshot.image, scale: snapshot.scale, source: snapshot.source,
-                place: snapshot.place, cachedLines: snapshot.cachedLines,
-                secondReadingDone: snapshot.secondReadingDone
-            )
-        }
+        { [weak self] in self?.openPanel(snapshot) }
     }
 
-    private func openInPanel(for snapshot: CapturedSnapshot) -> (() -> Void)? {
+    func openInPanel(for snapshot: CapturedSnapshot) -> (() -> Void)? {
         settings.showTextResult ? panelAction(for: snapshot) : nil
     }
 
     /// Shows the overlay for text. `joinLines` joins the lines of each paragraph. `done` is told the text copied, or
     /// nil when none was: cancelled, nothing readable, or Option opened the OCR panel instead. `allowsCloud` false
     /// keeps the reading on this Mac, for the URL API and Shortcuts.
-    func captureText(joinLines: Bool, allowsCloud: Bool = true, done: ((String?) -> Void)? = nil) {
+    func captureText(joinLines: Bool, allowsCloud: Bool = true, requestID: UUID = UUID(), done: ((String?) -> Void)? = nil) {
         guard !overlay.isActive else { done?(nil); return }
-        selection.cancel()
-        waitingForCloud?.cancel()
-        highlight.hide()
+        beginRequest(requestID, selecting: true)
         // The model loads while the person selects, which hides its first-use cost.
         let pipeline = pipeline
         warmup?.cancel()
@@ -206,33 +225,39 @@ final class TextCaptureCoordinator {
         overlay.begin(mode: .area, purpose: .text) { [weak self] outcome in
             // The highlight appears in the same turn the overlay closes, so no frame goes by without
             // the selection.
-            guard let self else { done?(nil); return }
+            guard let self, activeRequest == requestID else { done?(nil); return }
+            selectingRequest = nil
             warmup?.cancel()
             warmup = nil
             switch outcome {
             case .region(let rect, _, let modifiers, let frozen) where modifiers.contains(.option):
+                activeRequest = nil
                 done?(nil)
-                Task { await self.openPanel(region: rect, frozen: frozen) }
+                Task { await self.openPanel(region: rect, frozen: frozen, allowsCloud: allowsCloud) }
             case .window(let target, let modifiers) where modifiers.contains(.option):
+                activeRequest = nil
                 done?(nil)
-                Task { await self.openPanel(windows: [target]) }
+                Task { await self.openPanel(windows: [target], allowsCloud: allowsCloud) }
             case .windows(let targets, let modifiers) where modifiers.contains(.option):
+                activeRequest = nil
                 done?(nil)
-                Task { await self.openPanel(windows: targets) }
+                Task { await self.openPanel(windows: targets, allowsCloud: allowsCloud) }
             case .region(let rect, _, _, let frozen):
                 highlight.show(rect)
-                Task { await self.recognize(region: rect, frozen: frozen, joinLines: joinLines, allowsCloud: allowsCloud, done: done) }
+                Task { await self.recognize(region: rect, frozen: frozen, joinLines: joinLines, allowsCloud: allowsCloud, requestID: requestID, done: done) }
             case .window(let target, _):
                 highlight.show(target.frame)
-                Task { await self.recognize(windows: [target], joinLines: joinLines, allowsCloud: allowsCloud, done: done) }
+                Task { await self.recognize(windows: [target], joinLines: joinLines, allowsCloud: allowsCloud, requestID: requestID, done: done) }
             case .windows(let targets, _):
                 if let union = targets.combinedFrame {
                     highlight.show(union)
-                    Task { await self.recognize(windows: targets, joinLines: joinLines, allowsCloud: allowsCloud, done: done) }
+                    Task { await self.recognize(windows: targets, joinLines: joinLines, allowsCloud: allowsCloud, requestID: requestID, done: done) }
                 } else {
+                    activeRequest = nil
                     done?(nil)
                 }
             case .annotated, .color, .record, .scroll, .allInOne, .allInOneWindows, .cancelled:
+                activeRequest = nil
                 done?(nil)
             }
         }
@@ -248,11 +273,9 @@ final class TextCaptureCoordinator {
     ///   - done: told the text copied, or nil when there was none (also when Escape stopped the reading).
     func recognize(
         region rect: CGRect, frozen: CapturedFrame? = nil, joinLines: Bool, copiesToClipboard: Bool = true, allowsCloud: Bool = false,
-        done: ((String?) -> Void)? = nil
+        requestID: UUID? = nil, done: ((String?) -> Void)? = nil
     ) async {
-        guard !Task.isCancelled else { done?(nil); return }
-        await selection.run { [self] in
-            guard !Task.isCancelled else { done?(nil); return }
+        await runReading(continuing: requestID, done: done) { [self] in
             highlight.show(rect)
             do {
                 let frame = try await capture(rect, frozen: frozen)
@@ -272,16 +295,19 @@ final class TextCaptureCoordinator {
 
     /// Reads the windows picked, each captured on its own: with several, nothing between or around them is read, or
     /// sent to a cloud model.
-    private func recognize(windows targets: [WindowTarget], joinLines: Bool, allowsCloud: Bool, done: ((String?) -> Void)? = nil) async {
-        guard !Task.isCancelled, let area = targets.combinedFrame else { done?(nil); return }
-        await selection.run { [self] in
-            guard !Task.isCancelled else { done?(nil); return }
+    func recognize(
+        windows targets: [WindowTarget], joinLines: Bool? = nil, copiesToClipboard: Bool = true, allowsCloud: Bool,
+        requestID: UUID? = nil, done: ((String?) -> Void)? = nil
+    ) async {
+        guard let area = targets.combinedFrame else { done?(nil); return }
+        let joinLines = joinLines ?? !settings.textRecognitionKeepsLineBreaks
+        await runReading(continuing: requestID, done: done) { [self] in
             highlight.show(area)
             do {
                 let frame = try await capturer.captureWindows(targets, shadow: false, layout: displays.layout)
                 try Task.checkCancellation()
                 await recognize(
-                    frame.image, selection: area, place: Self.place(of: frame, windows: targets), joinLines: joinLines, copiesToClipboard: true,
+                    frame.image, selection: area, place: Self.place(of: frame, windows: targets), joinLines: joinLines, copiesToClipboard: copiesToClipboard,
                     allowsCloud: allowsCloud, done: done
                 )
             } catch {
@@ -313,301 +339,20 @@ final class TextCaptureCoordinator {
 
     /// Capture Text over one window, as when it is picked, without touching the clipboard. For scripted checks.
     func previewRecognition(ofWindow target: WindowTarget, joinLines: Bool, done: @escaping (String?) -> Void) async {
-        do {
-            let frame = try await capturer.captureWindow(target, shadow: false, layout: displays.layout)
-            await recognize(
-                frame.image, selection: target.frame, place: Self.place(of: frame, window: target), joinLines: joinLines, copiesToClipboard: false,
-                done: done
-            )
-        } catch {
-            done(nil)
+        await runReading(done: done) { [self] in
+            do {
+                let frame = try await capturer.captureWindow(target, shadow: false, layout: displays.layout)
+                try Task.checkCancellation()
+                await recognize(
+                    frame.image, selection: target.frame, place: Self.place(of: frame, window: target), joinLines: joinLines, copiesToClipboard: false,
+                    done: done
+                )
+            } catch {
+                done(nil)
+            }
         }
     }
     #endif
-
-    /// The URL API's `capture-text` with a file: its text goes to the clipboard as a selection's does, the card (when
-    /// it is on) by the pointer. Nothing is highlighted: the picture is not on screen.
-    /// - Parameter copiesToClipboard: false for a shortcut's action, which hands the text on instead.
-    func recognize(fileAt url: URL, joinLines: Bool, copiesToClipboard: Bool = true, done: ((String?) -> Void)? = nil) async {
-        guard let loaded = await Self.load(.file(url), fallbackScale: 1) else {
-            Log.capture.error("Could not read \(url.lastPathComponent, privacy: .private) to recognize its text")
-            highlight.finish(copied: nil, announces: true)
-            done?(nil)
-            return
-        }
-        let pointer = NSEvent.mouseLocation
-        await recognize(
-            loaded.image, selection: CGRect(origin: pointer, size: .zero), joinLines: joinLines, copiesToClipboard: copiesToClipboard, done: done
-        )
-    }
-
-    /// A picture's text as Capture Text puts it together, or nil when it has none; nothing is copied or shown. For a
-    /// shortcut's Recognize Text in Image.
-    func text(in image: CGImage, joinLines: Bool) async -> String? {
-        do {
-            let lines = try await pipeline.recognize(image).lines
-            let text = TextAssembler.assemble(lines, options: .init(joinsWrappedLines: joinLines))
-            guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
-            if !Task.isCancelled { onTextRecognized?() }
-            return text
-        } catch {
-            Log.capture.error("Recognizing a shortcut's picture failed: \(String(describing: error), privacy: .public)")
-            return nil
-        }
-    }
-
-    /// A picture file's text as Capture Text puts it together, or nil when it has none; nothing is copied or shown. It is
-    /// read on this Mac, never by the cloud model: in the text reader, with the second reading, formula, and VLM packs
-    /// installed, so the app is no larger after it (Docs/perf.md, M5 — power gate), or here while the reader isn't in
-    /// the app. For a shortcut's Recognize Text in Image, and Copy Text on a Quick Access card or in Capture History.
-    func text(ofPictureAt url: URL, joinLines: Bool) async throws -> String? {
-        guard let reader = readers?() else {
-            guard let loaded = await Self.load(.file(url), fallbackScale: 1) else { return nil }
-            return await text(in: loaded.image, joinLines: joinLines)
-        }
-        do {
-            let text = try await TextReaderTool.text(
-                ofPictureAt: url, joinsWrappedLines: joinLines, pack: reader.second?.folder,
-                formulas: reader.formula, vlm: reader.vlm, seconds: reader.vlm != nil ? Self.panelTableWait : nil,
-                languages: settings.ocrLanguages,
-                helper: reader.helper
-            )
-            return text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : text
-        } catch let failure as TextReaderTool.Failure {
-            // As Capture Text's own reading does: no text, rather than an error.
-            Log.capture.error("Recognizing a picture's text failed: \(String(describing: failure), privacy: .public)")
-            return nil
-        }
-    }
-
-    /// With the formula pack installed, the formulas in the picture are found and read in the text reader beside Vision's
-    /// reading, and the text copied holds each as LaTeX (Docs/ocr.md › Formulas among text); with the VLM pack, its tables
-    /// and charts, a row a line, where they bear themselves out (Docs/ocr.md › The VLM pack); the highlight stays on until
-    /// they are in. While Settings has Capture Text read with the cloud model (and `allowsCloud`), the picture goes
-    /// to it beside them, and its text is copied once it comes; when it can't read the picture (or takes over
-    /// `cloudWait`), this Mac's reading is copied, and the card says so even when it is off.
-    ///
-    /// While Settings says so, the app under `place` (where the picture was on screen) is asked for the text it shows
-    /// where Vision read its lines, and the lines it shows alike take its characters (L0, Docs/ocr.md › Text from apps);
-    /// the card then says the text came from that app. The cloud model's text, when it comes, is copied as it reads.
-    private func recognize(
-        _ image: CGImage, selection: CGRect, place: AppTextPlace? = nil, joinLines: Bool, copiesToClipboard: Bool, allowsCloud: Bool = false,
-        done: ((String?) -> Void)? = nil
-    ) async {
-        guard !Task.isCancelled else { done?(nil); return }
-        let capturedScale = selection.width > 0 ? CGFloat(image.width) / selection.width : 1
-        var snapshot = CapturedSnapshot(image: image, scale: capturedScale, source: String(localized: "Screen Area"), place: place)
-        var showsCard: Bool { settings.showTextResult }
-        let probe = LatencyProbe("ocr.recognize")
-        readings += 1
-        let reading = readings
-        waitingForCloud?.cancel()
-        waitingForCloud = nil
-        let clipboard = NSPasteboard.general.changeCount
-        let cloud = allowsCloud ? captureTextCloud?() : nil
-        if let cloud, !cloud.model.isLocal, selection.width > 0, selection.height > 0 {
-            let host = cloud.model.host ?? cloud.model.displayName
-            highlight.updateStatus(String(localized: "Sending to \(host)… · Esc"))
-        }
-        let cloudReading = cloud.map { cloud in Task { try await cloud.read(image, joinLines) } }
-        waitingForCloud = cloudReading
-        let second = settings.usesSecondReadingInCaptureText
-            ? readers?().flatMap { reader in reader.second.map { (pack: $0, helper: reader.helper) } }
-            : nil
-        let reader = elementReader
-        let vlm = reader?.vlm.flatMap { isTerminal(place) ? nil : $0 }
-        if reader?.vlm != nil, vlm == nil { Log.capture.notice("Capture Text leaves the tables to Vision: the picture is of a terminal") }
-        let formulas = reader.map { reader in
-            Task { await Self.elements(in: image, formulas: reader.formula, vlm: vlm, seconds: vlm != nil ? Self.tableWait : nil, helper: reader.helper) }
-        }
-        defer {
-            cloudReading?.cancel()
-            formulas?.cancel()
-        }
-        let currentPipeline = pipeline
-        let visionLines: [OCRLine]?
-        do {
-            #if DEBUG
-            if let stall = debugStall { try await Task.sleep(for: stall) }
-            #endif
-            visionLines = try await currentPipeline.recognize(image).lines
-        } catch {
-            if !Task.isCancelled { Log.capture.error("Capture Text failed to recognize: \(String(describing: error), privacy: .public)") }
-            visionLines = nil
-        }
-        guard !Task.isCancelled, reading == readings else {
-            cloudReading?.cancel()
-            formulas?.cancel()
-            done?(nil)
-            return
-        }
-        if let visionLines {
-            snapshot.cachedLines = visionLines
-        }
-        // Asked at once, while the screen still shows what the picture does: before any wait for the cloud model.
-        let appText = Self.appText(for: visionLines, in: settings.readsAppText ? place : nil, layout: displays.layout)
-
-        var note: String?
-        if let cloud, let cloudReading {
-            if cloud.model.isLocal, selection.width > 0, selection.height > 0 {
-                let host = cloud.model.host ?? cloud.model.displayName
-                highlight.updateStatus(String(localized: "Sending to \(host)… · Esc"))
-            }
-            let started = ContinuousClock.now
-            let outcome = await Self.first(cloudReading, within: Self.cloudWait)
-            guard !Task.isCancelled, reading == readings else {
-                // Another Capture Text started meanwhile: the clipboard and the highlight are its.
-                formulas?.cancel()
-                Log.capture.notice("Capture Text let go of a reading another one replaced")
-                done?(nil)
-                return
-            }
-            waitingForCloud = nil
-            switch outcome {
-            case .success(let cloudText)?:
-                snapshot.cachedCloud = cloudText
-                let text = cloudText.text
-                if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    onTextRecognized?()
-                    formulas?.cancel()
-                    probe.end()
-                    last = nil
-                    let readBy = String(localized: "Read by \(cloud.model.displayName)")
-                    Log.capture.notice("Capture Text read \(text.count, privacy: .public) characters with the cloud model, \(String(describing: ContinuousClock.now - started), privacy: .public) after Vision's reading")
-                    if copiesToClipboard, NSPasteboard.general.changeCount != clipboard {
-                        keepUncopied(text, note: readBy, near: selection, openInPanel: openInPanel(for: snapshot))
-                        done?(nil)
-                        return
-                    }
-                    if copiesToClipboard { copy(text) }
-                    highlight.finish(copied: text, announces: !showsCard)
-                    if showsCard { presentCard(.copied(text: text, joined: joinLines, canJoin: false), near: selection, note: readBy, openInPanel: openInPanel(for: snapshot)) }
-                    done?(text)
-                    return
-                }
-                note = String(localized: "\(cloud.model.displayName) found no text, so this Mac’s reading was copied.")
-            case .failure(let error)?:
-                note = String(localized: "\(cloud.model.displayName) couldn’t read it, so this Mac’s reading was copied: \(error.localizedDescription)")
-            case nil:
-                cloudReading.cancel()
-                note = String(localized: "\(cloud.model.displayName) took too long, so this Mac’s reading was copied.")
-            }
-            highlight.updateStatus(nil)
-            Log.capture.notice("Capture Text falls back to this Mac's reading: the cloud model gave no text")
-        }
-
-        guard var lines = visionLines else {
-            formulas?.cancel()
-            highlight.finish(copied: nil, announces: !showsCard)
-            if showsCard || note != nil { presentCard(.empty, near: selection, note: note, openInPanel: openInPanel(for: snapshot)) }
-            done?(nil)
-            return
-        }
-        if let second, SecondReading.wanted(lines), PPOCRReader.reads(width: image.width, height: image.height) {
-            if let secondLines = await Self.secondReading(of: image, with: second.pack, helper: second.helper) {
-                lines = SecondReading.merged(lines, with: secondLines)
-                snapshot.secondReadingDone = true
-            }
-        }
-        var appNote: String?
-        if let appText {
-            let reading = await appText.value
-            let merge = AppTextMerge.merged(lines, with: reading.lines.map { AppTextLine(box: $0.box, pieces: $0.pieces, app: $0.app) })
-            Self.log(reading, merge, of: lines.count, in: "Capture Text")
-            appNote = merge.source.map { String(localized: "Text from \($0)") }
-            lines = merge.lines
-        }
-        if let formulas {
-            let started = ContinuousClock.now
-            // Its own task: Escape reaches it through this wait, and ends the run of the text reader.
-            let found = await withTaskCancellationHandler {
-                await formulas.value
-            } onCancel: {
-                formulas.cancel()
-            }
-            if !found.formulas.isEmpty, !Task.isCancelled {
-                lines = await currentPipeline.lines(lines, with: found.formulas, in: image)
-                Log.capture.notice("Capture Text put \(found.formulas.count, privacy: .public) formulas into its text, \(String(describing: ContinuousClock.now - started), privacy: .public) after Vision's reading")
-            }
-            if !found.tables.isEmpty {
-                let merge = TableMerge.merged(lines, with: found.tables, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
-                lines = merge.lines
-                Self.log(merge, of: found.tables, in: "Capture Text", after: ContinuousClock.now - started)
-            }
-        }
-        snapshot.cachedLines = lines
-        probe.end()
-
-        guard !Task.isCancelled, reading == readings else { done?(nil); return }
-
-        // The card says where the text came from only when it shows anyway.
-        var recognition = Recognition(lines: lines, selection: selection, joined: joinLines, copiesToClipboard: copiesToClipboard, note: note ?? (showsCard ? appNote : nil))
-        let text = assemble(recognition)
-        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            let detectedCodes = (try? await VisionPipeline.selectionCodes(in: image)) ?? []
-            guard !Task.isCancelled, reading == readings else { done?(nil); return }
-            var seenPayloads = Set<String>()
-            let uniqueCodes = detectedCodes.filter { seenPayloads.insert($0.payload).inserted }
-            if !uniqueCodes.isEmpty {
-                let copiedText = uniqueCodes.map(\.payload).joined(separator: "\n")
-                let foundCodes = uniqueCodes.map { FoundCode(payload: $0.payload, isMatrix: $0.kind.isMatrix, box: $0.box) }
-                let codeSummary: String
-                if foundCodes.count == 1 {
-                    let code = foundCodes[0]
-                    let summary = code.displaySummary
-                    codeSummary = summary == code.payload
-                        ? (code.isMatrix ? String(localized: "Copied QR code") : String(localized: "Copied barcode"))
-                        : summary
-                } else {
-                    codeSummary = String(localized: "Copied \(foundCodes.count) codes")
-                }
-                onTextRecognized?()
-                if cloud != nil, copiesToClipboard, NSPasteboard.general.changeCount != clipboard {
-                    last = nil
-                    keepUncopied(copiedText, note: note ?? codeSummary, near: selection, openInPanel: openInPanel(for: snapshot))
-                    done?(nil)
-                    return
-                }
-                if copiesToClipboard { copy(copiedText) }
-                last = nil
-                let announcement = foundCodes.count == 1
-                    ? String(localized: "Copied \(foundCodes[0].displaySummary)")
-                    : codeSummary
-                highlight.finish(copied: copiedText, announces: !showsCard, announcement: announcement)
-                Log.capture.notice("Capture Text fell back to \(uniqueCodes.count, privacy: .public) code(s), copied \(copiedText.count, privacy: .public) characters")
-                if showsCard || note != nil {
-                    presentCard(.copied(text: copiedText, joined: false, canJoin: false), near: selection, note: note ?? codeSummary, openInPanel: openInPanel(for: snapshot))
-                }
-                done?(copiedText)
-                return
-            }
-            last = nil
-            Log.capture.notice("Capture Text found no text")
-            highlight.finish(copied: nil, announces: !showsCard)
-            if showsCard || note != nil { presentCard(.empty, near: selection, note: note, openInPanel: openInPanel(for: snapshot)) }
-            done?(nil)
-            return
-        }
-        onTextRecognized?()
-        // After a wait for the cloud model, something copied meanwhile stays on the clipboard.
-        if cloud != nil, copiesToClipboard, NSPasteboard.general.changeCount != clipboard {
-            last = nil
-            keepUncopied(text, note: note, near: selection, openInPanel: openInPanel(for: snapshot))
-            done?(nil)
-            return
-        }
-        if copiesToClipboard { copy(text) }
-        recognition.joined = joinLines
-        last = recognition
-        highlight.finish(copied: text, announces: !showsCard)
-        Log.capture.notice("Capture Text copied \(text.count, privacy: .public) characters in \(lines.count, privacy: .public) lines")
-        // The cloud model's failure is said even with the card off: Capture Text would otherwise read differently
-        // without a word.
-        if showsCard || note != nil {
-            presentCard(.copied(text: text, joined: joinLines, canJoin: canJoin(recognition)), near: selection, note: recognition.note, openInPanel: openInPanel(for: snapshot))
-        }
-        done?(text)
-    }
 
     /// Where a picture of the screen was, for asking the apps there for their text; a window's own app for a window.
     /// Nil for a window of OhMyShot's own (Settings, History, an editor): it isn't asked about its own text.
@@ -626,99 +371,18 @@ final class TextCaptureCoordinator {
         return place(of: frame, window: first)
     }
 
-    /// The apps' text at the lines' places (L0), being read for `budget` at most; nil while Settings leaves it off (no
-    /// `place`), while Accessibility is off for OhMyShot, or with no lines to ask about.
-    private nonisolated static func appText(
-        for lines: [OCRLine]?, in place: AppTextPlace?, layout: DisplayLayout, within budget: Duration = .milliseconds(150)
-    ) -> Task<AppTextReading, Never>? {
-        guard let place, let lines, !lines.isEmpty, AppText.isAllowed else { return nil }
-        let boxes = lines.map(\.box)
-        return Task { await AppText.read(boxes, in: place, layout: layout, within: budget) }
-    }
-
-    /// What the apps said, in numbers alone: never their text.
-    private nonisolated static func log(_ reading: AppTextReading, _ merge: AppTextMerge.Merged, of count: Int, in reader: String) {
-        let apps = Set(reading.lines.map(\.app)).count
-        var extra = ""
-        if merge.dropped > 0 { extra += ", \(merge.dropped) scraps dropped" }
-        if reading.outOfTime { extra += ", out of time after \(reading.asked) lines" }
-        if reading.secure > 0 { extra += ", \(reading.secure) over password fields" }
-        Log.capture.notice("\(reader, privacy: .public) took \(merge.taken.count, privacy: .public) of \(count, privacy: .public) lines from \(apps, privacy: .public) apps (\(merge.changed, privacy: .public) changed); \(reading.lines.count, privacy: .public) answered at \(reading.points, privacy: .public) points in \(String(describing: reading.duration), privacy: .public)\(extra, privacy: .public)")
-    }
-
-    /// The task's outcome, or nil when it takes longer than `limit` (the task goes on; the caller may cancel it).
-    nonisolated static func first<Value: Sendable, Failure: Error>(_ task: Task<Value, Failure>, within limit: Duration) async -> Result<Value, Failure>? {
-        let (outcomes, outcome) = AsyncStream.makeStream(of: Result<Value, Failure>?.self)
-        let waiting = Task {
-            outcome.yield(await task.result)
-            outcome.finish()
-        }
-        let timer = Task {
-            try? await Task.sleep(for: limit)
-            outcome.yield(nil)
-            outcome.finish()
-        }
-        defer {
-            waiting.cancel()
-            timer.cancel()
-        }
-        for await first in outcomes { return first }
-        return nil
-    }
-
-    /// Shows text read but not copied, because the clipboard changed while the cloud model read it: the card, with Copy,
-    /// shows even while it is off.
-    private func keepUncopied(_ text: String, note: String?, near selection: CGRect, openInPanel: (() -> Void)?) {
-        uncopied = (text, note, selection)
-        highlight.finish(copied: text, announces: false)
-        presentCard(.notCopied(text: text), near: selection, note: String(localized: "You copied something else while it was read."), openInPanel: openInPanel)
-        Log.capture.notice("Capture Text left \(text.count, privacy: .public) characters off the clipboard, which changed meanwhile")
-    }
-
-    /// The card's Copy, for text that wasn't copied.
-    private func copyUncopied() {
-        guard let uncopied else { return }
-        copy(uncopied.text)
-        self.uncopied = nil
-        presentCard(.copied(text: uncopied.text, joined: false, canJoin: false), near: uncopied.selection, note: uncopied.note, openInPanel: hud.onOpenInPanel)
-    }
-
-    /// The card's switch: copies the text again with the other line-break choice.
-    private func toggleJoin() {
-        guard var recognition = last else { return }
-        recognition.joined.toggle()
-        let text = assemble(recognition)
-        if recognition.copiesToClipboard { copy(text) }
-        last = recognition
-        presentCard(.copied(text: text, joined: recognition.joined, canJoin: true), near: recognition.selection, note: recognition.note, openInPanel: hud.onOpenInPanel)
-    }
-
-    private func assemble(_ recognition: Recognition) -> String {
-        TextAssembler.assemble(recognition.lines, options: .init(joinsWrappedLines: recognition.joined))
-    }
-
-    /// Whether joining lines would change the text at all.
-    private func canJoin(_ recognition: Recognition) -> Bool {
-        var other = recognition
-        other.joined.toggle()
-        return assemble(other) != assemble(recognition)
-    }
-
-    private func copy(_ text: String) {
-        let pasteboard = NSPasteboard.general
-        pasteboard.clearContents()
-        pasteboard.setString(text, forType: .string)
-    }
-
     // MARK: Capture Formula
 
     /// Capture Formula: drag over a formula, or pick a window, and its LaTeX goes to the clipboard, as it is (no `$`
     /// around it). The selection stays highlighted while the formula pack reads it in the text reader, on the CPU, and
     /// fades once the LaTeX is copied; the card, when it is on, shows it. Option held as the drag ends opens the area
     /// in the OCR panel instead, its text with each formula in it as LaTeX. Without the pack there is nothing to read
-    /// with: a beep. `done` is told the LaTeX copied, or nil. Scripted checks leave the clipboard alone
+    /// with: a beep. `done` is told the raw LaTeX, or nil. Scripted checks leave the clipboard alone
     /// (`copiesToClipboard`) and choose whether the screen freezes (`freezes`, else Settings').
-    func captureFormula(copiesToClipboard: Bool = true, freezes: Bool? = nil, done: ((String?) -> Void)? = nil) {
+    func captureFormula(
+        copiesToClipboard: Bool = true, freezes: Bool? = nil, allowsCloud: Bool = true, requestID: UUID = UUID(),
+        done: ((String?) -> Void)? = nil
+    ) {
         guard !overlay.isActive else { done?(nil); return }
         guard readers?()?.formula != nil else {
             Log.capture.error("Capture Formula needs the formula pack, which isn't installed")
@@ -726,35 +390,51 @@ final class TextCaptureCoordinator {
             done?(nil)
             return
         }
+        beginRequest(requestID, selecting: true)
         overlay.freezesScreen = freezes ?? settings.freezeScreen
         overlay.begin(mode: .area, purpose: .text) { [weak self] outcome in
-            guard let self else { done?(nil); return }
+            guard let self, activeRequest == requestID else { done?(nil); return }
+            selectingRequest = nil
             switch outcome {
             case .region(let rect, _, let modifiers, let frozen) where modifiers.contains(.option):
+                activeRequest = nil
                 done?(nil)
-                Task { await self.openPanel(region: rect, frozen: frozen) }
+                Task { await self.openPanel(region: rect, frozen: frozen, allowsCloud: allowsCloud) }
             case .window(let target, let modifiers) where modifiers.contains(.option):
+                activeRequest = nil
                 done?(nil)
-                Task { await self.openPanel(windows: [target]) }
+                Task { await self.openPanel(windows: [target], allowsCloud: allowsCloud) }
             case .region(let rect, _, _, let frozen):
                 highlight.show(rect)
-                Task { await self.readFormula(region: rect, frozen: frozen, copiesToClipboard: copiesToClipboard, done: done) }
+                Task {
+                    await self.readFormula(region: rect, frozen: frozen, copiesToClipboard: copiesToClipboard,
+                                           allowsCloud: allowsCloud, requestID: requestID, done: done)
+                }
             case .window(let target, _):
                 highlight.show(target.frame)
-                Task { await self.readFormula(windows: [target], copiesToClipboard: copiesToClipboard, done: done) }
+                Task {
+                    await self.readFormula(windows: [target], copiesToClipboard: copiesToClipboard,
+                                           allowsCloud: allowsCloud, requestID: requestID, done: done)
+                }
             case .windows(let targets, let modifiers):
                 if let union = targets.combinedFrame {
                     if modifiers.contains(.option) {
+                        activeRequest = nil
                         done?(nil)
-                        Task { await self.openPanel(windows: targets) }
+                        Task { await self.openPanel(windows: targets, allowsCloud: allowsCloud) }
                     } else {
                         highlight.show(union)
-                        Task { await self.readFormula(windows: targets, copiesToClipboard: copiesToClipboard, done: done) }
+                        Task {
+                            await self.readFormula(windows: targets, copiesToClipboard: copiesToClipboard,
+                                                   allowsCloud: allowsCloud, requestID: requestID, done: done)
+                        }
                     }
                 } else {
+                    activeRequest = nil
                     done?(nil)
                 }
             case .annotated, .color, .record, .scroll, .allInOne, .allInOneWindows, .cancelled:
+                activeRequest = nil
                 done?(nil)
             }
         }
@@ -763,13 +443,16 @@ final class TextCaptureCoordinator {
     /// Reads the formula in a region of a display, as the overlay does after a drag; from the frozen frame, at its
     /// pixels (a formula drawn at 2x reads better than at 1x: Docs/ocr.md › L3 spike). Also the URL API's
     /// `capture-formula` with an area. `copiesToClipboard` false leaves the clipboard alone, for scripted checks.
-    func readFormula(region rect: CGRect, frozen: CapturedFrame? = nil, copiesToClipboard: Bool = true, done: ((String?) -> Void)? = nil) async {
-        await selection.run { [self] in
+    func readFormula(
+        region rect: CGRect, frozen: CapturedFrame? = nil, copiesToClipboard: Bool = true, allowsCloud: Bool = false,
+        requestID: UUID? = nil, done: ((String?) -> Void)? = nil
+    ) async {
+        await runReading(continuing: requestID, done: done) { [self] in
             highlight.show(rect)
             do {
                 let frame = try await capture(rect, frozen: frozen)
                 try Task.checkCancellation()
-                await readFormula(frame.image, selection: rect, copiesToClipboard: copiesToClipboard, done: done)
+                await readFormula(frame.image, selection: rect, copiesToClipboard: copiesToClipboard, allowsCloud: allowsCloud, done: done)
             } catch {
                 guard !Task.isCancelled else { done?(nil); return }
                 Log.capture.error("Capture Formula failed to capture: \(error.localizedDescription, privacy: .public)")
@@ -779,14 +462,17 @@ final class TextCaptureCoordinator {
         }
     }
 
-    private func readFormula(windows targets: [WindowTarget], copiesToClipboard: Bool, done: ((String?) -> Void)?) async {
+    private func readFormula(
+        windows targets: [WindowTarget], copiesToClipboard: Bool, allowsCloud: Bool, requestID: UUID,
+        done: ((String?) -> Void)?
+    ) async {
         guard let area = targets.combinedFrame else { done?(nil); return }
-        await selection.run { [self] in
+        await runReading(continuing: requestID, done: done) { [self] in
             highlight.show(area)
             do {
                 let frame = try await capturer.captureWindows(targets, shadow: false, layout: displays.layout)
                 try Task.checkCancellation()
-                await readFormula(frame.image, selection: area, copiesToClipboard: copiesToClipboard, done: done)
+                await readFormula(frame.image, selection: area, copiesToClipboard: copiesToClipboard, allowsCloud: allowsCloud, done: done)
             } catch {
                 guard !Task.isCancelled else { done?(nil); return }
                 Log.capture.error("Capture Formula failed to capture the windows: \(error.localizedDescription, privacy: .public)")
@@ -799,19 +485,28 @@ final class TextCaptureCoordinator {
     /// The URL API's `capture-formula` with a file: its LaTeX goes to the clipboard, the card (when it is on) by the
     /// pointer.
     func readFormula(fileAt url: URL, copiesToClipboard: Bool = true, done: ((String?) -> Void)? = nil) async {
-        guard let loaded = await Self.load(.file(url), fallbackScale: 1) else {
-            Log.capture.error("Could not read \(url.lastPathComponent, privacy: .private) to read its formula")
-            highlight.finish(copied: nil, announces: true, formula: true)
-            done?(nil)
-            return
+        await runReading(done: done) { [self] in
+            let loaded = await Self.load(.file(url), fallbackScale: 1)
+            guard !Task.isCancelled else { done?(nil); return }
+            guard let loaded else {
+                Log.capture.error("Could not read \(url.lastPathComponent, privacy: .private) to read its formula")
+                highlight.finish(copied: nil, announces: true, formula: true)
+                done?(nil)
+                return
+            }
+            await readFormula(loaded.image, selection: CGRect(origin: NSEvent.mouseLocation, size: .zero),
+                              copiesToClipboard: copiesToClipboard, allowsCloud: false, done: done)
         }
-        await readFormula(loaded.image, selection: CGRect(origin: NSEvent.mouseLocation, size: .zero), copiesToClipboard: copiesToClipboard, done: done)
     }
 
-    private func readFormula(_ image: CGImage, selection: CGRect, copiesToClipboard: Bool, done: ((String?) -> Void)?) async {
+    private func readFormula(
+        _ image: CGImage, selection: CGRect, copiesToClipboard: Bool, allowsCloud: Bool, done: ((String?) -> Void)?
+    ) async {
         guard !Task.isCancelled else { done?(nil); return }
         let capturedScale = selection.width > 0 ? CGFloat(image.width) / selection.width : 1
-        let snapshot = CapturedSnapshot(image: image, scale: capturedScale, source: String(localized: "Screen Area"), place: nil)
+        let snapshot = CapturedSnapshot(
+            image: image, scale: capturedScale, source: String(localized: "Screen Area"), place: nil, allowsCloud: allowsCloud
+        )
         var showsCard: Bool { settings.showTextResult }
         guard let reader = readers?(), let pack = reader.formula else {
             highlight.finish(copied: nil, announces: !showsCard, formula: true)
@@ -821,7 +516,7 @@ final class TextCaptureCoordinator {
         }
         let probe = LatencyProbe("ocr.formula")
         let started = ContinuousClock.now
-        let formula = await Self.formula(in: image, pack: pack, helper: reader.helper)
+        let formula = await Self.formula(in: image, pack: pack, helper: reader.helper, onInvalidPack: reader.onInvalidPack)
         probe.end()
         // Escape stopped it: the highlight has gone, and nothing is said.
         guard !Task.isCancelled else { done?(nil); return }
@@ -838,7 +533,7 @@ final class TextCaptureCoordinator {
         highlight.finish(copied: formatted, announces: !showsCard, formula: true)
         Log.capture.notice("Capture Formula \(copiesToClipboard ? "copied" : "read", privacy: .public) \(formatted.count, privacy: .public) characters of LaTeX in \(String(describing: ContinuousClock.now - started), privacy: .public)")
         if showsCard { presentCard(.copiedFormula(latex: formatted), near: selection, openInPanel: openInPanel(for: snapshot)) }
-        done?(formatted)
+        done?(formula.latex)
     }
 
     /// Warms both of Capture Text's models again, as its first reading would, for `TextModelWarmup`.
@@ -851,8 +546,10 @@ final class TextCaptureCoordinator {
 
     /// Translate Area: drag over text, or pick a window, and its translation covers it where it is.
     /// Option held when the drag ends opens the OCR panel, translated, instead.
-    func translateArea() {
+    func translateArea(allowsCloud: Bool = true) {
         guard !overlay.isActive else { return }
+        let requestID = UUID()
+        beginRequest(requestID, selecting: true)
         lensRetranslation?.cancel()
         lensRetranslation = nil
         lensGeneration &+= 1
@@ -862,32 +559,47 @@ final class TextCaptureCoordinator {
         warmup = Task { await pipeline.prewarm() }
         overlay.freezesScreen = settings.freezeScreen
         overlay.begin(mode: .area, purpose: .text) { [weak self] outcome in
-            self?.warmup?.cancel()
-            self?.warmup = nil
+            guard let self, activeRequest == requestID else { return }
+            selectingRequest = nil
+            warmup?.cancel()
+            warmup = nil
             switch outcome {
             case .region(let rect, _, let modifiers, let frozen):
-                self?.highlight.show(rect)
-                Task { await self?.translate(region: rect, frozen: frozen, inPanel: modifiers.contains(.option)) }
+                highlight.show(rect)
+                Task {
+                    await self.translate(region: rect, frozen: frozen, inPanel: modifiers.contains(.option),
+                                         allowsCloud: allowsCloud, requestID: requestID)
+                }
             case .window(let target, let modifiers):
-                self?.highlight.show(target.frame)
-                Task { await self?.translate(windows: [target], inPanel: modifiers.contains(.option)) }
+                highlight.show(target.frame)
+                Task {
+                    await self.translate(windows: [target], inPanel: modifiers.contains(.option), allowsCloud: allowsCloud, requestID: requestID)
+                }
             case .windows(let targets, let modifiers):
                 if let union = targets.combinedFrame {
-                    self?.highlight.show(union)
-                    Task { await self?.translate(windows: targets, inPanel: modifiers.contains(.option)) }
+                    highlight.show(union)
+                    Task {
+                        await self.translate(windows: targets, inPanel: modifiers.contains(.option), allowsCloud: allowsCloud, requestID: requestID)
+                    }
+                } else {
+                    activeRequest = nil
                 }
             case .annotated, .color, .record, .scroll, .allInOne, .allInOneWindows, .cancelled:
-                break
+                activeRequest = nil
             }
         }
     }
 
-    func translate(region rect: CGRect, frozen: CapturedFrame? = nil, inPanel: Bool = false) async {
-        await selection.run { [self] in
+    func translate(
+        region rect: CGRect, frozen: CapturedFrame? = nil, inPanel: Bool = false, allowsCloud: Bool = false, requestID: UUID? = nil
+    ) async {
+        await runReading(continuing: requestID) { [self] in
+            highlight.show(rect)
             do {
                 let frame = try await capture(rect, frozen: frozen)
                 try Task.checkCancellation()
-                await translate(frame.image, scale: Self.scale(of: frame), over: rect, source: String(localized: "Screen Area"), inPanel: inPanel)
+                await translate(frame.image, scale: Self.scale(of: frame), over: rect, source: String(localized: "Screen Area"),
+                                inPanel: inPanel, allowsCloud: allowsCloud)
             } catch {
                 guard !Task.isCancelled else { return }
                 Log.capture.error("Translate Area failed to capture: \(error.localizedDescription, privacy: .public)")
@@ -896,13 +608,14 @@ final class TextCaptureCoordinator {
         }
     }
 
-    private func translate(windows targets: [WindowTarget], inPanel: Bool) async {
+    private func translate(windows targets: [WindowTarget], inPanel: Bool, allowsCloud: Bool, requestID: UUID) async {
         guard let area = targets.combinedFrame else { return }
-        await selection.run { [self] in
+        await runReading(continuing: requestID) { [self] in
             do {
                 let frame = try await capturer.captureWindows(targets, shadow: false, layout: displays.layout)
                 try Task.checkCancellation()
-                await translate(frame.image, scale: Self.scale(of: frame), over: area, source: targets.ownerNames, inPanel: inPanel)
+                await translate(frame.image, scale: Self.scale(of: frame), over: area, source: targets.ownerNames,
+                                inPanel: inPanel, allowsCloud: allowsCloud)
             } catch {
                 guard !Task.isCancelled else { return }
                 Log.capture.error("Translate Area failed to capture the windows: \(error.localizedDescription, privacy: .public)")
@@ -915,14 +628,14 @@ final class TextCaptureCoordinator {
     /// translated (a language still to download, text already in the target, code), the area opens in
     /// the OCR panel, translated, which says why and offers a download or another language: a beep alone
     /// said nothing anyone could act on.
-    func translate(_ image: CGImage, scale: CGFloat, over frame: CGRect, source: String, inPanel: Bool) async {
+    func translate(_ image: CGImage, scale: CGFloat, over frame: CGRect, source: String, inPanel: Bool, allowsCloud: Bool = false) async {
         lensRetranslation?.cancel()
         lensRetranslation = nil
         lensGeneration &+= 1
         let place = AppTextPlace(frame: frame, scale: scale)
         if inPanel {
             highlight.hide()
-            openPanel(image: image, scale: scale, source: source, translating: true, place: place)
+            openPanel(image: image, scale: scale, source: source, translating: true, place: place, allowsCloud: allowsCloud)
             return
         }
         let probe = LatencyProbe("ocr.translate-area")
@@ -935,7 +648,7 @@ final class TextCaptureCoordinator {
             try Task.checkCancellation()
             await presentTranslation(
                 image: image, lines: lines, units: units, scale: scale, over: frame,
-                source: source, place: place, targetOptions: targetOptions, probe: probe, isInitial: true
+                source: source, place: place, targetOptions: targetOptions, allowsCloud: allowsCloud, probe: probe, isInitial: true
             )
         } catch {
             guard !Task.isCancelled else { return }
@@ -946,7 +659,7 @@ final class TextCaptureCoordinator {
 
     private func presentTranslation(
         image: CGImage, lines: [OCRLine], units: [TranslationUnit], scale: CGFloat, over frame: CGRect,
-        source: String, place: AppTextPlace, targetOptions: [(id: String, name: String)],
+        source: String, place: AppTextPlace, targetOptions: [(id: String, name: String)], allowsCloud: Bool,
         probe: LatencyProbe?, isInitial: Bool, overrideTargetIdentifier: String? = nil
     ) async {
         let generation = lensGeneration
@@ -965,7 +678,7 @@ final class TextCaptureCoordinator {
                 let skipped = Dictionary(grouping: units.compactMap(\.skip), by: { "\($0)" }).map { "\($1.count) \($0)" }.sorted().joined(separator: ", ")
                 Log.capture.notice("Translate Area translated nothing into \(outcome.target.minimalIdentifier, privacy: .public): \(units.count, privacy: .public) units, skipped \(skipped, privacy: .public), \(outcome.inTarget.count, privacy: .public) already in it, to download \(outcome.needsDownload.map(\.minimalIdentifier), privacy: .public); opening the panel")
                 if isInitial { highlight.hide() } else { lens.close(animated: false) }
-                openPanel(image: image, scale: scale, source: source, translating: true, place: place, cachedLines: lines)
+                openPanel(image: image, scale: scale, source: source, translating: true, place: place, cachedLines: lines, allowsCloud: allowsCloud)
                 return
             }
             let rendering = await TranslationOverlay.render(
@@ -1002,14 +715,14 @@ final class TextCaptureCoordinator {
                 onChangeTargetLanguage: { [weak self] identifier in
                     self?.changeLensTargetLanguage(
                         to: identifier, image: image, lines: lines, units: units,
-                        scale: scale, over: frame, source: source, place: place, targetOptions: targetOptions
+                        scale: scale, over: frame, source: source, place: place, targetOptions: targetOptions, allowsCloud: allowsCloud
                     )
                 }
             )
             lens.onOpenInPanel = { [weak self] in
                 self?.lensRetranslation?.cancel()
                 self?.lensRetranslation = nil
-                self?.openPanel(image: image, scale: scale, source: source, translating: true, place: place, cachedLines: lines)
+                self?.openPanel(image: image, scale: scale, source: source, translating: true, place: place, cachedLines: lines, allowsCloud: allowsCloud)
             }
             if isInitial { highlight.hide() }
             Log.capture.notice("Translate Area translated \(outcome.translations.count, privacy: .public) of \(units.count, privacy: .public) units into \(outcome.target.minimalIdentifier, privacy: .public), \(rendering.truncated.count, privacy: .public) shortened")
@@ -1028,7 +741,7 @@ final class TextCaptureCoordinator {
     private func changeLensTargetLanguage(
         to identifier: String, image: CGImage, lines: [OCRLine], units: [TranslationUnit],
         scale: CGFloat, over frame: CGRect, source: String, place: AppTextPlace,
-        targetOptions: [(id: String, name: String)]
+        targetOptions: [(id: String, name: String)], allowsCloud: Bool
     ) {
         guard identifier != settings.translationTarget else { return }
         lensRetranslation?.cancel()
@@ -1037,7 +750,7 @@ final class TextCaptureCoordinator {
         lensRetranslation = Task { [weak self] in
             await self?.presentTranslation(
                 image: image, lines: lines, units: units, scale: scale, over: frame,
-                source: source, place: place, targetOptions: targetOptions, probe: nil, isInitial: false,
+                source: source, place: place, targetOptions: targetOptions, allowsCloud: allowsCloud, probe: nil, isInitial: false,
                 overrideTargetIdentifier: identifier
             )
         }
@@ -1073,77 +786,6 @@ final class TextCaptureCoordinator {
     }
     #endif
 
-    // MARK: OCR panel
-
-    /// Opens the OCR panel on `image`, read in full: text, tables, links, and codes. `scale` is the
-    /// image's pixels per point; `source` names it under the title.
-    ///
-    /// With a model pack installed, a picture whose text holds Chinese or Japanese is read again with it in the text
-    /// reader asynchronously (`TextRecognitionWindowController.secondReadingRefiner`) once Vision's reading shows.
-    ///
-    /// With the formula pack installed, the formulas in the picture are found and read in the text reader beside
-    /// Vision's reading, and come into the text as LaTeX once read.
-    ///
-    /// A picture of the screen (`place`) takes the characters of the apps there for the lines they show alike, while
-    /// Settings says so (L0, Docs/ocr.md › Text from apps); they are asked as soon as Vision has read, and their
-    /// characters go over the second reading's.
-    func openPanel(
-        image: CGImage, scale: CGFloat, source: String, translating: Bool = false, place: AppTextPlace? = nil,
-        cachedLines: [OCRLine]? = nil, secondReadingDone: Bool = false, newWindow: Bool = false
-    ) {
-        let controller: TextRecognitionWindowController
-        if newWindow, panel != nil {
-            let extra = makePanel(isExtra: true)
-            if let previousFrame = (extraPanels.last ?? panel)?.window?.frame, let window = extra.window {
-                let cascaded = window.cascadeTopLeft(from: NSPoint(x: previousFrame.minX, y: previousFrame.maxY))
-                window.setFrameTopLeftPoint(cascaded)
-            }
-            extraPanels.append(extra)
-            controller = extra
-        } else {
-            controller = panel ?? makePanel(isExtra: false)
-            panel = controller
-        }
-        let refiner = makeSecondReadingRefiner(
-            place: place,
-            skip: cachedLines?.isEmpty == false && secondReadingDone
-        )
-        let alreadyHasElements = cachedLines?.contains(where: { $0.math != nil || $0.isTableRow }) == true
-        controller.show(
-            image: image, scale: scale, source: source, translating: translating,
-            elements: alreadyHasElements ? nil : panelElements(readsTables: !isTerminal(place)),
-            secondReadingRefiner: refiner,
-            analyze: analyzer(for: place, cachedLines: cachedLines)
-        )
-    }
-
-    private func makeSecondReadingRefiner(
-        place: AppTextPlace?, skip: Bool
-    ) -> (@Sendable (CGImage, [OCRLine]) async -> [OCRLine])? {
-        guard !skip,
-              let second = readers?().flatMap({ reader in reader.second.map { (pack: $0, helper: reader.helper) } })
-        else { return nil }
-        let placeForL2 = settings.readsAppText ? place : nil
-        let layout = displays.layout
-        return { @Sendable image, visionLines in
-            guard SecondReading.wanted(visionLines), PPOCRReader.reads(width: image.width, height: image.height) else {
-                return visionLines
-            }
-            let started = ContinuousClock.now
-            guard let l2Lines = await Self.secondReading(of: image, with: second.pack, helper: second.helper) else {
-                return visionLines
-            }
-            var merged = SecondReading.merged(visionLines, with: l2Lines)
-            if let asking = Self.appText(for: merged, in: placeForL2, layout: layout, within: .milliseconds(500)) {
-                let reading = await asking.value
-                let appMerge = AppTextMerge.merged(merged, with: reading.lines.map { AppTextLine(box: $0.box, pieces: $0.pieces, app: $0.app) })
-                merged = appMerge.lines
-            }
-            Log.capture.notice("Second reading (async): \(l2Lines.count, privacy: .public) lines merged in \(String(describing: ContinuousClock.now - started), privacy: .public)")
-            return merged
-        }
-    }
-
     /// The terminals whose windows keep their text as the program printed it: a listing in columns there (`ls -l`) isn't
     /// read as a table, which the layout model takes it for (Docs/ocr.md › The VLM pack).
     nonisolated static let terminals: Set<String> = [
@@ -1172,88 +814,15 @@ final class TextCaptureCoordinator {
         return Self.terminals.contains(identifier)
     }
 
-    /// How the panel reads a picture: Vision (or cached OCR lines from Capture Text) and, for a picture of the
-    /// screen (`place`), the apps' characters while Settings says so. L2 runs asynchronously via
-    /// `TextRecognitionWindowController.secondReadingRefiner` so Vision shows immediately without a 3 s block.
-    func analyzer(for place: AppTextPlace?, cachedLines: [OCRLine]? = nil) -> @Sendable (CGImage) async throws -> TextAnalysis {
-        let pipeline = pipeline
-        let place = settings.readsAppText ? place : nil
-        let layout = displays.layout
-        return { image in
-            if let cachedLines, !cachedLines.isEmpty {
-                return try await pipeline.analysis(reusing: cachedLines, in: image)
-            }
-            let analysis = try await pipeline.analyze(image)
-            // Longer than Capture Text: the window shows Vision's reading meanwhile.
-            let asking = Self.appText(for: analysis.result.lines, in: place, layout: layout, within: .milliseconds(500))
-            var shown = analysis
-            if let asking {
-                let reading = await asking.value
-                let (merged, merge) = shown.withAppText(
-                    reading.lines.map { AppTextLine(box: $0.box, pieces: $0.pieces, app: $0.app) }, assembly: pipeline.options.assembly
-                )
-                Self.log(reading, merge, of: shown.result.lines.count, in: "The Recognized Text window")
-                shown = merged
-            }
-            return shown
-        }
-    }
-
-    /// How the panel gets the formulas, tables, and charts into its text; nil while neither the formula pack nor the VLM
-    /// pack is installed. Asked as each panel opens.
-    private func panelElements(readsTables: Bool = true) -> TextRecognitionWindowController.Elements? {
-        guard let found = elementReader else { return nil }
-        let reader = (formulas: found.formula, vlm: readsTables ? found.vlm : nil, helper: found.helper)
-        guard reader.formulas != nil || reader.vlm != nil else { return nil }
-        let pipeline = pipeline
-        return .init(
-            read: { image, found in
-                await Self.elements(
-                    in: image, formulas: reader.formulas, vlm: reader.vlm, seconds: reader.vlm != nil ? Self.panelTableWait : nil, helper: reader.helper, found: found
-                )
-            },
-            merge: { lines, formulas, image in await pipeline.lines(lines, with: formulas, in: image) }
-        )
-    }
-
-    private func makePanel(isExtra: Bool = false) -> TextRecognitionWindowController {
-        let controller = TextRecognitionWindowController(settings: settings, translator: translator, cloud: cloud?())
-        controller.onTextRecognized = { [weak self] in self?.onTextRecognized?() }
-        controller.onOpenImage = { [weak self] image, scale, source in
-            self?.openPanel(image: image, scale: scale, source: source)
-        }
-        controller.freshAnalyzer = { [weak self] in
-            self?.analyzer(for: nil, cachedLines: nil) ?? { image in
-                try await VisionPipeline().analyze(image)
-            }
-        }
-        controller.freshSecondReadingRefiner = { [weak self] in
-            self?.makeSecondReadingRefiner(place: nil, skip: false)
-        }
-        controller.formulaDelimiter = { [weak self] in
-            self?.settings.formulaDelimiter ?? .raw
-        }
-        controller.onClose = MemoryRelief.releasingOnNextTurn { [weak self, weak controller] in
-            guard let self else { return }
-            if isExtra {
-                self.extraPanels.removeAll { $0 === controller }
-            } else if self.panel === controller {
-                self.panel = nil
-            }
-            if self.panel == nil && self.extraPanels.isEmpty {
-                // Nothing translates until the next panel: the system's models need not stay loaded.
-                await self.translator.releaseSessions()
-            }
-        }
-        return controller
-    }
-
     /// Option held when a Capture Text or Capture Formula drag ends. Also used by scripted checks.
-    func openPanel(region rect: CGRect, frozen: CapturedFrame? = nil) async {
+    func openPanel(region rect: CGRect, frozen: CapturedFrame? = nil, allowsCloud: Bool = true) async {
         do {
             let frame = try await capture(rect, frozen: frozen)
-            openPanel(image: frame.image, scale: Self.scale(of: frame), source: String(localized: "Screen Area"), place: Self.place(of: frame))
+            try Task.checkCancellation()
+            openPanel(image: frame.image, scale: Self.scale(of: frame), source: String(localized: "Screen Area"),
+                      place: Self.place(of: frame), allowsCloud: allowsCloud)
         } catch {
+            guard !Task.isCancelled else { return }
             Log.capture.error("Capture Text failed to capture: \(error.localizedDescription, privacy: .public)")
             NSSound.beep()
         }
@@ -1261,15 +830,17 @@ final class TextCaptureCoordinator {
 
     /// Opens the OCR panel on the windows picked, each captured on its own, so a cloud model chosen there never gets
     /// what lies between them.
-    private func openPanel(windows targets: [WindowTarget]) async {
+    private func openPanel(windows targets: [WindowTarget], allowsCloud: Bool) async {
         do {
             let frame = try await capturer.captureWindows(targets, shadow: false, layout: displays.layout)
+            try Task.checkCancellation()
             let title = targets.count == 1 ? targets[0].title.flatMap { $0.isEmpty ? nil : $0 } : nil
             openPanel(
                 image: frame.image, scale: Self.scale(of: frame), source: title.map { "\(targets.ownerNames) – \($0)" } ?? targets.ownerNames,
-                place: Self.place(of: frame, windows: targets)
+                place: Self.place(of: frame, windows: targets), allowsCloud: allowsCloud
             )
         } catch {
+            guard !Task.isCancelled else { return }
             Log.capture.error("Capture Text failed to capture the windows: \(error.localizedDescription, privacy: .public)")
             NSSound.beep()
         }
@@ -1284,82 +855,6 @@ final class TextCaptureCoordinator {
 
     private static func scale(of frame: CapturedFrame) -> CGFloat {
         frame.frame.width > 0 ? CGFloat(frame.image.width) / frame.frame.width : 1
-    }
-
-    /// Opens an image file. `fallbackScale` applies when the file does not record its resolution.
-    func openPanel(forFileAt url: URL, fallbackScale: CGFloat = 1, source: String? = nil, translating: Bool = false) async {
-        guard let loaded = await Self.load(.file(url), fallbackScale: fallbackScale) else {
-            Log.capture.error("Could not read \(url.lastPathComponent, privacy: .private) to recognize its text")
-            showFailure(.unreadableFile, source: source ?? url.lastPathComponent)
-            return
-        }
-        openPanel(image: loaded.image, scale: loaded.scale, source: source ?? url.lastPathComponent, translating: translating)
-    }
-
-    private func showFailure(_ failure: TextRecognitionWindowController.OpenFailure, source: String) {
-        let controller = panel ?? makePanel()
-        panel = controller
-        controller.show(failure, source: source)
-    }
-
-    /// Opens the image on a pasteboard: an image file, or image data named `source`. Returns whether
-    /// there was one; a drop without one is refused, as the drop target already checked.
-    @discardableResult
-    func openPanel(from pasteboard: NSPasteboard, source: String) -> Bool {
-        guard let content = PasteboardImage.read(pasteboard) else { return false }
-        Task {
-            let fallbackScale = displays.layout.sharpestPixelsPerPoint ?? 1
-            guard let loaded = await Self.load(content, fallbackScale: fallbackScale) else {
-                Log.capture.error("Could not read the image on the pasteboard to recognize its text")
-                if case .file(let url) = content {
-                    showFailure(.unreadableFile, source: url.lastPathComponent)
-                } else {
-                    showFailure(.unreadableFile, source: source)
-                }
-                return
-            }
-            if case .file(let url) = content {
-                openPanel(image: loaded.image, scale: loaded.scale, source: url.lastPathComponent)
-            } else {
-                openPanel(image: loaded.image, scale: loaded.scale, source: source)
-            }
-        }
-        return true
-    }
-
-    /// The clipboard's image. Read only now that it was asked for; the menu looks at its types alone.
-    func openClipboardImage() {
-        let source = String(localized: "Clipboard")
-        if !openPanel(from: .general, source: source) {
-            showFailure(.noImageOnClipboard, source: source)
-        }
-    }
-
-    /// Alias for `openClipboardImage()`, used by the Recognize Text from Clipboard shortcut.
-    func recognizeClipboard() {
-        openClipboardImage()
-    }
-
-    /// Asks for an image file to open.
-    func openImageFile() {
-        let chooser = NSOpenPanel()
-        chooser.allowedContentTypes = [.image]
-        chooser.message = String(localized: "Choose an image to recognize its text.")
-        chooser.prompt = String(localized: "Recognize Text")
-        NSApp.activate()
-        chooser.begin { [weak self] response in
-            guard response == .OK, let url = chooser.url else { return }
-            Task { await self?.openPanel(forFileAt: url) }
-        }
-        chooser.orderFrontRegardless()
-    }
-
-    /// Decodes off the main thread: a large photo takes a while.
-    @concurrent nonisolated static func load(_ content: PasteboardImage.Content, fallbackScale: CGFloat) async -> ImageLoader.Loaded? {
-        switch content {
-        case .file(let url): ImageLoader.load(contentsOf: url, fallbackScale: fallbackScale)
-        case .data(let data): ImageLoader.load(data: data, fallbackScale: fallbackScale)
-        }
     }
 
     // MARK: Debug
@@ -1413,7 +908,9 @@ final class TextCaptureCoordinator {
     /// Capture Text's reading of a picture, as after a person's drag over `selection` (the cloud model too, while
     /// Settings says so, with `allowsCloud`), without touching the clipboard.
     func previewRecognition(of image: CGImage, near selection: CGRect, joinLines: Bool, allowsCloud: Bool, done: ((String?) -> Void)? = nil) async {
-        await recognize(image, selection: selection, joinLines: joinLines, copiesToClipboard: false, allowsCloud: allowsCloud, done: done)
+        await runReading(done: done) { [self] in
+            await recognize(image, selection: selection, joinLines: joinLines, copiesToClipboard: false, allowsCloud: allowsCloud, done: done)
+        }
     }
 
     /// Shows a failure to open, as a broken file or an empty clipboard would.

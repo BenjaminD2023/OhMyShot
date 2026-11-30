@@ -74,8 +74,15 @@ struct HistoryCard: View {
                 model.click(item.id, modifiers: NSEvent.modifierFlags)
             })
             .task { await model.loadThumbnail(for: item) }
+            .onAppear { model.thumbnails.setVisible(item.id, true) }
+            .onDisappear { model.thumbnails.setVisible(item.id, false) }
 
             VStack(alignment: .leading, spacing: 2) {
+                if let uploadFailure {
+                    Label(String(localized: "Upload failed", bundle: .module), systemImage: "exclamationmark.triangle")
+                        .font(.caption.weight(.medium))
+                        .help(uploadFailure)
+                }
                 Text(item.createdAt, format: .relative(presentation: .named))
                     .font(.callout.weight(.medium))
                 if let excerpt {
@@ -135,26 +142,42 @@ struct HistoryCard: View {
         .accessibilityAction(named: Text("Move to Trash", bundle: .module)) { model.requestTrash([item]) }
     }
 
-    /// The upload entries History offers for the capture now, for its menu and VoiceOver alike. A failed upload is the
-    /// card's to show and retry: here a capture is being uploaded or not.
-    private var sharingEntries: [SharingEntry] {
+    private var uploadFailure: String? {
+        if case .failed(let message)? = model.actions.sharing.uploadCenter?.status(for: item.id) { return message }
+        return nil
+    }
+
+    var sharingEntries: [SharingEntry] {
         let sharing = model.actions.sharing
-        return sharing.menu().entries(
-            state: sharing.isUploading(item) ? .uploading : .idle, hasLink: sharing.hasLink(item), canDelete: sharing.canDeleteFromStorage(item)
-        )
+        let state: UploadState = switch sharing.uploadCenter?.status(for: item.id) {
+        case .failed: .failed
+        case .uploading: .uploading
+        case .finished, nil: sharing.isUploading(item) ? .uploading : .idle
+        }
+        return sharing.menu().entries(state: state, hasLink: sharing.hasLink(item), canDelete: sharing.canDeleteFromStorage(item))
+            .filter { $0 != .retryUpload || sharing.uploadCenter?.canRetry(captureID: item.id) == true }
     }
 
     /// Does what an upload entry of the menu or VoiceOver says.
-    private func run(_ entry: SharingEntry) {
+    func run(_ entry: SharingEntry) {
         let sharing = model.actions.sharing
         switch entry {
         case .cancelUpload: sharing.cancel(item)
         case .upload: sharing.upload(item, nil)
         case .copyLink: sharing.copyLink(item)
         case .deleteFromStorage: sharing.deleteFromStorage(item)
-        // History offers no Retry or Copy Error, and each destination of Upload To is its own button.
-        case .retryUpload, .copyError, .uploadTo: break
+        case .retryUpload: retryUpload(using: sharing)
+        case .copyError:
+            guard let uploadFailure else { return }
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(uploadFailure, forType: .string)
+        case .uploadTo: break
         }
+    }
+
+    private func retryUpload(using sharing: HistoryActions.Sharing) {
+        if let retry = sharing.retry { retry(item) }
+        else { _ = sharing.uploadCenter?.retry(captureID: item.id) }
     }
 
     /// The system share sheet over the window, with the whole selection when the capture is in it, as a drag takes, else
@@ -192,8 +215,10 @@ struct HistoryCard: View {
     private var accessibilityValue: Text {
         let taken = Text(item.createdAt, format: .relative(presentation: .named))
         let time = item.isFavorite ? Text("\(taken), Favorite", bundle: .module) : taken
-        guard let excerpt else { return time }
-        return Text("\(time), \(excerpt.before + excerpt.found + excerpt.after)", bundle: .module)
+        let detail = excerpt.map { Text("\(time), \($0.before + $0.found + $0.after)", bundle: .module) } ?? time
+        guard let uploadFailure else { return detail }
+        let error = String(localized: "Upload failed. \(uploadFailure)", bundle: .module)
+        return Text("\(detail), \(error)", bundle: .module)
     }
 
     /// Add to Favorites, or Remove from Favorites for a capture that is one, for its menu and VoiceOver alike.

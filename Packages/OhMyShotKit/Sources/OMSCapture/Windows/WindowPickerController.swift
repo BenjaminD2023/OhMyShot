@@ -71,8 +71,8 @@ final class WindowPickerController: NSWindowController, NSWindowDelegate, NSSear
         )
         panel.titlebarAppearsTransparent = true
         panel.title = recording == nil ? String(localized: "Capture Window", bundle: .module) : String(localized: "Record Window", bundle: .module)
-        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
-        panel.level = OverlayPanel.annotationLevel
+        panel.collectionBehavior = [.canJoinAllSpaces, .canJoinAllApplications, .fullScreenAuxiliary, .ignoresCycle]
+        panel.level = NSWindow.Level(rawValue: NSWindow.Level.screenSaver.rawValue + 1)
         panel.hidesOnDeactivate = false
         panel.isReleasedWhenClosed = false
         panel.animationBehavior = .none
@@ -363,6 +363,11 @@ final class WindowPickerController: NSWindowController, NSWindowDelegate, NSSear
             do {
                 let fetched = try await load()
                 guard !hasClosed, !Task.isCancelled, generation == self.generation else { return }
+                if let panel = window as? WindowPickerPanel {
+                    let highest = fetched.lazy.filter(\.isOnScreen).map(\.layer).max() ?? 0
+                    panel.minimumLevel = NSWindow.Level(rawValue: min(highest, Int(CGWindowLevelForKey(.maximumWindow)) - 1) + 1)
+                    panel.level = OverlayPanel.annotationLevel
+                }
                 model.replace(fetched, preferredProcessID: preferredProcessID)
             } catch {
                 guard !hasClosed, !Task.isCancelled, generation == self.generation else { return }
@@ -558,6 +563,11 @@ final class WindowPickerController: NSWindowController, NSWindowDelegate, NSSear
 }
 
 private final class WindowPickerPanel: NSPanel {
+    var minimumLevel = NSWindow.Level.normal
+    override var level: NSWindow.Level {
+        get { super.level }
+        set { super.level = max(minimumLevel, newValue) }
+    }
     var onCancel: (() -> Void)?
     var onSearch: (() -> Void)?
     var onRefresh: (() -> Void)?

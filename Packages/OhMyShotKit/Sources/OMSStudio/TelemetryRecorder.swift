@@ -26,6 +26,15 @@ public final class TelemetryRecorder {
     private var telemetry = StudioTelemetry(width: 0, height: 0, pixelsPerPoint: 1)
     /// What is recorded, in global points.
     private var area: CGRect = .zero
+    private var targetWindowID: CGWindowID?
+    private var targetPID: pid_t?
+    private var lastGeometryCheck = -Double.infinity
+    private var activeSince = -Double.infinity
+    public private(set) var isPaused = false
+    public private(set) var isRecording = false
+    var windowGeometry = StudioWindowTelemetry.geometry(for:at:)
+    var frontmostPID: @MainActor () -> pid_t? = { NSWorkspace.shared.frontmostApplication?.processIdentifier }
+    var focusedWindow: @MainActor (pid_t) -> CGWindowID? = StudioWindowTelemetry.focusedWindow(of:)
     private var timer: Timer?
     /// Where the pointer's events come from: the tap, or else the event monitors, global and local.
     private var pointerTap: PointerTap?
@@ -53,10 +62,6 @@ public final class TelemetryRecorder {
 
     public init() {}
 
-    public var isRecording: Bool {
-        timer != nil
-    }
-
     /// The mode a Studio recording writes keys down in, or nil for none: `mode` (Settings' Keystrokes
     /// choice, under which Shortcuts only never writes typing down) when Input Monitoring allows keys at all and
     /// either the bar showed them or Settings keeps them for Studio to show later. A window recorded on its own
@@ -72,11 +77,36 @@ public final class TelemetryRecorder {
     /// Starts writing down what happens over `area` (global points); with `keys`, the keys pressed too, as
     /// that mode shows them (Input Monitoring must be on): under Shortcuts only, a key typed alone is kept
     /// only as a press, so typing still places zooms but is never written down.
-    public func start(area: CGRect, pixelsPerPoint: Double, keys: KeystrokeMode?) {
+    public func start(
+        area: CGRect, pixelsPerPoint: Double, keys: KeystrokeMode?, targetWindowID: CGWindowID? = nil, targetPID: pid_t? = nil
+    ) {
         stop()
-        begin(area: area, pixelsPerPoint: pixelsPerPoint)
+        begin(area: area, pixelsPerPoint: pixelsPerPoint, targetWindowID: targetWindowID, targetPID: targetPID)
         keyMode = keys
-        sample()
+        acquire()
+    }
+
+    public func pause() {
+        guard isRecording, !isPaused else { return }
+        stopAcquiring()
+        isPaused = true
+        held.removeAll()
+    }
+
+    public func resume() {
+        guard isRecording, isPaused else { return }
+        isPaused = false
+        activeSince = CACurrentMediaTime()
+        lastGeometryCheck = -.infinity
+        lastSample = nil
+        movedSinceTick = false
+        acquire()
+    }
+
+    private func acquire() {
+        let time = CACurrentMediaTime()
+        refreshGeometry(at: time)
+        sample(at: time)
         let timer = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self] _ in
             // Scheduled on the main run loop.
             MainActor.assumeIsolated { self?.tick() }
@@ -90,13 +120,39 @@ public final class TelemetryRecorder {
         } else {
             listenOnMainThread()
         }
-        if keys != nil {
-            let monitor = KeyMonitor()
-            monitor.onPress = { [weak self] key in self?.press(key) }
-            if monitor.start() {
-                keyMonitor = monitor
-                telemetry.keystrokeMode = keys
+        guard let keyMode else { return }
+        if targetWindowID != nil || targetPID != nil {
+            listenForTargetKeys(keyMode)
+        } else {
+            listenForKeys(keyMode)
+        }
+    }
+
+    private func listenForTargetKeys(_ keyMode: KeystrokeMode) {
+        guard KeyMonitor.isAllowed else { return }
+        let handler: (NSEvent) -> Void = { [weak self] event in
+            MainActor.assumeIsolated {
+                guard let self, let cg = event.cgEvent else { return }
+                let pid = pid_t(exactly: cg.getIntegerValueField(.eventTargetUnixProcessID))
+                self.press(Keystroke(
+                    keyCode: event.keyCode, modifiers: event.modifierFlags, characters: event.characters ?? "",
+                    keyCharacters: event.charactersIgnoringModifiers ?? "", isRepeat: event.isARepeat
+                ), at: event.timestamp, eventPID: pid, eventWindow: CGWindowID(exactly: event.windowNumber))
             }
+        }
+        if let global = NSEvent.addGlobalMonitorForEvents(matching: .keyDown, handler: handler) { monitors.append(global) }
+        if let local = NSEvent.addLocalMonitorForEvents(matching: .keyDown, handler: { event in handler(event); return event }) {
+            monitors.append(local)
+        }
+        telemetry.keystrokeMode = keyMode
+    }
+
+    private func listenForKeys(_ keyMode: KeystrokeMode) {
+        let monitor = KeyMonitor()
+        monitor.onPress = { [weak self] key in self?.press(key) }
+        if monitor.start() {
+            keyMonitor = monitor
+            telemetry.keystrokeMode = keyMode
         }
     }
 
@@ -120,6 +176,16 @@ public final class TelemetryRecorder {
     /// Stops and hands over what was written down, in host-clock seconds and in time order.
     @discardableResult
     public func stop() -> StudioTelemetry {
+        stopAcquiring()
+        isRecording = false
+        isPaused = false
+        keyMode = nil
+        telemetry = Self.ordered(telemetry)
+        held = [:]
+        return telemetry
+    }
+
+    private func stopAcquiring() {
         timer?.invalidate()
         timer = nil
         for monitor in monitors {
@@ -133,15 +199,17 @@ public final class TelemetryRecorder {
         pointerTap = nil
         keyMonitor?.stop()
         keyMonitor = nil
-        // Events can arrive after a reading the timer took later, and the two monitors' out of turn.
-        telemetry = Self.ordered(telemetry)
-        held = [:]
-        return telemetry
     }
 
     /// Begins afresh over `area` (global points), with nothing written down.
-    func begin(area: CGRect, pixelsPerPoint: Double) {
+    func begin(area: CGRect, pixelsPerPoint: Double, targetWindowID: CGWindowID? = nil, targetPID: pid_t? = nil) {
         self.area = area
+        self.targetWindowID = targetWindowID
+        self.targetPID = targetPID ?? targetWindowID.flatMap(StudioWindowTelemetry.owner(of:))
+        isRecording = true
+        isPaused = false
+        lastGeometryCheck = -.infinity
+        activeSince = -.infinity
         telemetry = StudioTelemetry(width: area.width, height: area.height, pixelsPerPoint: pixelsPerPoint)
         cursorIndices = [:]
         lastCursorShape = nil
@@ -155,24 +223,29 @@ public final class TelemetryRecorder {
     /// The timer's reading of the pointer at `location` (global points) and of the cursor's look: the place is
     /// left to the events when one has come since the last reading, unless the look changed.
     func sample(at time: Double = CACurrentMediaTime(), location: CGPoint = NSEvent.mouseLocation, cursor: Int? = nil) {
+        guard !isPaused, time >= activeSince else { return }
         let cursor = cursor ?? cursorIndex()
         lastCursor = cursor
         defer { movedSinceTick = false }
         if movedSinceTick, cursor == lastSample?.cursor { return }
-        let place = local(location)
-        write(.init(time: time, x: place.x, y: place.y, cursor: cursor))
+        let place = local(location, at: time)
+        var reading = StudioTelemetry.Sample(time: time, x: place.x, y: place.y, cursor: cursor)
+        if lastSample == nil, activeSince.isFinite { reading.beginsActiveInterval = true }
+        write(reading)
     }
 
     /// The pointer at `location` (global points) at `time`, as a move, a drag, a press, or a release places it.
     func move(at time: Double, location: CGPoint) {
+        guard !isPaused, time >= activeSince else { return }
         movedSinceTick = true
-        let place = local(location)
+        let place = local(location, at: time)
         write(.init(time: time, x: place.x, y: place.y, cursor: lastCursor))
     }
 
     /// A press of button `number`: a click, which its release ends.
     func click(_ button: StudioTelemetry.Click.Button, number: Int, at time: Double, location: CGPoint) {
-        let place = local(location)
+        guard !isPaused, time >= activeSince else { return }
+        let place = local(location, at: time)
         held[number] = telemetry.clicks.count
         telemetry.clicks.append(.init(time: time, x: place.x, y: place.y, button: button))
         move(at: time, location: location)
@@ -180,9 +253,10 @@ public final class TelemetryRecorder {
 
     /// The release of button `number`, which ends its click; one pressed before recording began has none.
     func release(number: Int, at time: Double, location: CGPoint) {
+        guard !isPaused, time >= activeSince else { return }
         move(at: time, location: location)
         guard let index = held.removeValue(forKey: number), telemetry.clicks.indices.contains(index) else { return }
-        let place = local(location)
+        let place = local(location, at: time)
         telemetry.clicks[index].releaseTime = time
         telemetry.clicks[index].releaseX = place.x
         telemetry.clicks[index].releaseY = place.y
@@ -199,8 +273,13 @@ public final class TelemetryRecorder {
         }
     }
 
-    func press(_ key: Keystroke, at time: Double = CACurrentMediaTime()) {
-        guard !isSecureInputOn() else { return }
+    func press(_ key: Keystroke, at time: Double = CACurrentMediaTime(), eventPID: pid_t? = nil, eventWindow: CGWindowID? = nil) {
+        guard !isPaused, time >= activeSince, let keyMode, !isSecureInputOn() else { return }
+        if targetWindowID != nil || targetPID != nil {
+            guard let targetWindowID, let targetPID, targetPID == eventPID, targetPID == frontmostPID() else { return }
+            let window = eventWindow.flatMap { $0 == 0 ? nil : $0 } ?? focusedWindow(targetPID)
+            guard window == targetWindowID else { return }
+        }
         guard keyMode == .all || KeystrokeCaption.isShortcut(key) else {
             return telemetry.keys.append(.unrecorded(time: time, isRepeat: key.isRepeat))
         }
@@ -217,7 +296,7 @@ public final class TelemetryRecorder {
         result.reserveCapacity(samples.count)
         for (_, sample) in samples.enumerated().sorted(by: { ($0.element.time, $0.offset) < ($1.element.time, $1.offset) }) {
             if result.last?.time == sample.time { result.removeLast() }
-            if let last = result.last, last.x == sample.x, last.y == sample.y, last.cursor == sample.cursor { continue }
+            if sample.beginsActiveInterval != true, let last = result.last, last.x == sample.x, last.y == sample.y, last.cursor == sample.cursor { continue }
             result.append(sample)
         }
         return result
@@ -226,12 +305,27 @@ public final class TelemetryRecorder {
     // MARK: Private
 
     /// The pointer in the recording's points from its top-left corner.
-    private func local(_ point: CGPoint) -> (x: Double, y: Double) {
-        (point.x - area.minX, area.maxY - point.y)
+    private func local(_ point: CGPoint, at time: Double) -> CGPoint {
+        if let geometry = telemetry.windowGeometry?.last(where: { $0.time <= time }) {
+            return geometry.sourcePoint(point, size: area.size)
+        }
+        return CGPoint(x: point.x - area.minX, y: area.maxY - point.y)
+    }
+
+    func refreshGeometry(at time: Double) {
+        guard !isPaused, let targetWindowID, time - lastGeometryCheck >= 1.0 / 30 else { return }
+        lastGeometryCheck = time
+        guard let entry = windowGeometry(targetWindowID, time) else { return }
+        let last = telemetry.windowGeometry?.last
+        guard entry.bounds != last?.bounds || entry.pixelsPerPoint != last?.pixelsPerPoint else { return }
+        if telemetry.windowGeometry == nil { telemetry.windowGeometry = [] }
+        telemetry.windowGeometry?.append(entry)
+        movedSinceTick = false
     }
 
     /// The timer's tick: the tap's events first, then the timer's own reading, which they may make unneeded.
     private func tick() {
+        refreshGeometry(at: CACurrentMediaTime())
         if let pointerTap { take(pointerTap.drain()) }
         sample()
     }

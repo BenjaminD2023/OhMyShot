@@ -36,6 +36,7 @@ struct AutomationSettingsView: View {
     @Bindable var settings: SettingsStore
     let urlScheme: String
     var deniedStore: AutomationDeniedStore = .shared
+    @State private var confirmsCommandLineAccess = false
 
     var body: some View {
         SettingsPane {
@@ -62,6 +63,7 @@ struct AutomationSettingsView: View {
                                     Text("Remove", bundle: .module)
                                 }
                                 .controlSize(.small)
+                                .accessibilityLabel(String(localized: "Remove approval for \(Self.displayName(for: identifier))", bundle: .module))
                             }
                         }
                     }
@@ -78,20 +80,23 @@ struct AutomationSettingsView: View {
                                 Text(Self.displayName(for: identifier))
                                     .help(identifier)
                                 Button {
-                                    deniedStore.remove(identifier)
-                                    if !settings.approvedAutomationCallers.contains(identifier) {
-                                        settings.approvedAutomationCallers.append(identifier)
+                                    if identifier == AutomationCaller.commandLine.identifier {
+                                        confirmsCommandLineAccess = true
+                                    } else {
+                                        approve(identifier)
                                     }
                                 } label: {
                                     Text("Allow", bundle: .module)
                                 }
                                 .controlSize(.small)
+                                .accessibilityLabel(String(localized: "Allow \(Self.displayName(for: identifier))", bundle: .module))
                                 Button {
                                     deniedStore.remove(identifier)
                                 } label: {
                                     Text("Clear", bundle: .module)
                                 }
                                 .controlSize(.small)
+                                .accessibilityLabel(String(localized: "Clear \(Self.displayName(for: identifier)) from blocked apps", bundle: .module))
                             }
                         }
                         if deniedStore.callers.count > 1 {
@@ -106,6 +111,21 @@ struct AutomationSettingsView: View {
                 }
             }
         }
+        .alert(String(localized: "Allow all command-line tools?", bundle: .module), isPresented: $confirmsCommandLineAccess) {
+            Button(role: .cancel) { } label: { Text(String(localized: "Don’t Allow", bundle: .module)) }
+            Button { approve(AutomationCaller.commandLine.identifier) } label: {
+                Text(String(localized: "Allow All Command-line Tools", bundle: .module))
+            }
+        } message: {
+            Text(String(localized: "This approves every script and command-line tool that sends OhMyShot commands, not just the last request. They can take screenshots, open files, and upload captures to your configured storage. You can remove this approval in Settings › Automation.", bundle: .module))
+        }
+    }
+
+    private func approve(_ identifier: String) {
+        if !settings.approvedAutomationCallers.contains(identifier) {
+            settings.approvedAutomationCallers.append(identifier)
+        }
+        deniedStore.remove(identifier)
     }
 
     /// The app's name for a bundle identifier.

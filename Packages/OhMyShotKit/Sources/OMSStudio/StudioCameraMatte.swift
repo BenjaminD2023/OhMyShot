@@ -29,6 +29,7 @@ nonisolated final class StudioCameraMatte: @unchecked Sendable {
     static let kept = 3
 
     private let quality: Quality
+    private let onFallback: @Sendable () -> Void
     /// Tests stand in for Vision: the matte of a frame, at any size, and whether it starts a sequence.
     private let segmenter: (@Sendable (CIImage, Bool) -> CIImage?)?
     private let lock = NSLock()
@@ -36,14 +37,16 @@ nonisolated final class StudioCameraMatte: @unchecked Sendable {
     private var lastTime = -Double.infinity
     private var recent: [(frame: CVPixelBuffer, matte: CIImage?)] = []
     private var reportedFailure = false
+    var hadFallback: Bool { lock.withLock { reportedFailure } }
 
-    init(quality: Quality, segmenter: (@Sendable (CIImage, Bool) -> CIImage?)? = nil) {
+    init(quality: Quality, segmenter: (@Sendable (CIImage, Bool) -> CIImage?)? = nil, onFallback: @escaping @Sendable () -> Void = {}) {
         self.quality = quality
+        self.onFallback = onFallback
         self.segmenter = segmenter
     }
 
     /// The person in `frame`, the camera's frame shown at `time` (the recording's seconds): white where they are,
-    /// clear of them black, over the frame's extent; nil when they can't be told apart, so the frame shows as it was.
+    /// clear of them black, over the frame's extent; nil requests a privacy-preserving fallback.
     func matte(for frame: CIImage, at time: Double) -> CIImage? {
         lock.withLock {
             let buffer = frame.pixelBuffer
@@ -64,6 +67,11 @@ nonisolated final class StudioCameraMatte: @unchecked Sendable {
             if let buffer {
                 recent.append((buffer, made))
                 if recent.count > Self.kept { recent.removeFirst() }
+            }
+            if made == nil, !reportedFailure {
+                reportedFailure = true
+                Log.studio.notice("Camera segmentation unavailable; using the selected background’s privacy fallback")
+                onFallback()
             }
             return made
         }
@@ -87,10 +95,6 @@ nonisolated final class StudioCameraMatte: @unchecked Sendable {
             guard let matte = request.results?.first?.pixelBuffer else { return nil }
             return CIImage(cvPixelBuffer: matte)
         } catch {
-            if !reportedFailure {
-                reportedFailure = true
-                Log.studio.error("The person couldn't be found in the camera's frame: \(String(describing: error), privacy: .public)")
-            }
             self.request = nil
             return nil
         }

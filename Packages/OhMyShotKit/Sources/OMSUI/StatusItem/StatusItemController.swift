@@ -153,9 +153,9 @@ public final class StatusItemController {
     private var statusItem: NSStatusItem?
     private let launcher = NSPopover()
     private let launcherDelegate = LauncherDelegate()
-    private let menuTarget = MenuTarget()
+    private let menuTarget = StatusItemMenuTarget()
     /// Runs the menus the launcher's rows open, closing the launcher before the command.
-    private let launcherMenuTarget = MenuTarget()
+    private let launcherMenuTarget = StatusItemMenuTarget()
     /// The launcher's lit command, moved by the pointer and by the arrow keys while it is open.
     let launcherHighlight = LauncherHighlight()
     /// The open launcher's commands, for the arrow keys; nil while it is closed.
@@ -378,13 +378,13 @@ public final class StatusItemController {
         guard let button = item.button else { return }
         button.sendAction(on: [.leftMouseUp, .rightMouseUp])
         let symbol = paused ? "pause.circle" : "stop.circle"
-        if button.action != #selector(MenuTarget.stopClicked(_:)) || shownSymbol != symbol {
+        if button.action != #selector(StatusItemMenuTarget.stopClicked(_:)) || shownSymbol != symbol {
             shownSymbol = symbol
             button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
             button.image?.isTemplate = true
             button.imagePosition = .imageLeading
             button.target = menuTarget
-            button.action = #selector(MenuTarget.stopClicked(_:))
+            button.action = #selector(StatusItemMenuTarget.stopClicked(_:))
             menuTarget.stop = { [weak self] in self?.handleRecordingClick() }
         }
         let title = paused ? String(localized: "Paused \(elapsed)", bundle: .module) : elapsed
@@ -413,7 +413,6 @@ public final class StatusItemController {
     }
 
     func makeRecordingMenu(actions: RecordingActions, paused: Bool) -> NSMenu {
-        menuTarget.removeAll()
         let menu = NSMenu()
         var hasTopItems = false
         if let togglePause = actions.togglePause {
@@ -566,7 +565,7 @@ public final class StatusItemController {
     private func configureLauncherButton(_ item: NSStatusItem) {
         item.menu = nil
         item.button?.target = menuTarget
-        item.button?.action = #selector(MenuTarget.launcherClicked(_:))
+        item.button?.action = #selector(StatusItemMenuTarget.launcherClicked(_:))
         item.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
         menuTarget.launcher = { [weak self] in
             guard let self else { return }
@@ -604,7 +603,6 @@ public final class StatusItemController {
         }
         launcherHighlight.cell = nil
         launcherHighlight.fromKeys = false
-        launcherModel = model
         let view = CaptureLauncherView(model: model, highlight: launcherHighlight) { [weak self] entry in
             self?.dismissLauncher()
             Task { @MainActor in entry.perform() }
@@ -622,13 +620,14 @@ public final class StatusItemController {
         launcher.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         button.highlight(true)
         launcher.contentViewController?.view.window?.makeKey()
-        startLauncherKeys()
+        startLauncherKeys(for: model)
     }
 
     /// While the launcher is open its window's keys pass here first: the arrow keys move the highlight as they move
     /// a menu's, whatever in the launcher has the keyboard focus.
-    private func startLauncherKeys() {
+    private func startLauncherKeys(for model: CaptureLauncherModel) {
         stopLauncherKeys()
+        launcherModel = model
         launcherKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self, let window = launcher.contentViewController?.view.window, event.window === window else { return event }
             return handleLauncherKey(code: event.keyCode, modifiers: event.modifierFlags) ? nil : event
@@ -674,29 +673,50 @@ public final class StatusItemController {
         }
         launcherHighlight.fromKeys = launcherHighlight.cell != nil
         launcherHighlight.keysPointer = NSEvent.mouseLocation
-        launcher.contentViewController?.view.window?.makeFirstResponder(nil)
         return true
     }
 
     /// A row's commands in a native menu under it: nested menus, checkmarks, and validation as in the status menu.
     /// `anchor` is the row's frame in the launcher's coordinate space, origin at the top left.
     private func showLauncherMenu(_ entry: Entry, below anchor: CGRect) {
-        guard let children = entry.children, let view = launcher.contentViewController?.view else { return }
-        launcherMenuTarget.removeAll()
-        launcherMenuTarget.willPerform = { [weak self] in self?.dismissLauncher() }
-        let menu = NSMenu()
-        for child in children() {
-            let item = launcherMenuTarget.item(for: child)
-            if let shortcut = child.shortcut { item.setShortcut(KeyboardShortcuts.getShortcut(for: shortcut.name)) }
-            menu.addItem(item)
-        }
+        guard let view = launcher.contentViewController?.view, let menu = launcherMenu(for: entry) else { return }
         let y = view.isFlipped ? anchor.maxY + 2 : view.bounds.height - anchor.maxY - 2
         menu.popUp(positioning: nil, at: NSPoint(x: anchor.minX, y: y), in: view)
     }
 
-    private func makeMenu() -> NSMenu {
-        menuTarget.removeAll()
+    func launcherMenu(for entry: Entry) -> NSMenu? {
+        guard let children = entry.children else { return nil }
+        launcherMenuTarget.willPerform = { [weak self] in self?.dismissLauncher() }
         let menu = NSMenu()
+        for child in children() {
+            menu.addItem(launcherMenuTarget.item(for: child))
+        }
+        return menu
+    }
+
+    private func makeMenu() -> NSMenu {
+        let menu = NSMenu()
+        addPriorityEntries(to: menu)
+        addCaptureGroups(to: menu)
+        for entry in appEntries {
+            menu.addItem(menuTarget.item(for: entry))
+        }
+        menu.addItem(menuTarget.item(for: Entry(
+            title: String(localized: "Settings…", bundle: .module),
+            keyEquivalent: ",",
+            perform: openSettings
+        )))
+        addDebugEntries(to: menu)
+        menu.addItem(.separator())
+        menu.addItem(menuTarget.item(for: Entry(
+            title: String(localized: "Quit \(appName)", bundle: .module),
+            keyEquivalent: "q",
+            perform: quit
+        )))
+        return menu
+    }
+
+    private func addPriorityEntries(to menu: NSMenu) {
         var addedPriority = false
         for entry in priorityEntries {
             let item = menuTarget.item(for: entry)
@@ -707,40 +727,26 @@ public final class StatusItemController {
         if addedPriority {
             menu.addItem(.separator())
         }
+    }
+
+    private func addCaptureGroups(to menu: NSMenu) {
         let tools = toolEntries.isEmpty ? [] : [Entry(title: String(localized: "Tools", bundle: .module)) { [toolEntries] in toolEntries }]
         for group in [captureEntries + tools, imageEntries, historyEntries] where !group.isEmpty {
             for entry in group {
-                let item = menuTarget.item(for: entry)
-                if let shortcutName = entry.shortcutName {
-                    item.setShortcut(KeyboardShortcuts.getShortcut(for: shortcutName))
-                }
-                menu.addItem(item)
+                menu.addItem(menuTarget.item(for: entry))
             }
             menu.addItem(.separator())
         }
-        for entry in appEntries {
-            menu.addItem(menuTarget.item(for: entry))
-        }
-        menu.addItem(menuTarget.item(for: Entry(
-            title: String(localized: "Settings…", bundle: .module),
-            keyEquivalent: ",",
-            perform: openSettings
-        )))
-        if !debugEntries.isEmpty {
-            let submenu = NSMenu()
-            debugEntries.forEach { submenu.addItem(menuTarget.item(for: $0)) }
-            let debugItem = NSMenuItem(title: String(localized: "Debug", bundle: .module), action: nil, keyEquivalent: "")
-            debugItem.submenu = submenu
-            menu.addItem(.separator())
-            menu.addItem(debugItem)
-        }
+    }
+
+    private func addDebugEntries(to menu: NSMenu) {
+        guard !debugEntries.isEmpty else { return }
+        let submenu = NSMenu()
+        debugEntries.forEach { submenu.addItem(menuTarget.item(for: $0)) }
+        let debugItem = NSMenuItem(title: String(localized: "Debug", bundle: .module), action: nil, keyEquivalent: "")
+        debugItem.submenu = submenu
         menu.addItem(.separator())
-        menu.addItem(menuTarget.item(for: Entry(
-            title: String(localized: "Quit \(appName)", bundle: .module),
-            keyEquivalent: "q",
-            perform: quit
-        )))
-        return menu
+        menu.addItem(debugItem)
     }
 
     private var appName: String {
@@ -786,112 +792,6 @@ private final class StatusItemDropView: NSView {
 
     override func concludeDragOperation(_ sender: (any NSDraggingInfo)?) {
         button?.highlight(false)
-    }
-}
-
-/// Runs the closure behind each menu item, found by the item's tag (or, in a submenu made as it opens, the
-/// entry it holds), and the recording's Stop.
-private final class MenuTarget: NSObject, NSMenuItemValidation, NSMenuDelegate {
-    private var entries: [StatusItemController.Entry] = []
-    /// The submenus made again each time they open, and what makes their entries.
-    private var submenus: [ObjectIdentifier: () -> [StatusItemController.Entry]] = [:]
-    var stop: (() -> Void)?
-    var launcher: (() -> Void)?
-    /// Called as a command is chosen, before it runs.
-    var willPerform: (() -> Void)?
-
-    @objc func launcherClicked(_ sender: Any?) { launcher?() }
-
-    /// A submenu's entry, held by its item.
-    private final class Held {
-        let entry: StatusItemController.Entry
-
-        init(_ entry: StatusItemController.Entry) {
-            self.entry = entry
-        }
-    }
-
-    @objc func stopClicked(_ sender: Any?) {
-        stop?()
-    }
-
-    func item(for entry: StatusItemController.Entry) -> NSMenuItem {
-        if let special = Self.special(entry) { return special }
-        let item = NSMenuItem(title: entry.title, action: entry.children == nil ? #selector(run(_:)) : nil, keyEquivalent: entry.keyEquivalent)
-        item.target = self
-        item.tag = entries.count
-        entries.append(entry)
-        if let children = entry.children {
-            let submenu = NSMenu(title: entry.title)
-            submenu.delegate = self
-            submenus[ObjectIdentifier(submenu)] = children
-            item.submenu = submenu
-        }
-        return item
-    }
-
-    func removeAll() {
-        entries.removeAll()
-        submenus.removeAll()
-    }
-
-    func menuNeedsUpdate(_ menu: NSMenu) {
-        guard let children = submenus[ObjectIdentifier(menu)] else { return }
-        menu.removeAllItems()
-        for entry in children() {
-            if let special = Self.special(entry) {
-                menu.addItem(special)
-                continue
-            }
-            let item = NSMenuItem(title: entry.title, action: #selector(runHeld(_:)), keyEquivalent: entry.keyEquivalent)
-            item.target = self
-            item.representedObject = Held(entry)
-            if let shortcutName = entry.shortcutName {
-                item.setShortcut(KeyboardShortcuts.getShortcut(for: shortcutName))
-            }
-            menu.addItem(item)
-        }
-    }
-
-    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
-        let entry: StatusItemController.Entry
-        if let held = menuItem.representedObject as? Held {
-            entry = held.entry
-        } else if entries.indices.contains(menuItem.tag) {
-            entry = entries[menuItem.tag]
-        } else {
-            return true
-        }
-        if let title = entry.currentTitle?() { menuItem.title = title }
-        if let isHidden = entry.isHidden { menuItem.isHidden = isHidden() }
-        if let isChecked = entry.isChecked { menuItem.state = isChecked() ? .on : .off }
-        return entry.isEnabled?() ?? true
-    }
-
-    @objc private func run(_ sender: NSMenuItem) {
-        guard entries.indices.contains(sender.tag) else { return }
-        perform(entries[sender.tag])
-    }
-
-    @objc private func runHeld(_ sender: NSMenuItem) {
-        guard let held = sender.representedObject as? Held else { return }
-        perform(held.entry)
-    }
-
-    private func perform(_ entry: StatusItemController.Entry) {
-        // Once the menu has closed: a window opened while it was still up went behind the app in front
-        // again as the menu closed, and a capture began over the closing menu.
-        willPerform?()
-        Task { @MainActor in entry.perform() }
-    }
-
-    /// The item for a separator or a group's title.
-    private static func special(_ entry: StatusItemController.Entry) -> NSMenuItem? {
-        switch entry.kind {
-        case .item: nil
-        case .separator: .separator()
-        case .header: .sectionHeader(title: entry.title)
-        }
     }
 }
 

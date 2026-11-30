@@ -42,8 +42,8 @@ struct ReleaseNotesTests {
         #expect(!ReleaseNotes.shouldShow(previousBuild: nil, currentBuild: "2", onboardingPending: true))
         // Existing users upgrading from a pre-seenBuild release still see What's New once.
         #expect(ReleaseNotes.shouldShow(previousBuild: nil, currentBuild: "2", onboardingPending: false))
-        // Updates from an older build still show What's New.
-        #expect(ReleaseNotes.shouldShow(previousBuild: "2", currentBuild: "10", onboardingPending: true))
+        // Updates from an older build show What's New only after onboarding.
+        #expect(!ReleaseNotes.shouldShow(previousBuild: "2", currentBuild: "10", onboardingPending: true))
         #expect(ReleaseNotes.shouldShow(previousBuild: "2", currentBuild: "10", onboardingPending: false))
         #expect(!ReleaseNotes.shouldShow(previousBuild: "10", currentBuild: "10", onboardingPending: false))
     }

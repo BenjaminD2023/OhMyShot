@@ -7,7 +7,7 @@ import OSLog
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var root: CompositionRoot?
-    private var pendingURLs: [(url: URL, senderPID: pid_t?)] = []
+    private var pendingURLs: [(url: URL, caller: AutomationCaller?)] = []
     private var pendingFiles: [URL] = []
     private var receivedLaunchInput = false
     private var decidingQuit = false
@@ -33,11 +33,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func start() {
         let root = CompositionRoot()
-        self.root = root
         root.start()
+        self.root = root
         ShortcutsBridge.started(root.shortcuts)
         for pending in pendingURLs {
-            root.handle(url: pending.url, senderPID: pending.senderPID)
+            root.handle(url: pending.url, caller: pending.caller)
         }
         pendingURLs.removeAll()
         root.open(pendingFiles)
@@ -77,8 +77,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 return sender.reply(toApplicationShouldTerminate: false)
             }
             guard reopens else { return sender.reply(toApplicationShouldTerminate: true) }
-            Relauncher.isRelaunchRequested = false
-            Relauncher.startNewCopy { _ in sender.reply(toApplicationShouldTerminate: true) }
+            Relauncher.startNewCopy { started in
+                Relauncher.isRelaunchRequested = false
+                guard !started else { return sender.reply(toApplicationShouldTerminate: true) }
+                self.decidingQuit = false
+                sender.reply(toApplicationShouldTerminate: false)
+                let alert = NSAlert()
+                alert.messageText = String(localized: "Couldn’t reopen OhMyShot")
+                alert.informativeText = String(localized: "OhMyShot is still running. Quit and reopen it manually to apply the change.")
+                sender.activate(ignoringOtherApps: true)
+                alert.runModal()
+            }
         }
         if let root {
             let closeEditors: (() async -> Bool)?
@@ -138,10 +147,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         else { return }
         receivedLaunchInput = true
         let senderPID = event.attributeDescriptor(forKeyword: AEKeyword(keySenderPIDAttr)).map { pid_t($0.int32Value) }
+        let auditToken = event.attributeDescriptor(forKeyword: AEKeyword(keySenderAuditTokenAttr))?.data
+        let caller = auditToken.flatMap { AutomationController.caller(pid: senderPID, auditToken: $0) }
         if let root {
-            root.handle(url: url, senderPID: senderPID)
+            root.handle(url: url, caller: caller)
         } else {
-            pendingURLs.append((url, senderPID))
+            pendingURLs.append((url, caller))
         }
     }
 }

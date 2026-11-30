@@ -50,6 +50,18 @@ struct OverlaySessionOverridesTests {
         #expect(OverlayController.fixedArea(pixelSize: CGSize(width: 0, height: 100), around: .zero, on: retinaDisplay) == nil)
     }
 
+    @Test func tinyPresetUsesFramebufferPixelsEvenInAScaledRetinaMode() throws {
+        let display = DisplayInfo(id: 2, name: "Scaled Retina", frame: CGRect(x: 100_000, y: 0, width: 1000, height: 800),
+                                  pixelSize: CGSize(width: 1300, height: 1040), backingScale: 2, maximumPotentialEDR: 1)
+        var overrides = OverlayController.SessionOverrides()
+        let size = CGSize(width: 16, height: 17)
+        overrides.fixedPixelSize = size
+        let area = try #require(OverlayController.fixedArea(pixelSize: size, around: CGPoint(x: 100_160, y: 500), on: display))
+        let kept = try #require(AreaFrame.fitted(area, in: display.frame, minimum: overrides.minimumAreaSide(on: display), pixelsPerPoint: display.pixelsPerPoint))
+        #expect((kept.width * display.pixelsPerPoint).rounded() == size.width)
+        #expect((kept.height * display.pixelsPerPoint).rounded() == size.height)
+    }
+
     @Test func sessionOverridesMapsResolvedCaptureOptions() throws {
         let suite = "OMSCaptureTests-Overrides-\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suite))

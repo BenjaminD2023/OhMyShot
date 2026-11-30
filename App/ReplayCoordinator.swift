@@ -38,9 +38,11 @@ final class ReplayCoordinator {
     /// Observes `settings.replaySound` only while Replay is active (zero idle wakeups when off).
     private var soundObservation: Task<Void, Never>?
     private var lastReportedActive = false
-    /// Saves under way; the app waits for them before quitting.
-    private var saving = 0
-    private var savingDone: [() -> Void] = []
+    /// A buffer that is turned off waits only for its own clip extraction, not for remux or delivery.
+    private var extractions: [ObjectIdentifier: Task<Void, any Error>] = [:]
+    private var saving = false
+    private var stopping = 0
+    private var quitDone: [() -> Void] = []
     /// Says by the pointer why Replay could not start or save, or that a clip went to the export folder.
     private lazy var notice = CopiedHUD()
 
@@ -58,28 +60,24 @@ final class ReplayCoordinator {
 
     /// Whether any display's last seconds are kept.
     var isOn: Bool {
-        !buffers.isEmpty || !restarting.isEmpty
+        !buffers.isEmpty || restarting.contains { !cancelled.contains($0) }
     }
 
     /// Whether `display`'s last seconds are kept, or about to be.
     func isKeeping(_ display: CGDirectDisplayID) -> Bool {
-        buffers[display] != nil || restarting.contains(display) || (starting.contains(display) && !cancelled.contains(display))
+        buffers[display] != nil || ((starting.contains(display) || restarting.contains(display)) && !cancelled.contains(display))
     }
 
     /// Whether Save can run now: something is kept, and no save is under way.
     var canSave: Bool {
-        !buffers.isEmpty && saving == 0
+        !buffers.isEmpty && !saving
     }
 
     /// Starts keeping `display`'s last seconds, or stops.
     func toggle(_ display: DisplayInfo) {
+        guard quitDone.isEmpty else { return }
         if let buffer = buffers.removeValue(forKey: display.id) {
-            // A save under way may be exporting from it: it stops once the save is kept.
-            if saving > 0 {
-                savingDone.append { Task { await buffer.stop() } }
-            } else {
-                Task { await buffer.stop() }
-            }
+            stopAfterSnapshot(buffer)
             notifyStateChange()
             VoiceOver.announce(String(localized: "Stopped keeping the last 15 seconds of \(display.name)."))
             return
@@ -87,6 +85,7 @@ final class ReplayCoordinator {
         if starting.contains(display.id) || restarting.contains(display.id) {
             // Still starting or restarting: stopped as soon as it has, or kept after all.
             if cancelled.remove(display.id) == nil { cancelled.insert(display.id) }
+            notifyStateChange()
             return
         }
         starting.insert(display.id)
@@ -97,31 +96,47 @@ final class ReplayCoordinator {
         }
     }
 
+    private func startWasCancelled(_ display: DisplayInfo, announce: Bool) -> Bool {
+        guard cancelled.remove(display.id) != nil else { return false }
+        if announce, quitDone.isEmpty { VoiceOver.announce(String(localized: "Stopped keeping the last 15 seconds of \(display.name).")) }
+        return true
+    }
+
     private func start(_ display: DisplayInfo, announce: Bool = true) async {
         do {
+            if startWasCancelled(display, announce: announce) { return }
             let microphone = await microphone()
+            if startWasCancelled(display, announce: announce) { return }
             let source = try await capturer.recordingSource(for: .display, on: display)
+            if startWasCancelled(display, announce: announce) { return }
             let size = ReplayBuffer.size(fitting: source.pixelWidth, source.pixelHeight)
             let buffer = ReplayBuffer(.init(
                 filter: source.filter, width: size.width, height: size.height, framesPerSecond: settings.recordingFramesPerSecond,
                 showsCursor: settings.recordingShowsCursor, microphone: microphone
             ))
-            buffer.onStopped = { [weak self] ending in self?.stopped(display, ending) }
+            buffer.onStopped = { [weak self, weak buffer] ending in
+                guard let self, let buffer, buffers[display.id] === buffer else { return }
+                stopped(display, ending)
+            }
             try await buffer.start()
-            if cancelled.remove(display.id) != nil {
-                await buffer.stop()
-                if announce { VoiceOver.announce(String(localized: "Stopped keeping the last 15 seconds of \(display.name).")) }
+            if startWasCancelled(display, announce: announce) {
+                stopAfterSnapshot(buffer)
                 return
             }
-            buffers[display.id] = buffer
-            notifyStateChange()
-            if announce { VoiceOver.announce(String(localized: "Keeping the last 15 seconds of \(display.name).")) }
+            publish(buffer, on: display, announce: announce)
         } catch {
-            cancelled.remove(display.id)
+            if startWasCancelled(display, announce: announce) { return }
             Log.recording.error("The replay couldn't start on a display: \(Log.kind(of: error), privacy: .public), \(String(describing: error), privacy: .private)")
             NSSound.beep()
             notice.show(String(localized: "Couldn’t keep the last 15 seconds of \(display.name)."), near: NSEvent.mouseLocation)
         }
+    }
+
+    private func publish(_ buffer: ReplayBuffer, on display: DisplayInfo, announce: Bool) {
+        guard buffer.isRunning else { return }
+        buffers[display.id] = buffer
+        notifyStateChange()
+        if announce { VoiceOver.announce(String(localized: "Keeping the last 15 seconds of \(display.name).")) }
     }
 
     /// The microphone buffered with the system's sound, requested only when Settings' replay sound keeps it;
@@ -133,6 +148,7 @@ final class ReplayCoordinator {
     }
 
     private func notifyStateChange() {
+        defer { finishQuitIfReady() }
         let active = isOn
         if active {
             startObservingSoundIfNeeded()
@@ -162,21 +178,15 @@ final class ReplayCoordinator {
     /// Cleanly restarts active replay buffers when switching between microphone-enabled and non-microphone sound modes.
     func restartBuffersForSoundChange() async {
         guard !buffers.isEmpty else { return }
-        if saving > 0 {
-            savingDone.append { [weak self] in
-                Task { await self?.restartBuffersForSoundChange() }
-            }
-            return
-        }
         let targetKeepsMic = settings.replaySound.keepsMicrophone
-        let ids = buffers.keys.sorted()
-        for id in ids {
-            guard let existing = buffers[id] else { continue }
-            let hasMic = existing.request.microphone != nil
-            guard hasMic != targetKeepsMic else { continue }
+        let restart = buffers.filter { ($0.value.request.microphone != nil) != targetKeepsMic }
+        let stops = restart.sorted { $0.key < $1.key }.map { id, existing in
             buffers.removeValue(forKey: id)
             restarting.insert(id)
-            await existing.stop()
+            return (id, stopAfterSnapshot(existing))
+        }
+        for (id, stop) in stops {
+            await stop.value
             restarting.remove(id)
             if cancelled.remove(id) != nil {
                 notifyStateChange()
@@ -216,32 +226,56 @@ final class ReplayCoordinator {
         case failed
     }
 
+    private struct Snapshot {
+        let displayID: CGDirectDisplayID
+        let display: DisplayInfo?
+        let clip: URL
+        let audio: RecordingFinisher.AudioTracks
+        let extraction: Task<Void, any Error>
+        #if DEBUG
+        var debugDestination: URL?
+        #endif
+    }
+
     /// Saves the last 15 seconds of every display kept, one clip each, as a stopped recording is kept. One
     /// save at a time: a second would export from the same buffers at once.
     func save() {
-        guard saving == 0 else { return NSSound.beep() }
+        guard !saving else { return NSSound.beep() }
         guard !buffers.isEmpty else {
             NSSound.beep()
             notice.show(String(localized: "Replay is off"), near: NSEvent.mouseLocation)
             VoiceOver.announce(String(localized: "Nothing is being kept. Choose a display in Keep Last 15 Seconds in the menu bar."))
             return
         }
-        let kept = buffers.sorted { $0.key < $1.key }
         let savedAt = Date.now
-        saving += 1
+        let sound = settings.replaySound
+        saving = true
+        let snapshots = buffers.sorted { $0.key < $1.key }.map { id, buffer in
+            let clip = FileManager.default.temporaryDirectory.appending(path: "Replay \(UUID().uuidString).mov")
+            let extraction = Task<Void, any Error>.immediate { @MainActor in try await buffer.save(to: clip) }
+            extractions[ObjectIdentifier(buffer)] = extraction
+            let snapshot = Snapshot(
+                displayID: id, display: displays.layout.displays.first { $0.id == id }, clip: clip,
+                audio: .keeping(sound, of: buffer.audioTracks), extraction: extraction
+            )
+            #if DEBUG
+            var debug = snapshot
+            let name = buffers.count == 1 ? "replay-saved.mp4" : "replay-saved-\(id).mp4"
+            debug.debugDestination = debugSaveFolder?.appending(path: name)
+            return debug
+            #else
+            return snapshot
+            #endif
+        }
         Task {
             var outcomes: [Saved] = []
-            // A buffer that stopped on its own meanwhile has nothing to save, and said so already.
-            for (id, buffer) in kept where buffer.isRunning {
-                outcomes.append(await save(buffer, of: id, at: savedAt))
+            for snapshot in snapshots {
+                outcomes.append(await keep(snapshot, at: savedAt, sound: sound))
             }
             report(outcomes)
-            saving -= 1
-            if saving == 0 {
-                let done = savingDone
-                savingDone = []
-                done.forEach { $0() }
-            }
+            extractions.removeAll()
+            saving = false
+            finishQuitIfReady()
         }
     }
 
@@ -297,32 +331,29 @@ final class ReplayCoordinator {
         }
     }
 
-    private func save(_ buffer: ReplayBuffer, of displayID: CGDirectDisplayID, at savedAt: Date) async -> Saved {
-        let display = displays.layout.displays.first { $0.id == displayID }
-        let folder = FileManager.default.temporaryDirectory
-        let clip = folder.appending(path: "Replay \(UUID().uuidString).mov")
-        let movie = folder.appending(path: "Replay \(UUID().uuidString).mp4")
+    private func keep(_ snapshot: Snapshot, at savedAt: Date, sound: ReplaySound) async -> Saved {
+        let clip = snapshot.clip
+        let movie = clip.deletingPathExtension().appendingPathExtension("mp4")
         defer { try? FileManager.default.removeItem(at: clip) }
         let probe = LatencyProbe("replay.save")
         let finished: RecordingFinisher.Movie
         do {
-            try await buffer.save(to: clip)
-            finished = try await RecordingFinisher.finish(clip, to: movie, audio: .keeping(settings.replaySound, of: buffer.audioTracks))
+            try await snapshot.extraction.value
+            finished = try await RecordingFinisher.finish(clip, to: movie, audio: snapshot.audio)
             #if DEBUG
-            if let folder = debugSaveFolder {
-                let kept = folder.appending(path: "replay-saved.mp4")
+            if let kept = snapshot.debugDestination {
                 try? FileManager.default.removeItem(at: kept)
                 try FileManager.default.moveItem(at: finished.url, to: kept)
                 let audio = try await AVURLAsset(url: kept).loadTracks(withMediaType: .audio).count
                 probe.end()
-                Log.app.notice("debug.replay saved \(finished.duration, format: .fixed(precision: 2), privacy: .public) s, \(finished.pixelWidth, privacy: .public)x\(finished.pixelHeight, privacy: .public), \(audio, privacy: .public) audio track(s) for sound \(self.settings.replaySound.rawValue, privacy: .public), to replay-saved.mp4")
+                Log.app.notice("debug.replay saved \(finished.duration, format: .fixed(precision: 2), privacy: .public) s, \(finished.pixelWidth, privacy: .public)x\(finished.pixelHeight, privacy: .public), \(audio, privacy: .public) audio track(s) for sound \(sound.rawValue, privacy: .public), to \(kept.lastPathComponent, privacy: .public)")
                 return .saved
             }
             #endif
         } catch ReplayBuffer.ReplayError.nothingChanged {
             try? FileManager.default.removeItem(at: movie)
             Log.recording.notice("Nothing changed on a display in the last 15 seconds")
-            return .nothingChanged(display?.name)
+            return .nothingChanged(snapshot.display?.name)
         } catch {
             try? FileManager.default.removeItem(at: movie)
             Log.recording.error("Saving the replay failed: \(Log.kind(of: error), privacy: .public), \(String(describing: error), privacy: .private)")
@@ -332,11 +363,11 @@ final class ReplayCoordinator {
         // or left where it is, and never deleted.
         do {
             // As many of the clip's pixels as there were points on the display: the clip may be scaled to fit.
-            let pixelsPerPoint = display.flatMap { $0.frame.width > 0 ? Double(finished.pixelWidth) / Double($0.frame.width) : nil }
-            switch try await recordings.keepReplay(finished, savedAt: savedAt, displayID: displayID, pixelsPerPoint: pixelsPerPoint) {
+            let pixelsPerPoint = snapshot.display.flatMap { $0.frame.width > 0 ? Double(finished.pixelWidth) / Double($0.frame.width) : nil }
+            switch try await recordings.keepReplay(finished, savedAt: savedAt, displayID: snapshot.displayID, pixelsPerPoint: pixelsPerPoint) {
             case .history(let entry):
                 probe.end()
-                Log.recording.notice("Saved the replay of a display: \(finished.duration, format: .fixed(precision: 2), privacy: .public) s, \(finished.pixelWidth, privacy: .public)x\(finished.pixelHeight, privacy: .public), sound \(self.settings.replaySound.rawValue, privacy: .public), as \(entry.fileName, privacy: .private)")
+                Log.recording.notice("Saved the replay of a display: \(finished.duration, format: .fixed(precision: 2), privacy: .public) s, \(finished.pixelWidth, privacy: .public)x\(finished.pixelHeight, privacy: .public), sound \(sound.rawValue, privacy: .public), as \(entry.fileName, privacy: .private)")
                 return .saved
             case .folder(let file):
                 Log.recording.error("Saved the replay of a display to the export folder as \(file.lastPathComponent, privacy: .private): History couldn't take it")
@@ -351,25 +382,39 @@ final class ReplayCoordinator {
     /// Stops every buffer before the app quits; `done` runs once the saves under way are kept. False when
     /// nothing needed waiting for.
     func finishBeforeQuitting(_ done: @escaping () -> Void) -> Bool {
-        // A save under way exports from its buffer: the buffers stop once it is kept.
-        let stopAll = { [self] in
-            let running = Array(buffers.values)
-            buffers.removeAll()
-            restarting.removeAll()
-            notifyStateChange()
-            Task {
-                for buffer in running { await buffer.stop() }
-            }
-        }
-        guard saving > 0 else {
-            stopAll()
-            return false
-        }
-        savingDone.append {
-            stopAll()
-            done()
-        }
+        _ = stopBuffers()
+        guard saving || stopping > 0 || !starting.isEmpty || !restarting.isEmpty else { return false }
+        quitDone.append(done)
         return true
+    }
+
+    private func stopBuffers() -> [Task<Void, Never>] {
+        cancelled.formUnion(starting)
+        cancelled.formUnion(restarting)
+        let running = Array(buffers.values)
+        buffers.removeAll()
+        let stops = running.map(stopAfterSnapshot)
+        notifyStateChange()
+        return stops
+    }
+
+    @discardableResult
+    private func stopAfterSnapshot(_ buffer: ReplayBuffer) -> Task<Void, Never> {
+        let extraction = extractions.removeValue(forKey: ObjectIdentifier(buffer))
+        stopping += 1
+        return Task {
+            _ = await extraction?.result
+            await buffer.stop()
+            stopping -= 1
+            finishQuitIfReady()
+        }
+    }
+
+    private func finishQuitIfReady() {
+        guard !quitDone.isEmpty, !saving, stopping == 0, buffers.isEmpty, starting.isEmpty, restarting.isEmpty else { return }
+        let done = quitDone
+        quitDone = []
+        done.forEach { $0() }
     }
 
     #if DEBUG
@@ -389,11 +434,8 @@ final class ReplayCoordinator {
     }
 
     func debugStopAll() async {
-        let running = Array(buffers.values)
-        buffers.removeAll()
-        restarting.removeAll()
-        notifyStateChange()
-        for buffer in running { await buffer.stop() }
+        let stops = stopBuffers()
+        for stop in stops { await stop.value }
     }
 
     /// The displays kept now, for scripted checks.

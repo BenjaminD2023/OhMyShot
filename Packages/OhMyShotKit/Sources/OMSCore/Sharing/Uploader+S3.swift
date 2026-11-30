@@ -18,8 +18,7 @@ struct S3ObjectAddress: Equatable {
 
     /// An object whose whole key is known, such as one a record remembers.
     init(settings: S3Settings, key: String) throws {
-        guard let scheme = settings.endpoint.scheme?.lowercased(), scheme == "http" || scheme == "https",
-              settings.endpoint.host() != nil
+        guard let scheme = settings.endpoint.scheme?.lowercased(), UploadAddress.base(settings.endpoint) != nil
         else { throw UploadError.invalidConfiguration(String(localized: "the endpoint isn’t an http or https address", bundle: .module)) }
         guard !settings.bucket.isEmpty else { throw UploadError.invalidConfiguration(String(localized: "the bucket name is empty", bundle: .module)) }
         self.key = key
@@ -40,38 +39,38 @@ struct S3ObjectAddress: Equatable {
 extension Uploader {
     func uploadToS3(
         _ fileURL: URL,
-        size: Int64,
         name: String,
         destination: UploadDestination,
         settings: S3Settings,
-        transport: Transport
+        transport: Transport, multipartSource: MultipartSource, isProbe: Bool
     ) async throws -> UploadResult {
         let address = try S3ObjectAddress(settings: settings, name: name)
+        guard let url = address.url, UploadAddress.base(url) != nil else {
+            throw UploadError.invalidConfiguration(String(localized: "the endpoint and bucket don’t make an address", bundle: .module))
+        }
+        let publicLink = settings.linkStyle == .publicURL ? try Self.publicLink(base: settings.publicBaseURL, key: address.key, fallback: url) : nil
         let signer = try s3Signer(for: destination, settings: settings)
-        let multipart = size > multipartThreshold
-        if !multipart, size > 5 * 1024 * 1024 * 1024 { throw UploadError.fileTooLarge(limit: 5 * 1024 * 1024 * 1024) }
+        let (input, size) = try multipartSource.open(fileURL, threshold: isProbe ? .max : multipartThreshold)
+        if input == nil, size > 5 * 1024 * 1024 * 1024 { throw UploadError.fileTooLarge(limit: 5 * 1024 * 1024 * 1024) }
 
-        if multipart {
-            try await uploadToS3InParts(fileURL, size: size, address: address, signer: signer, settings: settings, transport: transport)
+        if let input {
+            try await uploadToS3InParts(input, fileURL: fileURL, size: size, address: address, signer: signer, settings: settings, transport: transport)
         } else {
             // The payload is signed rather than sent unsigned, so a server can tell a damaged upload from a good one.
             let payloadHash = try await SigV4Signer.sha256(ofFileAt: fileURL)
             var request = try s3Request("PUT", address, signer: signer, settings: settings, payloadHash: payloadHash)
+            if isProbe { request.setValue("*", forHTTPHeaderField: "If-None-Match") }
             request.setValue(Self.mimeType(of: fileURL), forHTTPHeaderField: "Content-Type")
             try Self.requireS3Success(try await transport.send(request, body: fileURL))
         }
 
-        switch settings.linkStyle {
-        case .presigned:
-            let now = Date()
-            let seconds = Int(settings.presignedLifetime)
-            let presigned = signer.presignedQuery(canonicalPath: address.path, host: address.host, expires: seconds, date: now)
-            guard let link = URL(string: "\(address.scheme)://\(address.host)\(address.path)?\(presigned.query)") else { throw UploadError.linkMissing }
-            return UploadResult(link: link, fileName: name, expiresAt: now.addingTimeInterval(TimeInterval(seconds)), remoteKey: address.key)
-        case .publicURL:
-            guard let url = address.url else { throw UploadError.invalidConfiguration(String(localized: "the endpoint and bucket don’t make an address", bundle: .module)) }
-            return UploadResult(link: try Self.publicLink(base: settings.publicBaseURL, key: address.key, fallback: url), fileName: name, remoteKey: address.key)
+        if let publicLink {
+            return UploadResult(link: publicLink, fileName: name, remoteKey: address.key)
         }
+        let now = Date(), seconds = Int(settings.presignedLifetime)
+        let presigned = signer.presignedQuery(canonicalPath: address.path, host: address.host, expires: seconds, date: now)
+        guard let link = URL(string: "\(address.scheme)://\(address.host)\(address.path)?\(presigned.query)") else { throw UploadError.linkMissing }
+        return UploadResult(link: link, fileName: name, expiresAt: now.addingTimeInterval(TimeInterval(seconds)), remoteKey: address.key)
     }
 
     // MARK: Requests
@@ -149,9 +148,8 @@ extension Uploader {
 
     /// The public base URL and the key encoded as the object was stored; without a base, the object's own address.
     static func publicLink(base: URL?, key: String, fallback: URL) throws -> URL {
-        guard let base else { return fallback }
-        let text = base.absoluteString.hasSuffix("/") ? String(base.absoluteString.dropLast()) : base.absoluteString
-        guard let link = URL(string: "\(text)/\(SigV4Signer.encodePath(key))") else {
+        if base == nil, UploadAddress.base(fallback) != nil { return fallback }
+        guard let base, let clean = UploadAddress.base(base), let link = URL(string: "\(clean.absoluteString)/\(SigV4Signer.encodePath(key))") else {
             throw UploadError.invalidConfiguration(String(localized: "the public URL isn’t an address", bundle: .module))
         }
         return link

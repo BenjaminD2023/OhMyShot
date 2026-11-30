@@ -69,7 +69,17 @@ public struct PaddleOCRVLPicture: Sendable {
 
     /// `bytes`: RGBX, `width * 4` a row, top row first.
     public init(bytes: [UInt8], width: Int, height: Int) throws {
-        let size = try Self.scaledSize(height: height, width: width)
+        try self.init(bytes: bytes, width: width, height: height, maximumDimension: nil)
+    }
+
+    private init(bytes: [UInt8], width: Int, height: Int, maximumDimension: Int?) throws {
+        var size = try Self.scaledSize(height: height, width: width)
+        if let maximumDimension, max(size.width, size.height) > maximumDimension {
+            let factor = Self.patchSize * Self.mergeSize
+            let scale = Double(maximumDimension) / Double(max(size.width, size.height))
+            size.width = max(factor, Int(Double(size.width) * scale) / factor * factor)
+            size.height = max(factor, Int(Double(size.height) * scale) / factor * factor)
+        }
         let scaled = bytes.withUnsafeBufferPointer {
             Resample.antialiased($0, width: width, height: height, toWidth: size.width, toHeight: size.height, filter: .bicubic)
         }
@@ -100,7 +110,13 @@ public struct PaddleOCRVLPicture: Sendable {
     /// The picture's pixels as they are when it is RGB (as PIL reads a file, with no color matching), in sRGB
     /// otherwise.
     public init(_ image: CGImage) throws {
-        let width = image.width, height = image.height
+        try self.init(image, maximumDimension: nil)
+    }
+
+    init(_ image: CGImage, maximumDimension: Int?) throws {
+        let scale = maximumDimension.map { min(1, Double($0) / Double(max(image.width, image.height))) } ?? 1
+        let width = max(1, Int((Double(image.width) * scale).rounded()))
+        let height = max(1, Int((Double(image.height) * scale).rounded()))
         let space = image.colorSpace.flatMap { $0.model == .rgb ? $0 : nil } ?? CGColorSpace(name: CGColorSpace.sRGB)!
         var bytes = [UInt8](repeating: 255, count: width * height * 4)
         let drawn = bytes.withUnsafeMutableBytes { buffer -> Bool in
@@ -108,10 +124,11 @@ public struct PaddleOCRVLPicture: Sendable {
                 data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
                 space: space, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
             ) else { return false }
+            if scale < 1 { context.interpolationQuality = .high }
             context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
             return true
         }
         guard drawn else { throw Failure.undrawable }
-        try self.init(bytes: bytes, width: width, height: height)
+        try self.init(bytes: bytes, width: width, height: height, maximumDimension: maximumDimension)
     }
 }

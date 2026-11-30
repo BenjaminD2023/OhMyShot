@@ -208,10 +208,12 @@ enum AreaFrame {
     }
 
     /// `rect` cut to `bounds`, in whatever space both are; nil when what is left is smaller than the smallest area.
-    static func fitted(_ rect: CGRect, in bounds: CGRect) -> CGRect? {
+    static func fitted(_ rect: CGRect, in bounds: CGRect, minimum: CGFloat = smallest, pixelsPerPoint scale: CGFloat? = nil) -> CGRect? {
         let kept = rect.intersection(bounds)
-        guard !kept.isNull, kept.width >= smallest, kept.height >= smallest else { return nil }
-        return kept
+        guard !kept.isEmpty else { return nil }
+        let side = min(kept.width, kept.height)
+        if let scale { return (side * scale).rounded() >= (minimum * scale).rounded() ? kept : nil }
+        return side >= minimum ? kept : nil
     }
 
     /// `rect` reshaped to `ratio` around its center, as large as it was across its longer side would allow while
@@ -230,8 +232,8 @@ enum AreaFrame {
     /// The least area that holds `content` (flipped points): at least the smallest area each way and, when `ratio` (width
     /// over height) is kept, in that shape, centered on the content and moved inside `bounds`. An area of that shape that
     /// held the content already fits, so the content stays inside.
-    static func holding(_ content: CGRect, keeping ratio: CGFloat? = nil, in bounds: CGRect) -> CGRect {
-        var width = max(content.width, smallest), height = max(content.height, smallest)
+    static func holding(_ content: CGRect, keeping ratio: CGFloat? = nil, in bounds: CGRect, minimum: CGFloat = smallest) -> CGRect {
+        var width = max(content.width, minimum), height = max(content.height, minimum)
         if let ratio, ratio > 0 {
             if width / height > ratio { height = width / ratio } else { width = height * ratio }
         }
@@ -247,11 +249,11 @@ enum AreaFrame {
 
     /// `area` (global points) as the size and shape control first frames it on `display`: reshaped to `ratio` around its
     /// middle when one is kept, inside the display, on its pixels.
-    static func framed(_ area: CGRect, on display: DisplayInfo, keeping ratio: AspectRatio?) -> CGRect {
+    static func framed(_ area: CGRect, on display: DisplayInfo, keeping ratio: AspectRatio?, cropping: Bool = false) -> CGRect {
         let bounds = CGRect(origin: .zero, size: display.frame.size)
         let flipped = local(area, on: display).intersection(bounds)
         guard !flipped.isNull else { return area }
-        let reshaped = ratio.map { shaped(flipped, to: $0.value, in: bounds) } ?? flipped
+        let reshaped = ratio.map { shaped(flipped, to: $0.value, in: cropping ? flipped : bounds) } ?? flipped
         return global(snapped(reshaped, pixelsPerPoint: display.pixelsPerPoint), on: display)
     }
 

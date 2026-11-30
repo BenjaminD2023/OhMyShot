@@ -3,7 +3,7 @@ import Foundation
 /// How a screenshot is written where it leaves the app: the file format and how much of the picture is changed
 /// on the way. The history keeps every capture as a lossless PNG as it was taken whatever this says, so editing,
 /// reading text, and restoring are never affected.
-public struct ScreenshotOutput: Equatable, Sendable {
+public struct ScreenshotOutput: Codable, Equatable, Sendable {
     public var format: ImageExporter.Format
     /// JPEG's and HEIC's quality, 0.5 to 1; PNG is lossless.
     public var quality: Double

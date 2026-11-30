@@ -6,15 +6,14 @@ extension Uploader {
         name: String,
         destination: UploadDestination,
         settings: WebDAVSettings,
-        transport: Transport
+        transport: Transport, isProbe: Bool
     ) async throws -> UploadResult {
-        guard let scheme = settings.baseURL.scheme?.lowercased(), scheme == "http" || scheme == "https", settings.baseURL.host() != nil else {
+        guard let base = UploadAddress.base(settings.baseURL)?.absoluteString else {
             throw UploadError.invalidConfiguration(String(localized: "the WebDAV address isn’t an http or https address", bundle: .module))
         }
         let password = try secret(SecretField.webDAVPassword, of: destination)
         let credentials = Data("\(settings.username):\(password)".utf8).base64EncodedString()
 
-        let base = settings.baseURL.absoluteString.hasSuffix("/") ? String(settings.baseURL.absoluteString.dropLast()) : settings.baseURL.absoluteString
         let folders = Self.normalizedFolder(settings.keyPrefix).split(separator: "/").map(String.init)
         let relativeKey = (folders + [name]).joined(separator: "/")
         guard let target = URL(string: "\(base)/\(SigV4Signer.encodePath(relativeKey))") else {
@@ -29,10 +28,12 @@ extension Uploader {
         }
         func put() -> URLRequest {
             var put = request("PUT", target)
+            if isProbe { put.setValue("*", forHTTPHeaderField: "If-None-Match") }
             put.setValue(Self.mimeType(of: fileURL), forHTTPHeaderField: "Content-Type")
             return put
         }
 
+        let link = try Self.publicLink(base: settings.publicBaseURL, key: relativeKey, fallback: target)
         var response = try await transport.send(put(), body: fileURL)
         // Most servers answer 409 when a folder above the file is missing: make each, then try once more.
         if response.status == 409, !folders.isEmpty {
@@ -53,22 +54,15 @@ extension Uploader {
             throw Self.failure(status: response.status, message: nil)
         }
 
-        let link: URL
-        if let publicBase = settings.publicBaseURL {
-            link = try Self.publicLink(base: publicBase, key: relativeKey, fallback: target)
-        } else {
-            link = target
-        }
         return UploadResult(link: link, fileName: name, remoteKey: relativeKey)
     }
 
     func deleteFromWebDAV(key: String, destination: UploadDestination, settings: WebDAVSettings, transport: Transport) async throws {
-        guard let scheme = settings.baseURL.scheme?.lowercased(), scheme == "http" || scheme == "https", settings.baseURL.host() != nil else {
+        guard let base = UploadAddress.base(settings.baseURL)?.absoluteString else {
             throw UploadError.invalidConfiguration(String(localized: "the WebDAV address isn’t an http or https address", bundle: .module))
         }
         let password = try secret(SecretField.webDAVPassword, of: destination)
         let credentials = Data("\(settings.username):\(password)".utf8).base64EncodedString()
-        let base = settings.baseURL.absoluteString.hasSuffix("/") ? String(settings.baseURL.absoluteString.dropLast()) : settings.baseURL.absoluteString
         guard let target = URL(string: "\(base)/\(SigV4Signer.encodePath(key))") else {
             throw UploadError.invalidConfiguration(String(localized: "the WebDAV address isn’t an address", bundle: .module))
         }
@@ -76,8 +70,10 @@ extension Uploader {
         request.httpMethod = "DELETE"
         request.setValue("Basic \(credentials)", forHTTPHeaderField: "Authorization")
         let response = try await transport.send(request)
-        // 404: someone already removed it.
-        guard (200..<300).contains(response.status) || response.status == 404 else {
+        guard response.url == target else {
+            throw UploadError.invalidConfiguration(String(localized: "The server didn’t confirm deletion at the original address.", bundle: .module))
+        }
+        guard [200, 201, 204, 404].contains(response.status) else {
             throw Self.failure(status: response.status, message: nil)
         }
     }

@@ -493,6 +493,20 @@ struct TextPane: View {
 
     @ViewBuilder private var phaseContent: some View {
         VStack(spacing: 0) {
+            if let notice = model.notice {
+                HStack(alignment: .top, spacing: 8) {
+                    Image(systemName: "exclamationmark.triangle").accessibilityHidden(true)
+                    Text(verbatim: notice).frame(maxWidth: .infinity, alignment: .leading)
+                    Button { model.notice = nil } label: {
+                        Image(systemName: "xmark")
+                            .accessibilityLabel(String(localized: "Dismiss message", bundle: .module))
+                    }
+                    .buttonStyle(.borderless)
+                }
+                .font(.callout)
+                .padding(10)
+                Divider()
+            }
             switch model.phase {
             case .loading:
                 VStack(spacing: 10) {
@@ -525,13 +539,8 @@ struct TextPane: View {
                         message: Text("Try an image with larger text or more contrast.", bundle: .module)
                     )
                 }
-            case .failed(let title, let message, let canRetry):
-                PanelPlaceholder(symbol: "exclamationmark.triangle", title: Text(verbatim: title), message: Text(verbatim: message)) {
-                    if canRetry {
-                        Button { model.retry() } label: { Text("Try Again", bundle: .module) }
-                            .padding(.top, 6)
-                    }
-                }
+            case .failed(let title, let message, _):
+                PanelPlaceholder(symbol: "exclamationmark.triangle", title: Text(verbatim: title), message: Text(verbatim: message))
                 if model.readsInCloud, let cloud = model.cloudModel {
                     CloudStatus(model: model, cloud: cloud)
                 }
@@ -557,6 +566,29 @@ struct TextPane: View {
                     FoundList(model: model)
                 }
             }
+            if model.image != nil, model.phase != .loading {
+                Divider()
+                ViewThatFits(in: .horizontal) {
+                    HStack { localReadingActions }.fixedSize()
+                    VStack { localReadingActions }
+                }
+                .controlSize(.small)
+                .padding(10)
+            }
+        }
+    }
+
+    @ViewBuilder private var localReadingActions: some View {
+        Button { model.rereadOnThisMac() } label: {
+            Text(String(localized: "Re-read on This Mac", bundle: .module))
+        }
+        if model.localHandwritingReader != nil {
+            Button { model.readHandwritingOnThisMac() } label: {
+                Text(model.isReadingHandwriting
+                    ? String(localized: "Reading handwriting…", bundle: .module)
+                    : String(localized: "Read Handwriting on This Mac", bundle: .module))
+            }
+            .disabled(model.isReadingHandwriting)
         }
     }
 }

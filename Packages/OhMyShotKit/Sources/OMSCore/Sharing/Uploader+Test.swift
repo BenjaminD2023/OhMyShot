@@ -2,24 +2,26 @@ import CoreGraphics
 import Foundation
 
 extension Uploader {
-    /// What Settings' Test Upload sends to a destination: the test picture, written to a temporary file, uploaded as
-    /// "OhMyShot test.png", and the local file removed however it went. For S3 and WebDAV destinations, the uploaded
-    /// test object is deleted afterward on a best-effort basis so test uploads leave no clutter behind.
-    /// - Throws: what `upload` throws, or the error writing the file.
+    public struct TestCleanupFailure: LocalizedError, Sendable {
+        public let uploaded: UploadResult
+        public let reason: String
+
+        public var errorDescription: String? {
+            String(localized: "Test image uploaded, but couldn’t be removed: \(reason)", bundle: .module)
+        }
+    }
+
+    /// Uploads the probe under its own fresh key. A cleanup error retains the successful upload result.
     public func testUpload(to destination: UploadDestination) async throws -> UploadResult {
-        let file = FileManager.default.temporaryDirectory.appending(path: "OhMyShot-test-\(UUID().uuidString).png")
+        let file = temporaryDirectory.appending(path: "OhMyShot-test-\(UUID().uuidString).png")
         defer { try? FileManager.default.removeItem(at: file) }
         try Self.testPicture().write(to: file)
-        let result = try await upload(fileAt: file, to: destination, originalName: "OhMyShot test.png")
+        let result = try await upload(fileAt: file, to: destination, multipartSource: MultipartSource(), isProbe: true)
         switch destination.configuration {
         case .s3, .webDAV:
-            if result.remoteKey != nil {
-                let record = UploadRecord(
-                    captureID: nil, date: .now, fileName: result.fileName,
-                    destination: destination, result: result
-                )
-                try? await delete(record, from: destination)
-            }
+            let record = UploadRecord(captureID: nil, date: .now, fileName: result.fileName, destination: destination, result: result)
+            do { try await Task { try await delete(record, from: destination) }.value }
+            catch { throw TestCleanupFailure(uploaded: result, reason: error.localizedDescription) }
         case .customHTTP:
             break
         }

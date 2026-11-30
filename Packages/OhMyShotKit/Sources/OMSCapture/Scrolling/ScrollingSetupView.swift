@@ -10,16 +10,18 @@ import OMSDesign
 /// Flipped: points from the display's top-left corner, as the frame's drawing expects.
 final class ScrollingSetupView: AreaSetupView<ScrollingBar> {
     /// Start was chosen: the area in global points, and whether the app scrolls it.
-    var onStart: ((CGRect, Bool) -> Void)?
+    var onStart: ((CGRect, Bool, CGWindowID?) -> Void)?
 
     /// The area in global points.
     private(set) var area: CGRect
+    let windowID: CGWindowID?
     /// Optional locked aspect ratio for custom scrolling capture shortcuts.
     private let ratio: AspectRatio?
 
-    init(display: DisplayInfo, area: CGRect, ratio: AspectRatio? = nil) {
+    init(display: DisplayInfo, area: CGRect, ratio: AspectRatio? = nil, windowID: CGWindowID? = nil) {
         self.area = area
         self.ratio = ratio
+        self.windowID = windowID
         super.init(display: display, bar: ScrollingBar())
         bar.onStart = { [weak self] in self?.start(autoScrolls: false) }
         bar.onAutoScroll = { [weak self] in self?.start(autoScrolls: true) }
@@ -103,15 +105,15 @@ final class ScrollingSetupView: AreaSetupView<ScrollingBar> {
         var size = area.size
         if let width { size.width = CGFloat(width) / scale }
         if let height { size.height = CGFloat(height) / scale }
-        size.width = max(size.width, AreaFrame.smallest)
-        size.height = max(size.height, AreaFrame.smallest)
+        size.width = max(size.width, minimumSide)
+        size.height = max(size.height, minimumSide)
         let sized = AreaFrame.sized(AreaFrame.local(area, on: display), to: size, in: bounds)
         if setArea(sized) { NSAccessibility.post(element: self, notification: .valueChanged) }
     }
 
     private func start(autoScrolls: Bool) {
         if window?.firstResponder is NSText { window?.makeFirstResponder(self) }
-        onStart?(area, autoScrolls)
+        onStart?(area, autoScrolls, windowID)
     }
 
     #if DEBUG

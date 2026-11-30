@@ -18,6 +18,7 @@ struct OverlayKeyTests {
         var lastWindowModifiers: NSEvent.ModifierFlags?
 
         func overlayView(_ view: OverlayView, didPressAt point: CGPoint) { heard.append("press") }
+        func overlayView(_ view: OverlayView, didAnchorKeyboardAt point: CGPoint) { heard.append("anchor") }
         func overlayView(_ view: OverlayView, didDragTo point: CGPoint, modifiers: NSEvent.ModifierFlags) { heard.append("drag") }
         func overlayView(_ view: OverlayView, didReleaseWith modifiers: NSEvent.ModifierFlags) { heard.append("release") }
         func overlayView(_ view: OverlayView, didChangeModifiers modifiers: NSEvent.ModifierFlags) { heard.append("modifiers") }
@@ -115,6 +116,23 @@ struct OverlayKeyTests {
                 let result = try press(key, in: purpose)
                 #expect(result.heard.isEmpty && result.passedOn, "key \(key) in \(purpose): \(result.heard)")
             }
+        }
+    }
+
+    @Test func shiftReturnLeavesWindowSelectionColorPickingAndOtherAreaToolsAlone() throws {
+        for key in Self.returns {
+            for purpose: OverlayController.Purpose in [.scroll, .text] {
+                #expect(try press(key, modifiers: .shift, in: purpose).heard == ["anchor"])
+                #expect(try press(key, modifiers: .shift, in: purpose, mode: .window).passedOn)
+                for flags: NSEvent.ModifierFlags in [[.shift, .option], [.shift, .command], [.shift, .control]] {
+                    #expect(try press(key, modifiers: flags, in: purpose).passedOn)
+                }
+            }
+            for purpose: OverlayController.Purpose in [.screenshot, .annotate, .record] {
+                #expect(try press(key, modifiers: .shift, in: purpose).passedOn)
+            }
+            #expect(try press(key, modifiers: .shift, in: .screenshot, allInOne: true).passedOn)
+            #expect(try press(key, modifiers: .shift, in: .color).heard == ["pick"])
         }
     }
 

@@ -25,6 +25,12 @@ struct QuickAccessRetentionTests {
         }
     }
 
+    private nonisolated static func savedCopy(of item: QuickAccessItem, named name: String) throws -> URL {
+        let copy = item.fileURL.deletingLastPathComponent().appending(path: name)
+        try FileManager.default.copyItem(at: item.fileURL, to: copy)
+        return copy
+    }
+
     private func fixture(
         configure: (inout QuickAccessController.Actions) -> Void = { _ in },
         _ run: (QuickAccessController, ItemFactory) async throws -> Void
@@ -81,10 +87,7 @@ struct QuickAccessRetentionTests {
             if tracking == .visible {
                 #expect(cards.showFailure(failure, for: capture.id))
             }
-            if tracking != .visible {
-                cards.dismiss(capture.id)
-                if tracking == .untracked { _ = cards.takeRecentlyClosed() }
-            }
+            setTracking(tracking, for: capture.id, in: cards)
 
             let olderDestination: URL
             if rewritesCurrentDestination {
@@ -192,11 +195,11 @@ struct QuickAccessRetentionTests {
             actions.moveToTrash = { trashedCopy = $0.ownSavedURL }
         }) { cards, make in
             let old = try make(), newer = try make()
-            let folder = old.fileURL.deletingLastPathComponent(), export = folder.appending(path: "edited.png")
             cards.maximumCards = 1
             cards.insertIntoStack(old)
-            cards.markSaved(old.id, at: folder.appending(path: "previous.png"))
+            cards.markSaved(old.id, at: try Self.savedCopy(of: old, named: "previous.png"))
             cards.insertIntoStack(newer)
+            let export = try Self.savedCopy(of: old, named: "edited.png")
             cards.markSaved(old.id, at: export, byCard: true)
             cards.insertIntoStack(try #require(cards.takeRecentlyClosed()))
             let restored = try #require(cards.item(old.id))
@@ -214,13 +217,16 @@ struct QuickAccessRetentionTests {
     func trashLeavesACopySavedFromHistory(cardSavedFirst: Bool) async throws {
         var revealed: URL?, trashed: QuickAccessItem?
         try await fixture(configure: { actions in
-            actions.save = { item, _ in .saved(item.fileURL.deletingLastPathComponent().appending(path: "card.png")) }
+            actions.save = { item, _ in
+                do { return .saved(try Self.savedCopy(of: item, named: "card.png")) }
+                catch { return .failed(.saving(error, into: item.fileURL.deletingLastPathComponent())) }
+            }
             actions.reveal = { revealed = $0.savedURL ?? $0.fileURL }
             actions.moveToTrash = { trashed = $0 }
             actions.closed = { _ in }
         }) { cards, make in
             let capture = try make()
-            let folder = capture.fileURL.deletingLastPathComponent(), export = folder.appending(path: "history.png")
+            let folder = capture.fileURL.deletingLastPathComponent()
             cards.insertIntoStack(capture)
             if cardSavedFirst {
                 cards.perform(.save, on: capture, keyed: false)
@@ -228,6 +234,7 @@ struct QuickAccessRetentionTests {
                 #expect(cards.item(capture.id) == nil)
                 cards.insertIntoStack(try #require(cards.takeRecentlyClosed()))
             }
+            let export = try Self.savedCopy(of: capture, named: "history.png")
             cards.markSaved(capture.id, at: export)
             let card = try #require(cards.item(capture.id))
             cards.perform(.reveal, on: card, keyed: false)
@@ -338,18 +345,16 @@ struct QuickAccessRetentionTests {
             actions.preferences = { QuickAccessPreferences(closeAfter: 3, closeAction: .saveAndClose) }
             actions.save = { item, _ in
                 saved.append(item.id)
-                return .saved(item.fileURL.deletingLastPathComponent().appending(path: "updated.png"))
+                do { return .saved(try Self.savedCopy(of: item, named: "updated.png")) }
+                catch { return .failed(.saving(error, into: item.fileURL.deletingLastPathComponent())) }
             }
         }) { cards, history, make in
             defer { cards.dismissAll() }
             let capture = try make()
-            let export = capture.fileURL.deletingLastPathComponent().appending(path: "original.png")
+            let export = try Self.savedCopy(of: capture, named: "original.png")
             cards.add(capture)
             cards.markSaved(capture.id, at: export, byCard: true)
-            if tracking != .visible {
-                cards.dismiss(capture.id)
-                if tracking == .untracked { _ = cards.takeRecentlyClosed() }
-            }
+            setTracking(tracking, for: capture.id, in: cards)
 
             let entry = try #require(history.item(id: capture.id))
             let update = cards.pictureChanged(entry, savedCopyIsStale: true) { nil }
@@ -397,10 +402,7 @@ struct QuickAccessRetentionTests {
             try Data([1]).write(to: replacement)
             cards.add(capture)
             cards.markSaved(capture.id, at: owned, byCard: true)
-            if tracking != .visible {
-                cards.dismiss(capture.id)
-                if tracking == .untracked { _ = cards.takeRecentlyClosed() }
-            }
+            setTracking(tracking, for: capture.id, in: cards)
             cards.markSaved(capture.id, at: replacement)
             if tracking == .recentlyClosed {
                 cards.restoreRecentlyClosed()
@@ -416,6 +418,12 @@ struct QuickAccessRetentionTests {
             #expect(trashedOwnURL == nil)
             #expect(FileManager.default.fileExists(atPath: replacement.path))
         }
+    }
+
+    private func setTracking(_ tracking: Tracking, for id: UUID, in cards: QuickAccessController) {
+        guard tracking != .visible else { return }
+        cards.dismiss(id)
+        if tracking == .untracked { _ = cards.takeRecentlyClosed() }
     }
 
     @Test(arguments: [false, true])
@@ -597,7 +605,7 @@ struct QuickAccessRetentionTests {
         }) { cards, history, make in
             defer { cards.dismissAll() }
             let capture = try make()
-            let export = capture.fileURL.deletingLastPathComponent().appending(path: "history-export.png")
+            let export = try Self.savedCopy(of: capture, named: "history-export.png")
             cards.markSaved(capture.id, at: export)
             let entry = try #require(history.item(id: capture.id))
             cards.restore(entry, on: 0)
@@ -668,7 +676,7 @@ struct QuickAccessRetentionTests {
         try await fixtureWithHistory(configure: { $0.closed = { _ in } }) { cards, history, make in
             defer { cards.dismissAll() }
             var initial = try make()
-            let export = initial.fileURL.deletingLastPathComponent().appending(path: "initial-export.png")
+            let export = try Self.savedCopy(of: initial, named: "initial-export.png")
             initial.savedURL = export
             initial.ownSavedURL = export
             cards.maximumCards = 1
@@ -711,14 +719,14 @@ struct QuickAccessRetentionTests {
     @Test func aCopySavedAsTheCardComesWinsOverAnOutOfDateOne() async throws {
         try await fixtureWithHistory(configure: { $0.closed = { _ in } }) { cards, history, make in
             var capture = try make()
-            let folder = capture.fileURL.deletingLastPathComponent()
-            let old = folder.appending(path: "old.png"), fresh = folder.appending(path: "fresh.png")
+            let old = try Self.savedCopy(of: capture, named: "old.png")
             capture.savedURL = old
             capture.ownSavedURL = old
             cards.insertIntoStack(capture)
             cards.dismiss(capture.id)
             _ = cards.takeRecentlyClosed()
             #expect(cards.pictureChanged(try #require(history.item(id: capture.id)), savedCopyIsStale: true) { nil } == nil)
+            let fresh = try Self.savedCopy(of: capture, named: "fresh.png")
             capture.savedURL = fresh
             capture.ownSavedURL = fresh
             cards.insertIntoStack(capture)
@@ -751,6 +759,21 @@ struct QuickAccessRetentionTests {
             cards.finishTrashingNow()
             #expect(trashed?.id == capture.id)
             #expect(trashed?.ownSavedURL == nil)
+        }
+    }
+
+    @Test func stackOverflowEvictsHealthyCardsBeforeUnresolvedSaveFailure() async throws {
+        try await fixture { cards, make in
+            cards.maximumCards = 2
+            let failed = try make(), healthy = try make(), newest = try make()
+            cards.insertIntoStack(failed)
+            let failure = ExportFailure(cause: .diskFull, summary: "Disk is full", detail: "Free space to save.")
+            #expect(cards.showFailure(failure, for: failed.id))
+            cards.insertIntoStack(healthy)
+            cards.insertIntoStack(newest)
+            #expect(cards.itemIDs == [failed.id, newest.id])
+            #expect(cards.failure(for: failed.id) == failure)
+            #expect(cards.heldCaptureIDs(for: .never) == [failed.id, healthy.id, newest.id])
         }
     }
 }

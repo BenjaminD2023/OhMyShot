@@ -297,7 +297,19 @@ extension SettingsTab {
 
     /// The rows the pane draws now: all but those `hidden`, as Sharing hides Recent uploads until an upload finishes.
     private func drawnRows(hiding hidden: Set<String>) -> [SettingsSearchRow] {
-        searchRows.filter { !hidden.contains($0.title) }
+        searchRows.compactMap { row in
+            guard !hidden.contains(row.title) else { return nil }
+            let upload = String(localized: "Upload", bundle: .module)
+            guard self == .screenshots, hidden.contains(upload) else { return row }
+            var visible = row
+            visible.terms.removeAll { $0 == upload }
+            return visible
+        }
+    }
+
+    private func findsAddDestination(_ query: String, hiding hidden: Set<String>) -> Bool {
+        let upload = String(localized: "Upload", bundle: .module)
+        return self == .sharing && hidden.contains(upload) && query.localizedCaseInsensitiveCompare(upload) == .orderedSame
     }
 
     /// The rows whose title or controls show what a search typed.
@@ -318,6 +330,7 @@ extension SettingsTab {
     /// of the rows it found only by a word they are known by, as that word is never shown. Rows the pane doesn't draw
     /// now (`hidden`, by title) aren't found.
     func matches(_ query: String, hiding hidden: Set<String> = []) -> [String]? {
+        if findsAddDestination(query, hiding: hidden) { return [String(localized: "Add Destination", bundle: .module)] }
         var seen = Set<String>()
         let shown = drawnRows(hiding: hidden).flatMap { [$0.title] + $0.terms }.filter { $0.localizedStandardContains(query) }
         let found = (shown + rowsKnownBy(query, hiding: hidden).map(\.title)).filter { seen.insert($0).inserted }
@@ -332,7 +345,7 @@ extension SettingsTab {
         let query = typed.trimmingCharacters(in: .whitespaces)
         let found = allCases.compactMap { tab in tab.matches(query, hiding: hidden).map { (tab: tab, rows: $0) } }
         func tier(_ tab: SettingsTab) -> Int {
-            tab.isNamed(by: query) ? 0 : tab.rowsShowing(query, hiding: hidden).isEmpty ? 2 : 1
+            tab.isNamed(by: query) || tab.findsAddDestination(query, hiding: hidden) ? 0 : tab.rowsShowing(query, hiding: hidden).isEmpty ? 2 : 1
         }
         return (0...2).flatMap { level in found.filter { tier($0.tab) == level } }
     }
@@ -341,6 +354,7 @@ extension SettingsTab {
     /// first known by it. Spaces around what was typed don't count.
     func row(matching typed: String, hiding hidden: Set<String> = []) -> String? {
         let query = typed.trimmingCharacters(in: .whitespaces)
+        if findsAddDestination(query, hiding: hidden) { return String(localized: "Destinations", bundle: .module) }
         return (rowsShowing(query, hiding: hidden).first ?? rowsKnownBy(query, hiding: hidden).first)?.title
     }
 }

@@ -58,18 +58,16 @@ public struct ResolvedCaptureOptions: Equatable, Sendable {
     }
 
     @MainActor
-    public init(shortcut: CustomCaptureShortcut, settings: SettingsStore) {
-        let resolvedAnnotate: CustomCaptureShortcut.AnnotateMode =
-            (!shortcut.mode.supportsInPlaceAnnotation && shortcut.afterCapture.annotate == .inPlace)
-            ? .editor
-            : shortcut.afterCapture.annotate
-        let suppressesDefaults = shortcut.afterCapture.pin || resolvedAnnotate == .editor
+    public init(shortcut: CustomCaptureShortcut, settings: SettingsStore, hasUploadDestination: Bool = true) {
+        var shortcut = shortcut
+        shortcut.pruneInapplicableOverrides()
+        let suppressesDefaults = shortcut.afterCapture.suppressesStandardDefaults
         let defaultSave = suppressesDefaults ? false : settings.saveAfterCapture
         let defaultQuickAccess = suppressesDefaults ? false : settings.showQuickAccess
         let defaultUpload = suppressesDefaults ? false : settings.uploadAfterCapture
         let defaultCopy = suppressesDefaults ? false : settings.copyAfterCapture
 
-        let resolvedUploads = shortcut.afterCapture.upload ?? defaultUpload
+        let resolvedUploads = hasUploadDestination && (shortcut.afterCapture.upload ?? defaultUpload)
         let resolvedCopies: Bool = if let explicitCopy = shortcut.afterCapture.copy {
             explicitCopy
         } else if resolvedUploads, settings.copyLinkAfterUpload {
@@ -84,7 +82,7 @@ public struct ResolvedCaptureOptions: Equatable, Sendable {
         uploads = resolvedUploads
         explicitlyUploads = shortcut.afterCapture.upload == true
         pins = shortcut.afterCapture.pin
-        annotate = resolvedAnnotate
+        annotate = shortcut.afterCapture.annotate
 
         freezesScreen = shortcut.mode.supportsFreeze
             ? (shortcut.capture.freezeScreen ?? settings.freezeScreen)
@@ -109,6 +107,13 @@ public struct ResolvedCaptureOptions: Equatable, Sendable {
             ? shortcut.output.background
             : CustomCaptureShortcut.BackgroundOverride.none
         clipboardFormat = shortcut.output.clipboardFormat ?? settings.clipboardFormat
+    }
+
+    @MainActor
+    public static func resolve(
+        shortcut: CustomCaptureShortcut, settings: SettingsStore, hasUploadDestination: Bool = true
+    ) -> Self {
+        Self(shortcut: shortcut, settings: settings, hasUploadDestination: hasUploadDestination)
     }
 
     @MainActor
@@ -143,7 +148,7 @@ public struct ResolvedCaptureOptions: Equatable, Sendable {
 
 extension CustomCaptureShortcut {
     @MainActor
-    public func resolved(with settings: SettingsStore) -> ResolvedCaptureOptions {
-        ResolvedCaptureOptions(shortcut: self, settings: settings)
+    public func resolved(with settings: SettingsStore, hasUploadDestination: Bool = true) -> ResolvedCaptureOptions {
+        .resolve(shortcut: self, settings: settings, hasUploadDestination: hasUploadDestination)
     }
 }

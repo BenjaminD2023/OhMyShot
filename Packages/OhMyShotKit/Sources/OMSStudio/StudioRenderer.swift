@@ -53,6 +53,8 @@ nonisolated public final class StudioRenderer: @unchecked Sendable {
     let camera: CameraLook?
     /// Where the person is in the camera's frames, for its Blur and Cutout backgrounds; nil for Original.
     let cameraMatte: StudioCameraMatte?
+    public var hadCameraMatteFallback: Bool { cameraMatte?.hadFallback == true }
+    private let redactions: [StudioProject.RedactionMask]
     private let lock = NSLock()
     /// A bounded working set of caption pictures; evicted text is drawn again if the user seeks back.
     private var captionImages: [String: CIImage] = [:]
@@ -153,7 +155,8 @@ nonisolated public final class StudioRenderer: @unchecked Sendable {
         layout: Layout, ringColor: RingColor, preparedTrack: StudioTrack?, cameraMatte: StudioCameraMatte? = nil
     ) {
         self.project = project
-        self.cameraMatte = project.camera.background == .original ? nil : cameraMatte
+        self.cameraMatte = project.camera.background == .original ? nil : (cameraMatte ?? StudioCameraMatte(quality: .preview))
+        redactions = project.redactions.compactMap { $0.normalized(duration: duration) }
         self.recordingSize = recordingSize
         pixelsPerPoint = telemetry.width > 0 ? Double(recordingSize.width) / telemetry.width : telemetry.pixelsPerPoint
         track = preparedTrack ?? StudioTrack(telemetry: telemetry, project: project, duration: duration)
@@ -253,6 +256,7 @@ nonisolated public final class StudioRenderer: @unchecked Sendable {
     /// there is one, the camera's frame then. Whatever it takes from `time` has to be in `isStill` too, or the
     /// compositor hands back a frame that should have changed.
     public func image(source: CIImage, camera cameraFrame: CIImage? = nil, at time: Double) -> CIImage {
+        let source = redacted(source, at: time)
         let state = track.frame(at: time)
         let height = Double(recordingSize.height)
         let frame = layout.frame
@@ -271,9 +275,9 @@ nonisolated public final class StudioRenderer: @unchecked Sendable {
         // Beside the recording, the camera has a picture of its own: no bubble, and it never fills the frame.
         let beside = camera?.pane != nil
         let showing = camera != nil && (beside || max(levels.bubble, levels.fill) > 0.001) ? cameraFrame : nil
-        // The person, found only while the camera shows; without them the frame shows as it was.
+        // The person is found only while the camera shows.
         let matte = showing.flatMap { cameraMatte?.matte(for: $0, at: time) }
-        let cutout = matte != nil && project.camera.background == .cutout
+        let cutout = project.camera.background == .cutout
         let picture = camera.flatMap { look in
             showing.map { Self.oriented(Self.treated($0, background: project.camera.background, matte: matte), mirrored: look.mirrored) }
         }
@@ -289,22 +293,9 @@ nonisolated public final class StudioRenderer: @unchecked Sendable {
             let views = project.motionBlur ? exposures(at: time) : [shown]
             let exposed = views.count > 1 ? blurred(source, over: views, around: shown) : screen(source, shown)
             scene = exposed.cropped(to: frame)
-            // The click effects, at each click still showing.
-            if project.cursor.showsClicks {
-                let effect = project.cursor.clickEffect
-                for click in activeClicks(at: time) {
-                    let picture = click.button == .primary ? clickPictures.primary : clickPictures.secondary
-                    let point = onMovie(click.x, click.y)
-                    for piece in effect.pieces(age: time - click.time) {
-                        let diameter = effect.diameter * pixelsPerPoint * k * piece.size
-                        let scaled = picture.transformed(by: CGAffineTransform(scaleX: diameter / picture.extent.width, y: diameter / picture.extent.height))
-                        let placed = scaled.transformed(by: CGAffineTransform(translationX: point.x - diameter / 2, y: point.y - diameter / 2))
-                        scene = Self.faded(placed, opacity: piece.opacity).composited(over: scene)
-                    }
-                }
-            }
+            scene = drawingClicks(over: scene, at: time, view: shown, onMovie: onMovie)
             // The cursor, its hot spot on the pointer's place, with the circle of light under it in the Highlight style.
-            if state.cursorOpacity > 0.01 {
+            if project.showsCursor, state.cursorOpacity > 0.01 {
                 let point = onMovie(state.cursorX, state.cursorY)
                 if project.cursor.style == .highlight {
                     let diameter = Self.haloDiameter * project.cursor.size * pixelsPerPoint * k
@@ -352,6 +343,25 @@ nonisolated public final class StudioRenderer: @unchecked Sendable {
         return movie.cropped(to: CGRect(origin: .zero, size: layout.canvas))
     }
 
+    private func drawingClicks(
+        over scene: CIImage, at time: Double, view: View, onMovie: (Double, Double) -> CGPoint
+    ) -> CIImage {
+        guard project.cursor.showsClicks else { return scene }
+        var scene = scene
+        let effect = project.cursor.clickEffect
+        for click in activeClicks(at: time) {
+            let picture = click.button == .primary ? clickPictures.primary : clickPictures.secondary
+            let point = onMovie(click.x, click.y)
+            for piece in effect.pieces(age: time - click.time) {
+                let diameter = effect.diameter * pixelsPerPoint * view.scale * piece.size
+                let scaled = picture.transformed(by: CGAffineTransform(scaleX: diameter / picture.extent.width, y: diameter / picture.extent.height))
+                let placed = scaled.transformed(by: CGAffineTransform(translationX: point.x - diameter / 2, y: point.y - diameter / 2))
+                scene = Self.faded(placed, opacity: piece.opacity).composited(over: scene)
+            }
+        }
+        return scene
+    }
+
     /// Whether the frames at `a` and `b` (the recording's seconds) come out alike from the same recording's
     /// frame, with no camera's: everything `image` takes from the time is the same at both. The camera holds
     /// the same view, the cursor stands as it stood, and each is drawn once, with no blur; no click's effect
@@ -359,6 +369,7 @@ nonisolated public final class StudioRenderer: @unchecked Sendable {
     /// at the same levels. False where any of that may differ, so a frame is drawn again rather than kept
     /// wrongly.
     func isStill(from a: Double, to b: Double) -> Bool {
+        guard !redactions.contains(where: { $0.isActive(at: a) != $0.isActive(at: b) }) else { return false }
         guard track.frame(at: a) == track.frame(at: b) else { return false }
         if project.motionBlur, exposures(at: a).count != 1 || exposures(at: b).count != 1 { return false }
         if project.cursor.showsClicks, !activeClicks(at: a).isEmpty || !activeClicks(at: b).isEmpty { return false }
@@ -559,6 +570,33 @@ nonisolated public final class StudioRenderer: @unchecked Sendable {
             .transformed(by: CGAffineTransform(translationX: frame.extent.minX + frame.extent.maxX, y: 0))
     }
 
+    private func redacted(_ source: CIImage, at time: Double) -> CIImage {
+        var result = source
+        let extent = source.extent
+        for mask in redactions where mask.isActive(at: time) {
+            let rect = CGRect(
+                x: extent.minX + extent.width * mask.rect.minX, y: extent.minY + extent.height * (1 - mask.rect.maxY),
+                width: extent.width * mask.rect.width, height: extent.height * mask.rect.height
+            ).integral.intersection(extent)
+            guard !rect.isEmpty else { continue }
+            let patch: CIImage
+            switch mask.style {
+            case .solid:
+                patch = CIImage(color: CIColor(red: mask.color.red, green: mask.color.green, blue: mask.color.blue))
+            case .blur:
+                let radius = max(2, min(extent.width, extent.height) * (0.005 + 0.045 * mask.strength))
+                patch = result.cropped(to: rect).clampedToExtent().applyingGaussianBlur(sigma: radius)
+            case .pixelate:
+                let side = max(3, min(extent.width, extent.height) * (0.008 + 0.06 * mask.strength))
+                patch = result.cropped(to: rect).clampedToExtent().applyingFilter("CIPixellate", parameters: [
+                    kCIInputScaleKey: side, kCIInputCenterKey: CIVector(x: rect.midX, y: rect.midY),
+                ])
+            }
+            result = patch.cropped(to: rect).composited(over: result)
+        }
+        return result
+    }
+
     /// The camera in its bubble over `movie`, at `opacity`: its shadow, the picture cut to its shape, its ring;
     /// or, cut out, the person alone in the bubble's place, with no shape to cut, cast a shadow, or ring.
     private func bubble(_ look: CameraLook, picture: CIImage, cutout: Bool, opacity: Double, over movie: CIImage) -> CIImage {
@@ -571,18 +609,18 @@ nonisolated public final class StudioRenderer: @unchecked Sendable {
     }
 
     /// The camera's `frame` with its `background`: as it was, the room blurred around the person, or the person
-    /// alone, by `matte`; as it was without one.
+    /// alone, by `matte`. Missing mattes never reveal the untreated camera frame.
     static func treated(_ frame: CIImage, background: StudioProject.Camera.Background, matte: CIImage?) -> CIImage {
-        guard let matte else { return frame }
         let behind: CIImage
         switch background {
         case .original: return frame
         case .blur:
             behind = frame.clampedToExtent()
-                .applyingGaussianBlur(sigma: min(frame.extent.width, frame.extent.height) * cameraBlur)
+                .applyingGaussianBlur(sigma: min(frame.extent.width, frame.extent.height) * (matte == nil ? 0.12 : cameraBlur))
                 .cropped(to: frame.extent)
-        case .cutout: behind = CIImage.empty()
+        case .cutout: behind = CIImage(color: .clear).cropped(to: frame.extent)
         }
+        guard let matte else { return behind }
         return frame.applyingFilter("CIBlendWithMask", parameters: [kCIInputBackgroundImageKey: behind, kCIInputMaskImageKey: matte])
     }
 

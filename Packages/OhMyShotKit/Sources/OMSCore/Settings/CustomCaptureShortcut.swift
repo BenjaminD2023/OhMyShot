@@ -178,7 +178,7 @@ public struct CustomCaptureShortcut: Identifiable, Codable, Equatable, Hashable,
         }
 
         public var suppressesStandardDefaults: Bool {
-            pin || annotate == .editor
+            pin || annotate != .none
         }
     }
 
@@ -285,8 +285,9 @@ public struct CustomCaptureShortcut: Identifiable, Codable, Equatable, Hashable,
     }
 
     private mutating func pruneAfterCaptureOverrides() {
-        if !mode.supportsInPlaceAnnotation, afterCapture.annotate == .inPlace {
-            afterCapture.annotate = .editor
+        if afterCapture.annotate == .inPlace {
+            afterCapture = AfterCaptureOverrides()
+            afterCapture.annotate = mode.supportsInPlaceAnnotation ? .inPlace : .editor
         }
     }
 

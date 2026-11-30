@@ -1,5 +1,6 @@
 import AppKit
 import CoreGraphics
+import ImageIO
 import OMSDesign
 import Observation
 import OMSCore
@@ -73,13 +74,19 @@ public final class AnnotationEditorWindowController: NSWindowController, NSWindo
     private let content: EditorContentView
     private let actions: Actions
     private var fileURL: URL?
+    private var previewDocument: AnnotationDocument?
+    private var pendingKeep: Task<Void, Never>?
+    private var keepSequence: UInt64 = 0
+    /// AppKit asks for a drag synchronously; a copy already rendering must not overwrite the drag's newer keep.
+    private var supersededKeepsThrough: UInt64 = 0
     private var windowLease: ActiveResources.Lease?
     private var closing: Task<Bool, Never>?
     public private(set) var didClose = false
     /// The Image Size sheet, while it is down.
     private var imageSizeSheet: NSWindow?
     /// Background render task keeping `DragOutHandle`'s preview thumbnail in sync with edits.
-    private var thumbnailTask: Task<Void, Never>?
+    private(set) var thumbnailTask: Task<Void, Never>?
+    private var thumbnailRevision: UInt64?
 
     /// - Parameters:
     ///   - image: the capture as it was taken.
@@ -89,8 +96,7 @@ public final class AnnotationEditorWindowController: NSWindowController, NSWindo
     ///     yet (History couldn't take it): the picture and its marks start unkept, so nothing that needs the file goes
     ///     without them, and closing asks before they are lost, until `keep` gives a file.
     public init(image: CGImage, scale: CGFloat, document: AnnotationDocument?, title: String, fileURL: URL?, actions: Actions) {
-        session = AnnotationSession(image: image, scale: scale, document: document)
-        session.hasUnkeptChanges = fileURL == nil
+        session = AnnotationSession(image: image, scale: scale, document: document, isKept: fileURL != nil)
         content = EditorContentView(session: session)
         model = EditorModel()
         self.actions = actions
@@ -109,7 +115,7 @@ public final class AnnotationEditorWindowController: NSWindowController, NSWindo
         window.isDocumentEdited = session.hasUnkeptChanges
         super.init(window: window)
         model.controller = self
-        model.thumbnail = session.picture
+        model.thumbnail = session.document.isEmpty ? session.picture : nil
         model.locksCanvas = session.locksCanvas
         model.canRevertToOriginal = session.canRevertToOriginal
         model.hasSelection = !session.selection.isEmpty
@@ -349,7 +355,7 @@ public final class AnnotationEditorWindowController: NSWindowController, NSWindo
     public func windowShouldClose(_ sender: NSWindow) -> Bool {
         guard closing == nil else { return false }
         content.canvas.commitPendingEdits()
-        guard session.hasUnkeptChanges else { return true }
+        guard session.hasUnkeptChanges || pendingKeep != nil else { return true }
         _ = startClosing()
         return false
     }
@@ -363,6 +369,8 @@ public final class AnnotationEditorWindowController: NSWindowController, NSWindo
         if let closing { return closing }
         let task = Task { () -> Bool in
             defer { closing = nil }
+            while let pendingKeep { await pendingKeep.value }
+            if didClose { return true }
             guard let window, window.attachedSheet == nil else { return false }
             self.content.canvas.commitPendingEdits()
             if !self.session.hasUnkeptChanges {
@@ -381,39 +389,49 @@ public final class AnnotationEditorWindowController: NSWindowController, NSWindo
                     return false
                 }
             }
-            let mayClose = await EditorCloseRecovery.mayClose {
-                self.content.canvas.commitPendingEdits()
-                guard await self.exportAndKeep() != nil else { return .failed }
-                self.content.canvas.commitPendingEdits()
-                return self.session.hasUnkeptChanges ? .changedWhileKeeping : .kept
-            } choose: {
-                guard window.attachedSheet == nil else { return .keepEditing }
-                let alert = NSAlert()
-                alert.alertStyle = .warning
-                alert.messageText = String(localized: "Your edits couldn’t be saved.", bundle: .module)
-                alert.informativeText = String(localized: "Try again, save an editable project, or discard these edits.", bundle: .module)
-                alert.addButton(withTitle: String(localized: "Retry", bundle: .module))
-                alert.addButton(withTitle: String(localized: "Save a Copy as Project…", bundle: .module))
-                alert.addButton(withTitle: String(localized: "Discard Edits", bundle: .module)).hasDestructiveAction = true
-                alert.addButton(withTitle: String(localized: "Keep Editing", bundle: .module)).keyEquivalent = "\u{1b}"
-                AppActivation.bringForward(window)
-                switch await alert.beginSheetModal(for: window) {
-                case .alertFirstButtonReturn: return .retry
-                case .alertSecondButtonReturn: return .saveProject
-                case .alertThirdButtonReturn: return .discard
-                default: return .keepEditing
-                }
-            } saveProject: {
-                guard let saved = await self.saveProjectCopy() else { return false }
-                self.content.canvas.endEditing()
-                return self.session.document == saved
-            }
+            let mayClose = await EditorCloseRecovery.mayClose(
+                keep: self.keepEditsBeforeClosing,
+                choose: { await self.chooseCloseRecovery(for: window) },
+                saveProject: self.saveProjectBeforeClosing
+            )
             guard mayClose, window.attachedSheet == nil else { return false }
             window.close()
             return true
         }
         closing = task
         return task
+    }
+
+    private func keepEditsBeforeClosing() async -> EditorCloseRecovery.KeepResult {
+        content.canvas.commitPendingEdits()
+        guard await exportAndKeep() != nil else { return .failed }
+        content.canvas.commitPendingEdits()
+        return session.hasUnkeptChanges ? .changedWhileKeeping : .kept
+    }
+
+    private func saveProjectBeforeClosing() async -> Bool {
+        guard let saved = await saveProjectCopy() else { return false }
+        content.canvas.endEditing()
+        return session.document == saved
+    }
+
+    private func chooseCloseRecovery(for window: NSWindow) async -> EditorCloseRecovery.Choice {
+        guard window.attachedSheet == nil else { return .keepEditing }
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = String(localized: "Your edits couldn’t be saved.", bundle: .module)
+        alert.informativeText = String(localized: "Try again, save an editable project, or discard these edits.", bundle: .module)
+        alert.addButton(withTitle: String(localized: "Retry", bundle: .module))
+        alert.addButton(withTitle: String(localized: "Save a Copy as Project…", bundle: .module))
+        alert.addButton(withTitle: String(localized: "Discard Edits", bundle: .module)).hasDestructiveAction = true
+        alert.addButton(withTitle: String(localized: "Keep Editing", bundle: .module)).keyEquivalent = "\u{1b}"
+        AppActivation.bringForward(window)
+        switch await alert.beginSheetModal(for: window) {
+        case .alertFirstButtonReturn: return .retry
+        case .alertSecondButtonReturn: return .saveProject
+        case .alertThirdButtonReturn: return .discard
+        default: return .keepEditing
+        }
     }
 
     private func askSaveOnClose(for window: NSWindow) async -> CloseChoice {
@@ -463,12 +481,10 @@ public final class AnnotationEditorWindowController: NSWindowController, NSWindo
     /// Keeps the edits at once, on this thread, before handing out a drag.
     public func keepNow() {
         content.canvas.commitPendingEdits()
+        supersededKeepsThrough = keepSequence
         let document = session.document
-        guard session.hasUnkeptChanges, let image = AnnotationRenderer.flatten(document, base: session.base), let png = try? ImageExporter.encoded(image, as: .png, pixelsPerPoint: Double(document.scale)),
-              let url = actions.keep(document, png, image) else { return }
-        fileURL = url
-        model.thumbnail = Self.scaledThumbnail(from: image)
-        if session.document == document { session.markKept() }
+        guard session.hasUnkeptChanges, let rendered = renderNow(document) else { return }
+        _ = keep(rendered)
     }
 
     // MARK: Actions
@@ -478,11 +494,12 @@ public final class AnnotationEditorWindowController: NSWindowController, NSWindo
     @discardableResult
     func copy(thenClose: Bool = false) -> Task<Void, Never> {
         content.canvas.commitPendingEdits()
-        return Task {
-            guard let rendered = await render() else {
+        let document = session.document
+        let copied = orderedKeep { [self] sequence in
+            guard let rendered = await render(document) else {
                 NSSound.beep()
                 VoiceOver.announce(String(localized: "The picture couldn’t be copied.", bundle: .module), from: content.canvas)
-                return
+                return false
             }
             let copied: Bool
             if let copy = actions.copy {
@@ -493,15 +510,18 @@ public final class AnnotationEditorWindowController: NSWindowController, NSWindo
             guard copied else {
                 NSSound.beep()
                 VoiceOver.announce(String(localized: "The picture couldn’t be copied.", bundle: .module), from: content.canvas)
-                return
+                return false
             }
             if !thenClose { model.flashCopied() }
             // When closing immediately, post from the app so tearing down the window does not cut off VoiceOver.
             VoiceOver.announce(String(localized: "Copied", bundle: .module), from: thenClose ? nil : content.canvas)
             if !confirmsSaveOnClose {
-                _ = keep(rendered)
+                _ = keep(rendered, sequence: sequence)
             }
-            if thenClose { window?.performClose(nil) }
+            return true
+        }
+        return Task {
+            if await copied.value, thenClose { window?.performClose(nil) }
         }
     }
 
@@ -529,10 +549,11 @@ public final class AnnotationEditorWindowController: NSWindowController, NSWindo
     @discardableResult
     func pin() -> Task<Void, Never> {
         content.canvas.commitPendingEdits()
-        return Task {
+        let document = session.document
+        return orderedKeep { [self] sequence in
             guard let pin = actions.pin else { return }
-            guard let rendered = await render() else { return NSSound.beep() }
-            let kept = confirmsSaveOnClose ? false : keep(rendered) != nil
+            guard let rendered = await render(document) else { return NSSound.beep() }
+            let kept = confirmsSaveOnClose ? false : keep(rendered, sequence: sequence) != nil
             pin(rendered.image, rendered.document.scale, kept)
         }
     }
@@ -693,19 +714,11 @@ public final class AnnotationEditorWindowController: NSWindowController, NSWindo
     func fileForDragging() -> URL? {
         content.canvas.commitPendingEdits()
         if confirmsSaveOnClose {
-            guard let fileURL else { return nil }
-            if session.hasUnkeptChanges {
-                let document = session.document
-                guard let image = AnnotationRenderer.flatten(document, base: session.base),
-                      let png = try? ImageExporter.encoded(image, as: .png, pixelsPerPoint: Double(document.scale)) else { return nil }
-                do {
-                    try png.write(to: fileURL, options: .atomic)
-                    model.thumbnail = Self.scaledThumbnail(from: image)
-                } catch {
-                    return nil
-                }
+            let document = session.document
+            if !previewMatches(document) {
+                guard let rendered = renderNow(document), writePreview(rendered) else { return nil }
             }
-            return actions.fileToHandOver(fileURL)
+            return projectSnapshot().flatMap(actions.fileToHandOver)
         }
         keepNow()
         // Edits that could not be kept are not in the file: handing it over would drop them.
@@ -727,6 +740,9 @@ public final class AnnotationEditorWindowController: NSWindowController, NSWindo
 
     /// Re-renders `DragOutHandle`'s thumbnail off the main actor after edits settle so toolbar and drag previews stay in sync.
     private func scheduleThumbnailRefresh() {
+        let revision = session.documentRevision
+        guard thumbnailRevision != revision else { return }
+        thumbnailRevision = revision
         thumbnailTask?.cancel()
         thumbnailTask = nil
         let document = session.document
@@ -734,56 +750,40 @@ public final class AnnotationEditorWindowController: NSWindowController, NSWindo
             if model.thumbnail !== session.picture { model.thumbnail = session.picture }
             return
         }
+        if !document.redactedRects.isEmpty { model.thumbnail = nil }
         let base = session.base
         thumbnailTask = Task { [weak self] in
             guard let thumb = await Self.renderThumbnail(document, base: base) else { return }
-            guard !Task.isCancelled, let self, self.session.document == document else { return }
+            guard !Task.isCancelled, let self, self.session.documentRevision == revision else { return }
             self.model.thumbnail = thumb
         }
     }
 
     @concurrent
     private static func renderThumbnail(_ document: AnnotationDocument, base: CGImage) async -> CGImage? {
-        guard let image = AnnotationRenderer.flatten(document, base: base) else { return nil }
-        return scaledThumbnail(from: image)
-    }
-
-    nonisolated private static func scaledThumbnail(from image: CGImage) -> CGImage {
-        let maxSide: CGFloat = 128
-        let width = CGFloat(image.width)
-        let height = CGFloat(image.height)
-        let longest = max(width, height)
-        guard longest > maxSide, width > 0, height > 0 else { return image }
-        let factor = maxSide / longest
-        let targetWidth = max(1, Int((width * factor).rounded()))
-        let targetHeight = max(1, Int((height * factor).rounded()))
-        let space = image.colorSpace.flatMap { $0.model == .rgb ? $0 : nil } ?? CGColorSpace(name: CGColorSpace.sRGB)!
-        guard let context = CGContext(
-            data: nil, width: targetWidth, height: targetHeight, bitsPerComponent: 8, bytesPerRow: 0, space: space,
-            bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
-        ) else { return image }
-        context.interpolationQuality = .high
-        context.draw(image, in: CGRect(x: 0, y: 0, width: targetWidth, height: targetHeight))
-        return context.makeImage() ?? image
+        guard !Task.isCancelled else { return nil }
+        return AnnotationRenderer.flatten(document, base: base, maximumSide: 128)
     }
 
     /// Returns a file URL reflecting the latest edits for Share / Upload: History captures keep edits first;
     /// external projects render to their cached preview PNG without silently overwriting the `.ohmyshot` file on disk.
     private func prepareFileForHandOver(applyFormat: Bool) async -> URL? {
-        if confirmsSaveOnClose {
-            guard let fileURL else { return nil }
-            if session.hasUnkeptChanges {
-                guard let rendered = await render() else { return nil }
-                do {
-                    try rendered.png.write(to: fileURL, options: .atomic)
-                    model.thumbnail = Self.scaledThumbnail(from: rendered.image)
-                } catch {
-                    return nil
-                }
+        if !confirmsSaveOnClose { return handOver(await exportAndKeep(), applyFormat: applyFormat) }
+        for _ in 0..<3 {
+            guard !didClose, !Task.isCancelled else { return nil }
+            let document = session.document
+            if !previewMatches(document) {
+                guard let rendered = await render(document) else { return nil }
+                guard session.document == document else { continue }
+                guard !didClose, !Task.isCancelled, writePreview(rendered) else { return nil }
             }
-            return applyFormat ? actions.fileToHandOver(fileURL) : fileURL
+            return handOver(projectSnapshot(), applyFormat: applyFormat)
         }
-        guard let file = await exportAndKeep() else { return nil }
+        return nil
+    }
+
+    private func handOver(_ file: URL?, applyFormat: Bool) -> URL? {
+        guard let file else { return nil }
         return applyFormat ? actions.fileToHandOver(file) : file
     }
 
@@ -802,8 +802,39 @@ public final class AnnotationEditorWindowController: NSWindowController, NSWindo
         let png: Data
     }
 
-    private func render() async -> RenderedCapture? {
-        let document = session.document
+    private func previewMatches(_ document: AnnotationDocument) -> Bool {
+        guard previewDocument == document, let fileURL else { return false }
+        return FileManager.default.fileExists(atPath: fileURL.path(percentEncoded: false))
+    }
+
+    private func writePreview(_ rendered: RenderedCapture) -> Bool {
+        previewDocument = nil
+        guard let fileURL, (try? rendered.png.write(to: fileURL, options: .atomic)) != nil else { return false }
+        previewDocument = rendered.document
+        return true
+    }
+
+    private func projectSnapshot() -> URL? {
+        guard let fileURL else { return nil }
+        let directory = fileURL.deletingLastPathComponent().appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        let snapshot = directory.appending(path: fileURL.lastPathComponent)
+        do {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+            try FileManager.default.copyItem(at: fileURL, to: snapshot)
+        } catch {
+            try? FileManager.default.removeItem(at: directory)
+            return nil
+        }
+        return snapshot
+    }
+
+    private func renderNow(_ document: AnnotationDocument) -> RenderedCapture? {
+        guard let image = AnnotationRenderer.flatten(document, base: session.base),
+              let png = try? ImageExporter.encoded(image, as: .png, pixelsPerPoint: Double(document.scale)) else { return nil }
+        return RenderedCapture(document: document, image: image, png: png)
+    }
+
+    private func render(_ document: AnnotationDocument) async -> RenderedCapture? {
         guard let image = await AnnotationRenderer.render(document, base: session.base),
               let png = try? await ImageExporter.encode(image, as: .png, pixelsPerPoint: Double(document.scale)) else { return nil }
         return RenderedCapture(document: document, image: image, png: png)
@@ -812,18 +843,36 @@ public final class AnnotationEditorWindowController: NSWindowController, NSWindo
     /// Renders and keeps the current edits; the capture's file, unchanged when there was nothing to keep, or nil
     /// when they could not be kept.
     private func exportAndKeep() async -> URL? {
-        guard session.hasUnkeptChanges else { return fileURL }
-        guard let rendered = await render() else { return nil }
-        return keep(rendered)
+        let document = session.document
+        return await orderedKeep { [self] sequence in
+            guard session.keptDocument != document else { return fileURL }
+            guard let rendered = await render(document) else { return nil }
+            return keep(rendered, sequence: sequence)
+        }.value
     }
 
-    private func keep(_ rendered: RenderedCapture) -> URL? {
+    private func orderedKeep<Value: Sendable>(_ operation: @escaping @MainActor (UInt64) async -> Value) -> Task<Value, Never> {
+        let previous = pendingKeep
+        keepSequence &+= 1
+        let sequence = keepSequence
+        let task = Task {
+            await previous?.value
+            defer { if keepSequence == sequence { pendingKeep = nil } }
+            return await operation(sequence)
+        }
+        pendingKeep = Task { _ = await task.value }
+        return task
+    }
+
+    private func keep(_ rendered: RenderedCapture, sequence: UInt64? = nil) -> URL? {
         guard !didClose else { return nil }
-        guard session.hasUnkeptChanges else { return fileURL }
+        guard session.keptDocument != rendered.document else { return fileURL }
+        if let sequence, sequence <= supersededKeepsThrough { return nil }
+        previewDocument = nil
         guard let url = actions.keep(rendered.document, rendered.png, rendered.image) else { return nil }
         fileURL = url
-        model.thumbnail = Self.scaledThumbnail(from: rendered.image)
-        if session.document == rendered.document { session.markKept() }
+        if confirmsSaveOnClose { previewDocument = rendered.document }
+        session.markKept(rendered.document)
         return url
     }
 
@@ -1202,7 +1251,13 @@ final class DragOutView: NSView, NSDraggingSource, CaptureDragSource {
         mouseDownPoint = nil
         guard let url = prepare?() else { return }
         let item = NSDraggingItem(pasteboardWriter: url as NSURL)
-        let image = thumbnail.map { NSImage(cgImage: $0, size: bounds.size) } ?? NSImage()
+        let preview = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary).flatMap {
+            CGImageSourceCreateThumbnailAtIndex($0, 0, [
+                kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceThumbnailMaxPixelSize: 128,
+            ] as CFDictionary)
+        }
+        let image = preview.map { NSImage(cgImage: $0, size: bounds.size) } ?? NSImage()
         item.setDraggingFrame(bounds, contents: image)
         beginDraggingSession(with: [item], event: event, source: self)
     }

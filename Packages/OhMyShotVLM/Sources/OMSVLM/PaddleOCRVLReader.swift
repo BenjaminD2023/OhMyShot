@@ -24,6 +24,20 @@ public final class PaddleOCRVLReader {
         public var ending: PaddleOCRVL.Ending
     }
 
+    public static let handwritingMaxDimension = 1344
+    public static let handwritingMaxTokens = 512
+    public static let handwritingTimeLimit: Duration = .seconds(20)
+
+    static func tokenLimit(for task: Task, requested: Int) -> Int {
+        max(0, task == .ocr ? min(requested, handwritingMaxTokens) : requested)
+    }
+
+    private static func deadline(for task: Task, requested: ContinuousClock.Instant?) -> ContinuousClock.Instant? {
+        guard task == .ocr else { return requested }
+        let limit = ContinuousClock.now + handwritingTimeLimit
+        return min(requested ?? limit, limit)
+    }
+
     public enum Failure: Error {
         case noPrompt(Task)
         case unreadableImage
@@ -53,8 +67,9 @@ public final class PaddleOCRVLReader {
     /// `image` read as `task`, up to `maximum` tokens or until `deadline`.
     public func read(_ image: CGImage, task: Task, maximum: Int = 2048, deadline: ContinuousClock.Instant? = nil) throws -> Reading {
         guard let prompt = prompts[task.rawValue] else { throw Failure.noPrompt(task) }
-        let picture = try PaddleOCRVLPicture(image)
-        let (tokens, ending) = model.read(picture, prompt: prompt, maximum: maximum) {
+        let deadline = Self.deadline(for: task, requested: deadline)
+        let picture = try PaddleOCRVLPicture(image, maximumDimension: task == .ocr ? Self.handwritingMaxDimension : nil)
+        let (tokens, ending) = model.read(picture, prompt: prompt, maximum: Self.tokenLimit(for: task, requested: maximum), detectsRepetition: task == .ocr) {
             deadline.map { ContinuousClock.now >= $0 } ?? false
         }
         Memory.clearCache()
@@ -79,9 +94,25 @@ public final class PaddleOCRVLReader {
 
     /// The picture in `file` read as `task`.
     public func read(fileAt file: URL, task: Task, maximum: Int = 2048, deadline: ContinuousClock.Instant? = nil) throws -> Reading {
-        guard let source = CGImageSourceCreateWithURL(file as CFURL, nil),
-              let image = CGImageSourceCreateImageAtIndex(source, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary)
-        else { throw Failure.unreadableImage }
+        let deadline = Self.deadline(for: task, requested: deadline)
+        let image = try Self.image(at: file, task: task)
         return try read(image, task: task, maximum: maximum, deadline: deadline)
+    }
+
+    static func image(at file: URL, task: Task) throws -> CGImage {
+        guard let source = CGImageSourceCreateWithURL(file as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary) else { throw Failure.unreadableImage }
+        let image: CGImage?
+        if task == .ocr {
+            image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceThumbnailMaxPixelSize: handwritingMaxDimension,
+                kCGImageSourceShouldCacheImmediately: true,
+            ] as CFDictionary)
+        } else {
+            image = CGImageSourceCreateImageAtIndex(source, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary)
+        }
+        guard let image else { throw Failure.unreadableImage }
+        return image
     }
 }

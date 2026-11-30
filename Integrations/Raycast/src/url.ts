@@ -41,22 +41,25 @@ export function translateAreaURL(scheme: string, region: RegionParameters = {}):
   return commandURL(scheme, "translate-area", regionQuery(region));
 }
 
-export function pickColorURL(scheme: string): string {
-  return commandURL(scheme, "pick-color");
+function withoutParameters(command: string): (scheme: string) => string {
+  return (scheme) => commandURL(scheme, command);
 }
 
-export function measureURL(scheme: string): string {
-  return commandURL(scheme, "measure");
+export const captureFormulaURL = withoutParameters("capture-formula");
+
+export function runPresetURL(scheme: string, preset: string): string {
+  const value = preset.trim();
+  if (!value) throw new Error("Enter a preset name or UUID.");
+  const isUUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value);
+  return commandURL(scheme, "run-preset", isUUID ? { id: value } : { name: value });
 }
 
-export function drawOnScreenURL(scheme: string): string {
-  return commandURL(scheme, "draw-on-screen");
-}
+export const pickColorURL = withoutParameters("pick-color");
 
-export function screenGuidesURL(scheme: string): string {
-  return commandURL(scheme, "screen-guides");
-}
+export const measureURL = withoutParameters("measure");
 
-export function saveReplayURL(scheme: string): string {
-  return commandURL(scheme, "save-replay");
-}
+export const drawOnScreenURL = withoutParameters("draw-on-screen");
+
+export const screenGuidesURL = withoutParameters("screen-guides");
+
+export const saveReplayURL = withoutParameters("save-replay");

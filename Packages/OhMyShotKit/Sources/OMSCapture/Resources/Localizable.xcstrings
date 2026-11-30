@@ -109,6 +109,46 @@
         }
       }
     },
+    "%lld by %lld pixels" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld by %2$lld pixels"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld por %2$lld píxeles"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld par %2$lld pixels"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld × %2$lldピクセル"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld × %2$lld 像素"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld × %2$lld 像素"
+          }
+        }
+      }
+    },
     "%lld seconds" : {
       "localizations" : {
         "es" : {
@@ -2397,6 +2437,7 @@
       }
     },
     "Click a window to capture it (W or Space)" : {
+      "extractionState" : "stale",
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -2870,6 +2911,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已取消倒數"
+          }
+        }
+      }
+    },
+    "Crosshair at %lld, %lld pixels from the top left." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Crosshair at %1$lld, %2$lld pixels from the top left."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Retícula en %1$lld, %2$lld píxeles desde la esquina superior izquierda."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Réticule à %1$lld, %2$lld pixels depuis le coin supérieur gauche."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "十字カーソルは左上から%1$lld、%2$lldピクセルの位置にあります。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "十字准星位于距左上角 %1$lld, %2$lld 像素处。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "十字準星位於距左上角 %1$lld, %2$lld 像素處。"
           }
         }
       }
@@ -3588,6 +3669,40 @@
         }
       }
     },
+    "First corner set. Use the arrows to extend the other corner, then press Return." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Primera esquina fijada. Usa las flechas para extender la otra esquina y luego pulsa Retorno."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Premier coin défini. Utilisez les flèches pour étendre l’autre coin, puis appuyez sur Retour."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最初の角を設定しました。矢印キーでもう一方の角を広げ、Returnキーを押します。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已设定第一个角。使用方向键拉出另一角，然后按 Return 确认。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已設定第一個角。使用方向鍵拉出另一角，然後按 Return 確認。"
+          }
+        }
+      }
+    },
     "Fitted to what’s inside: %@" : {
       "comment" : "VoiceOver announcement after B fits a capture area to its content. The argument is the new size in pixels, such as 640 × 480.",
       "localizations" : {
@@ -4167,6 +4282,40 @@
         }
       }
     },
+    "Make both sides at least %lld pixels long, then press Return." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Haz que ambos lados midan al menos %lld píxeles y luego pulsa Retorno."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Donnez aux deux côtés au moins %lld pixels, puis appuyez sur Retour."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "両辺を%lldピクセル以上にしてからReturnキーを押してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请使两条边长度均不少于 %lld 像素，然后按 Return。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請使兩條邊長度均不少於 %lld 像素，然後按 Return。"
+          }
+        }
+      }
+    },
     "Measure" : {
       "localizations" : {
         "es" : {
@@ -4401,6 +4550,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "鏡像"
+          }
+        }
+      }
+    },
+    "Move the other corner until the area has both width and height." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mueve la otra esquina hasta que el área tenga ancho y alto."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Déplacez l’autre coin jusqu’à ce que la zone ait une largeur et une hauteur."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "幅と高さの両方ができるまでもう一方の角を動かしてください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请移动另一角，使选区同时具备宽度和高度。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請移動另一角，使選取區域同時具備寬度與高度。"
           }
         }
       }
@@ -4742,6 +4925,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "開啟視窗選擇器（W）"
+          }
+        }
+      }
+    },
+    "Option-Return keeps the box exactly as drawn. Return again copies the measurement and closes." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opción-Retorno mantiene el recuadro exactamente como se dibujó. Pulsa Retorno de nuevo para copiar la medida y cerrar."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Option-Retour conserve le cadre tel quel. Appuyez à nouveau sur Retour pour copier la mesure et fermer."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Option-Returnで描いた通りの枠を保持します。もう一度Returnを押すと測定値をコピーして閉じます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按 Option-Return 保持所画选框不变；再次按 Return 复制测量结果并关闭。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按 Option-Return 保持所繪框線不變；再次按 Return 複製測量結果並關閉。"
           }
         }
       }
@@ -6552,40 +6769,6 @@
         }
       }
     },
-    "Select on Screen" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Seleccionar en pantalla"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sélectionner à l’écran"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "画面上で選択"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在屏幕上选择"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在螢幕上選取"
-          }
-        }
-      }
-    },
     "Select a window on screen (W)" : {
       "localizations" : {
         "es" : {
@@ -6616,6 +6799,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "在螢幕上選擇視窗 (W)"
+          }
+        }
+      }
+    },
+    "Select on Screen" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seleccionar en pantalla"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sélectionner à l’écran"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "画面上で選択"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在屏幕上选择"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在螢幕上選取"
           }
         }
       }
@@ -6689,6 +6906,7 @@
       }
     },
     "Selection cleared. Drag over an area, or press Space to choose a window." : {
+      "extractionState" : "stale",
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -7808,6 +8026,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "上傳"
+          }
+        }
+      }
+    },
+    "Use the arrow keys to move to the first corner, then press Shift-Return to set it. Use the arrows to extend the other corner one pixel, ten with Shift, then press Return to confirm." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usa las flechas para ir a la primera esquina y pulsa Mayúsculas-Retorno para fijarla. Usa las flechas para extender la otra esquina un píxel (diez con Mayúsculas) y pulsa Retorno para confirmar."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Utilisez les flèches pour aller au premier coin, puis appuyez sur Maj-Retour pour le fixer. Utilisez les flèches pour étendre l’autre coin d’un pixel (dix avec Maj), puis appuyez sur Retour pour confirmer."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "矢印キーで最初の角へ移動し、Shift-Returnで固定します。矢印キーで1ピクセル（Shift併用で10ピクセル）ずつもう一方の角を広げ、Returnで確定します。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用方向键移至第一个角，按 Shift-Return 固定；再用方向键逐像素（按住 Shift 为 10 像素）拉出另一角，按 Return 确认。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用方向鍵移至第一個角，按 Shift-Return 固定；再用方向鍵逐像素（按住 Shift 為 10 像素）拉出另一角，按 Return 確認。"
           }
         }
       }

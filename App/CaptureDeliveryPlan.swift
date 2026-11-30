@@ -26,7 +26,7 @@ struct CaptureDeliveryPlan {
         settings: SettingsStore,
         defaultProfile: ScreenshotFiles.OutputProfile
     ) -> CaptureDeliveryPlan {
-        if let options = request.followUp.options, request.followUp.action == nil, options.annotate != .inPlace {
+        if let options = request.followUp.options {
             return resolveCustom(request, options: options)
         }
         return resolveStandard(request, settings: settings, defaultProfile: defaultProfile)
@@ -34,13 +34,13 @@ struct CaptureDeliveryPlan {
 
     private static func resolveCustom(_ request: Request, options: ResolvedCaptureOptions) -> CaptureDeliveryPlan {
         let profile = ScreenshotFiles.OutputProfile(output: options.output, clipboardFormat: options.clipboardFormat)
-        let copies = request.copiesToClipboard && (request.copy == .always || (request.copy == .asSet && options.copies))
+        let action = request.followUp.action
         return CaptureDeliveryPlan(
-            copies: copies,
-            saves: request.savesCopy || options.saves,
-            uploads: options.uploads,
-            opensEditor: options.annotate == .editor,
-            pins: options.pins,
+            copies: resolvesCopy(action == .copy ? .always : request.copy, allowed: request.copiesToClipboard, defaultCopy: options.copies),
+            saves: request.savesCopy || options.saves || action == .save,
+            uploads: options.uploads || action == .upload,
+            opensEditor: options.annotate == .editor || action == .annotate,
+            pins: options.pins || action == .pin,
             carded: request.showsCard && options.showsQuickAccess,
             showsQuickAccessOverride: options.showsQuickAccess,
             profile: profile,
@@ -54,9 +54,6 @@ struct CaptureDeliveryPlan {
         defaultProfile: ScreenshotFiles.OutputProfile
     ) -> CaptureDeliveryPlan {
         let action = request.followUp.action
-        let profile = request.followUp.options.map {
-            ScreenshotFiles.OutputProfile(output: $0.output, clipboardFormat: $0.clipboardFormat)
-        } ?? defaultProfile
         let carded = request.showsCard && action != .annotate && action != .pin
         let copying = effectiveCopyMode(action: action, requested: request.copy, copyLinkAfterUpload: settings.copyLinkAfterUpload)
         return CaptureDeliveryPlan(
@@ -67,8 +64,8 @@ struct CaptureDeliveryPlan {
             pins: action == .pin,
             carded: carded,
             showsQuickAccessOverride: nil,
-            profile: profile,
-            hasCustomProfile: request.followUp.options != nil
+            profile: defaultProfile,
+            hasCustomProfile: false
         )
     }
 

@@ -318,17 +318,27 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
         if dependencies.acknowledgments == nil {
             hidden.insert(String(localized: "Acknowledgments", bundle: .module))
         }
-        let hasDestination = !dependencies.destinations.destinations.isEmpty
+        let hasDestination = dependencies.destinations.defaultDestination != nil
+        if !hasDestination { hidden.insert(String(localized: "Upload", bundle: .module)) }
+        hidden.formUnion(hiddenShortcutTitles(for: dependencies, hasDestination: hasDestination))
+        return hidden
+    }
+
+    private static func hiddenShortcutTitles(for dependencies: SettingsDependencies, hasDestination: Bool) -> Set<String> {
         let hasFormulaPack = dependencies.modelPacks?.installedFolder(of: ModelPackCatalog.ppFormulaNetPlusL) != nil
             && dependencies.settings.isModelPackEnabled(ModelPackCatalog.ppFormulaNetPlusL.id)
+        var hidden = Set<String>()
         for shortcut in CaptureShortcut.allCases where shortcut.isAvailable {
-            let shown = (!shortcut.needsUploadDestination || hasDestination || KeyboardShortcuts.getShortcut(for: shortcut.name) != nil)
-                && (!shortcut.needsFormulaPack || hasFormulaPack || KeyboardShortcuts.getShortcut(for: shortcut.name) != nil)
-            if !shown {
+            if !shows(shortcut, hasDestination: hasDestination, hasFormulaPack: hasFormulaPack) {
                 hidden.insert(shortcut.title)
             }
         }
         return hidden
+    }
+
+    private static func shows(_ shortcut: CaptureShortcut, hasDestination: Bool, hasFormulaPack: Bool) -> Bool {
+        (!shortcut.needsUploadDestination || hasDestination || KeyboardShortcuts.getShortcut(for: shortcut.name) != nil)
+            && (!shortcut.needsFormulaPack || hasFormulaPack || KeyboardShortcuts.getShortcut(for: shortcut.name) != nil)
     }
 
     private static func makeContent(

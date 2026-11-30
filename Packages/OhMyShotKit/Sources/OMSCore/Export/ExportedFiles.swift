@@ -71,6 +71,83 @@ public enum ExportedFiles {
 
     // MARK: Handing over
 
+    /// An independent, disposable file for an editable or deferred consumer, never the original or a reusable export.
+    public static func disposableCopy(of source: URL, in folder: URL = standardFolder) throws -> URL {
+        let manager = FileManager.default, original = try regularFile(at: source)
+        let directory = folder.appending(path: "Handoffs", directoryHint: .isDirectory).appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        try manager.createDirectory(at: directory, withIntermediateDirectories: true)
+        do {
+            let copy = directory.appending(path: source.lastPathComponent)
+            try manager.copyItem(at: original, to: copy)
+            try manager.setAttributes([.modificationDate: Date.now], ofItemAtPath: copy.path(percentEncoded: false))
+            return copy
+        } catch {
+            try? manager.removeItem(at: directory)
+            throw error
+        }
+    }
+
+    /// A revision-keyed staged copy of `source`, reused while `source` stays unchanged so off-main
+    /// pre-staging makes later drags and shares instant without blocking the main thread.
+    public static func stagedCopy(of source: URL, in folder: URL = standardFolder) throws -> URL {
+        let original = try regularFile(at: source)
+        let directory = folder
+            .appending(path: "Handoffs", directoryHint: .isDirectory)
+            .appending(path: Self.tag(of: original), directoryHint: .isDirectory)
+        for _ in 0..<3 {
+            let rev = try revision(of: original)
+            let destination = directory.appending(path: rev, directoryHint: .isDirectory).appending(path: source.lastPathComponent)
+            if reused(destination) { return destination }
+            if try publishStagedCopy(from: original, to: destination, expectedRevision: rev) { return destination }
+        }
+        throw CocoaError(.fileReadUnknown)
+    }
+
+    @concurrent
+    public static func stagedCopyOffMain(of source: URL, in folder: URL = standardFolder) async throws -> URL {
+        try stagedCopy(of: source, in: folder)
+    }
+
+    private static func regularFile(at source: URL) throws -> URL {
+        let original = source.resolvingSymlinksInPath()
+        guard source.isFileURL, try original.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else {
+            throw CocoaError(.fileReadUnknown)
+        }
+        return original
+    }
+
+    private static func publishStagedCopy(from original: URL, to destination: URL, expectedRevision: String) throws -> Bool {
+        let manager = FileManager.default
+        let parent = destination.deletingLastPathComponent()
+        try manager.createDirectory(at: parent, withIntermediateDirectories: true)
+        let temp = parent.appending(path: ".\(UUID().uuidString).tmp")
+        do {
+            try manager.copyItem(at: original, to: temp)
+            guard try revision(of: original) == expectedRevision else {
+                try? manager.removeItem(at: temp)
+                return false
+            }
+            return try commitStagedCopy(temp, to: destination)
+        } catch {
+            try? manager.removeItem(at: temp)
+            throw error
+        }
+    }
+
+    private static func commitStagedCopy(_ temp: URL, to destination: URL) throws -> Bool {
+        let manager = FileManager.default
+        let destinationPath = destination.path(percentEncoded: false)
+        do {
+            try manager.moveItem(at: temp, to: destination)
+            try? manager.setAttributes([.modificationDate: Date.now], ofItemAtPath: destinationPath)
+            return true
+        } catch {
+            try? manager.removeItem(at: temp)
+            if manager.fileExists(atPath: destinationPath) { return true }
+            throw error
+        }
+    }
+
     /// The file to hand over for the capture at `source`, as `file(for:…)` makes it, or why the copy Settings ask for
     /// could not be made. The capture itself goes only when nothing is asked of it, never in place of a copy that failed:
     /// one asked for with a watermark, in another format, at 1×, in sRGB, or with a border must not leave without them.

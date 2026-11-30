@@ -49,6 +49,7 @@ public struct SelectionModel: Equatable, Sendable {
     /// How far the arrow keys have moved the dragged corner from the pointer. The corner stays that far from it
     /// for the rest of the drag, so a nudge is not thrown away by the pointer's next move.
     public private(set) var cornerOffset = CGVector.zero
+    private(set) var usesKeyboard = false
     /// The edges of `rect` that snapped to text, for the overlay to mark.
     public private(set) var snappedEdges: TextSnap.Edges = []
     /// Unsnapped was asked for during this drag: its edges stay where the pointer puts them until the next one.
@@ -61,12 +62,17 @@ public struct SelectionModel: Equatable, Sendable {
     }
 
     public mutating func begin(at point: CGPoint) {
+        begin(at: point, usingKeyboard: false)
+    }
+
+    mutating func begin(at point: CGPoint, usingKeyboard: Bool) {
         anchor = snapped(clamped(point))
         rect = nil
-        pointer = point
+        usesKeyboard = usingKeyboard
+        pointer = usingKeyboard ? anchor : point
         cornerOffset = .zero
         snappedEdges = []
-        placedFreely = false
+        placedFreely = usingKeyboard
     }
 
     /// Drags the selection out to `point`. With `snapping`, edges near the blocks of text it knows move to
@@ -205,6 +211,7 @@ public struct SelectionModel: Equatable, Sendable {
         anchor = nil
         rect = nil
         pointer = nil
+        usesKeyboard = false
         cornerOffset = .zero
         snappedEdges = []
     }
@@ -217,7 +224,8 @@ public struct SelectionModel: Equatable, Sendable {
 
     /// Too small to be a deliberate selection (a click, not a drag).
     public var isTooSmall: Bool {
-        Self.isClick(pixelSize)
+        let size = pixelSize
+        return usesKeyboard ? size.width == 0 || size.height == 0 : Self.isClick(size)
     }
 
     private func scale(for rect: CGRect?, fallbackPoint: CGPoint? = nil) -> CGFloat {

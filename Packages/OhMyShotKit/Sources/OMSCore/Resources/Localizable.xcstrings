@@ -3624,6 +3624,40 @@
         }
       }
     },
+    "Test image uploaded, but couldn’t be removed: %@" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se subió la imagen de prueba, pero no se pudo eliminar: %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’image de test a été téléversée, mais n’a pas pu être supprimée : %@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "テスト画像はアップロードされましたが、削除できませんでした：%@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "测试图片已上传，但无法清理：%@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "測試圖片已上傳，但無法清除：%@"
+          }
+        }
+      }
+    },
     "The API key is missing from the Keychain. Open the model in Settings › Text and enter it again." : {
       "localizations" : {
         "es" : {
@@ -3999,6 +4033,40 @@
         }
       }
     },
+    "The installed model pack couldn’t be loaded. Repair it to check and replace its files." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo cargar el paquete de modelos instalado. Repáralo para comprobar y reemplazar sus archivos."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible de charger le pack de modèles installé. Réparez-le pour vérifier et remplacer ses fichiers."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "インストール済みのモデルパックを読み込めませんでした。修復してファイルを確認・置換してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法加载已安装的模型包。请执行修复以校验并替换其文件。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法載入已安裝的模型包。請執行修復以驗證並替換其檔案。"
+          }
+        }
+      }
+    },
     "The model declined to read this picture." : {
       "localizations" : {
         "es" : {
@@ -4029,6 +4097,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "模型拒絕讀取這張圖片。"
+          }
+        }
+      }
+    },
+    "The original storage location can’t be verified. No file was deleted." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se puede verificar la ubicación de almacenamiento original. No se eliminó ningún archivo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible de vérifier l’emplacement de stockage d’origine. Aucun fichier n’a été supprimé."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "元の保存先を確認できません。ファイルは削除されませんでした。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法验证原存储位置，未删除任何文件。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法驗證原儲存位置，未刪除任何檔案。"
           }
         }
       }
@@ -4239,6 +4341,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "伺服器不接受此憑證。"
+          }
+        }
+      }
+    },
+    "The server didn’t confirm deletion at the original address." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El servidor no confirmó la eliminación en la dirección original."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le serveur n’a pas confirmé la suppression à l’adresse d’origine."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サーバーは元のアドレスでの削除を確認しませんでした。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "服务器未确认已在原地址删除该文件。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "伺服器未確認已在原位址刪除該檔案。"
           }
         }
       }

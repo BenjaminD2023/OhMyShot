@@ -62,6 +62,20 @@ struct MeasureOverlayTests {
         try #require(!overlay.isFindingEdges, "Synthetic selection edge detection did not finish")
     }
 
+    @Test func keyboardCornersReachTheLastPixelWithoutLeavingTheDisplay() throws {
+        let overlay = try overlay(scale: 2)
+        defer { overlay.clear() }
+        overlay.unit = .pixels
+        overlay.beginBox(at: CGPoint(x: 99.6, y: 59.7), usingKeyboard: true)
+        let edge = CGPoint(x: 99.75, y: 59.75)
+        #expect(overlay.nudgeKeyboardBox(by: CGVector(dx: 10, dy: -10)) == edge)
+        #expect(overlay.nudgeKeyboardBox(by: CGVector(dx: 1, dy: -1)) == edge)
+        #expect(overlay.measurement == "1 × 1 px")
+        overlay.endBox(snapping: false)
+        #expect(!overlay.isKeyboardFraming && overlay.imprint?.measurement.shape == .box(CGRect(x: 199, y: 0, width: 1, height: 1)))
+        #expect(overlay.nudgeKeyboardBox(by: CGVector(dx: -1, dy: 1)) == nil)
+    }
+
     @Test func largeSelectionsFinishInTheBackgroundAndApplyTheirBounds() async throws {
         let overlay = try overlay(scale: 1, size: CGSize(width: 800, height: 600))
         defer { overlay.clear() }

@@ -69,19 +69,28 @@ public final class UploadCenter {
         return begin(captureID, Request(fileURL: fileURL, originalName: originalName, destinationID: destination.id, finished: finished), destination)
     }
 
+    public func canRetry(captureID: UUID) -> Bool {
+        entries[captureID].flatMap(retryDestination) != nil
+    }
+
+    private func retryDestination(_ entry: Entry) -> UploadDestination? {
+        guard case .failed = entry.job.state, let current = store.destination(id: entry.request.destinationID) else { return nil }
+        if let identity = entry.job.destination.storageIdentity { return current.storageIdentity == identity ? current : nil }
+        return current.configuration == entry.job.destination.configuration ? current : nil
+    }
+
     /// Runs a failed upload again, to the same destination, as a new job.
     @discardableResult
     public func retry(captureID: UUID) -> Bool {
         guard
-            let entry = entries[captureID], case .failed = entry.job.state,
-            let destination = store.destination(id: entry.request.destinationID)
+            let entry = entries[captureID], let destination = retryDestination(entry)
         else { return false }
-        return begin(captureID, entry.request, destination)
+        return begin(captureID, entry.request, destination, multipartSource: entry.job.multipartSource)
     }
 
-    private func begin(_ captureID: UUID, _ request: Request, _ destination: UploadDestination) -> Bool {
+    private func begin(_ captureID: UUID, _ request: Request, _ destination: UploadDestination, multipartSource: MultipartSource = MultipartSource()) -> Bool {
         if let running = entries[captureID], !running.job.state.isFinal { return false }
-        let job = UploadJob(fileURL: request.fileURL, destination: destination, originalName: request.originalName, uploader: uploader)
+        let job = UploadJob(fileURL: request.fileURL, destination: destination, originalName: request.originalName, uploader: uploader, multipartSource: multipartSource)
         entries[captureID] = Entry(job: job, request: request, observer: nil)
         job.start()
         entries[captureID]?.observer = Task { [weak self] in
@@ -160,7 +169,13 @@ public final class UploadCenter {
 
     /// Stops a capture's upload.
     public func cancel(captureID: UUID) {
-        entries[captureID]?.job.cancel()
+        guard let entry = entries[captureID] else { return }
+        if case .failed = entry.job.state {
+            entries[captureID] = nil
+            onChange?(captureID, nil, entry.job.destination.name)
+        } else {
+            entry.job.cancel()
+        }
     }
 
     /// Stops every upload and waits until the transfers have, so their temporary files are gone.

@@ -58,6 +58,23 @@ public final class TextRecognitionWindowController: NSWindowController, NSWindow
         }
     }
 
+    public nonisolated struct RecognizedElements: Sendable {
+        public let formulas: [FormulaMerge.Formula]
+        public let visionTables: [OCRTable]?
+        public let tableMerge: TableMerge.Merged?
+        public let translationLines: [OCRLine]
+
+        public init(
+            formulas: [FormulaMerge.Formula] = [], visionTables: [OCRTable]? = nil,
+            tableMerge: TableMerge.Merged? = nil, translationLines: [OCRLine]
+        ) {
+            self.formulas = formulas
+            self.visionTables = visionTables
+            self.tableMerge = tableMerge
+            self.translationLines = translationLines
+        }
+    }
+
     /// The cloud model the person set up, and how a picture is read with it (L4, Docs/ocr.md › Cloud models). The
     /// toolbar's Read with sends the picture shown; with "every picture" on in Settings, each picture is read with it
     /// as it opens. With no model set up, the panel never mentions it.
@@ -98,6 +115,16 @@ public final class TextRecognitionWindowController: NSWindowController, NSWindow
     public var freshSecondReadingRefiner: (() -> (@Sendable (CGImage, [OCRLine]) async -> [OCRLine])?)? {
         get { model.freshSecondReadingRefiner }
         set { model.freshSecondReadingRefiner = newValue }
+    }
+
+    public var freshElements: (() -> Elements?)? {
+        get { model.freshElements }
+        set { model.freshElements = newValue }
+    }
+
+    public var localHandwritingReader: (@Sendable (CGImage) async throws -> String)? {
+        get { model.localHandwritingReader }
+        set { model.localHandwritingReader = newValue }
     }
 
     /// Returns the delimiter used to wrap copied LaTeX formulas.
@@ -149,11 +176,13 @@ public final class TextRecognitionWindowController: NSWindowController, NSWindow
     public func show(
         image: CGImage, scale: CGFloat, source: String, translating: Bool = false, elements: Elements? = nil,
         secondReadingRefiner: (@Sendable (CGImage, [OCRLine]) async -> [OCRLine])? = nil,
+        seededCloudReading: CloudReading? = nil, allowsCloud: Bool = true, recognizedElements: RecognizedElements? = nil,
         analyze: @escaping @Sendable (CGImage) async throws -> TextAnalysis
     ) {
         if model.load(
             image: image, scale: scale, analyze: analyze, elements: elements,
-            secondReadingRefiner: secondReadingRefiner
+            secondReadingRefiner: secondReadingRefiner, seededCloudReading: seededCloudReading,
+            allowsCloud: allowsCloud, recognizedElements: recognizedElements
         ) {
             if translating { model.translates = true }
             present(source: source)
@@ -172,11 +201,11 @@ public final class TextRecognitionWindowController: NSWindowController, NSWindow
     /// Shows why there is nothing to read.
     public func show(_ failure: OpenFailure, source: String) {
         model.fail(failure)
-        present(source: source)
+        present(source: model.image == nil ? source : nil)
     }
 
-    private func present(source: String) {
-        window?.subtitle = source
+    private func present(source: String?) {
+        if let source { window?.subtitle = source }
         if windowLease == nil {
             windowLease = ActiveResources.shared.acquire(.window)
         }
@@ -185,9 +214,7 @@ public final class TextRecognitionWindowController: NSWindowController, NSWindow
     }
 
     @objc public func paste(_ sender: Any?) {
-        if !model.pasteImage() {
-            NSSound.beep()
-        }
+        model.pasteImage()
     }
 
     public func windowWillClose(_ notification: Notification) {
@@ -236,9 +263,8 @@ private final class TextRecognitionWindow: NSWindow {
         let modifiers = event.modifierFlags.intersection([.command, .shift, .option, .control])
         if modifiers == .command,
            event.charactersIgnoringModifiers?.lowercased() == "v",
-           !(firstResponder is NSTextView),
-           PasteboardImage.mayHoldImage(.general),
-           onPasteImage?() == true {
+           !(firstResponder is NSTextView), let onPasteImage {
+            _ = onPasteImage()
             return true
         }
         return super.performKeyEquivalent(with: event)

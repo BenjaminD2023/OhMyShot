@@ -4,96 +4,6 @@ import OMSCore
 import OMSDesign
 import QuartzCore
 
-protocol OverlayViewDelegate: AnyObject {
-    /// A press in area mode, at a point in global space: a selection begins. The selection is the
-    /// controller's, shared by every display, since a drag may carry it onto another one.
-    func overlayView(_ view: OverlayView, didPressAt point: CGPoint)
-    /// The pointer dragged on, perhaps onto another display.
-    func overlayView(_ view: OverlayView, didDragTo point: CGPoint, modifiers: NSEvent.ModifierFlags)
-    /// The press ended; `modifiers` are the keys held then.
-    func overlayView(_ view: OverlayView, didReleaseWith modifiers: NSEvent.ModifierFlags)
-    /// Shift or Option changed; the key view hears it, wherever the drag is.
-    func overlayView(_ view: OverlayView, didChangeModifiers modifiers: NSEvent.ModifierFlags)
-    /// The pointer moved, wherever it is: the key panel hears every move, even over another display.
-    func overlayView(_ view: OverlayView, didMovePointerTo point: CGPoint)
-    /// Space went down: it moves a selection being dragged, or else switches modes.
-    func overlayView(_ view: OverlayView, didPressSpace isRepeat: Bool)
-    func overlayViewDidReleaseSpace(_ view: OverlayView)
-    /// The whole display, chosen with the All-In-One bar.
-    func overlayViewDidRequestDisplayCapture(_ view: OverlayView)
-    func overlayView(_ view: OverlayView, didSelect rect: CGRect, modifiers: NSEvent.ModifierFlags)
-    /// A part of a window chosen with the scroll wheel, in global points.
-    func overlayView(_ view: OverlayView, didSelectElement rect: CGRect, modifiers: NSEvent.ModifierFlags)
-    func overlayView(_ view: OverlayView, didSelectWindow target: WindowTarget, modifiers: NSEvent.ModifierFlags)
-    func overlayView(_ view: OverlayView, didSelectWindows targets: [WindowTarget], modifiers: NSEvent.ModifierFlags)
-    /// Multi-window selection changed on one display; the controller mirrors it across all displays.
-    func overlayView(_ view: OverlayView, didChangeSelectedWindows targets: [WindowTarget])
-    /// Keyboard cycling changed the hovered window; the controller mirrors it across all displays and moves focus.
-    func overlayView(_ view: OverlayView, didCycleWindow target: WindowTarget?)
-    func overlayView(_ view: OverlayView, cycleAutomaticWindowBackward backward: Bool) -> Bool
-    func overlayView(_ view: OverlayView, confirmAutomaticWindowWith modifiers: NSEvent.ModifierFlags) -> Bool
-    func overlayView(_ view: OverlayView, didSwitchTo mode: OverlayView.Mode)
-    func overlayViewDidRequestAutomaticSelection(_ view: OverlayView)
-    func overlayViewDidRequestWindowPicker(_ view: OverlayView)
-    func overlayViewDidCancel(_ view: OverlayView)
-    /// A color taken at a point in global space (a click, Return, or C), with the keys held then; `keyboard`
-    /// says it was a key, so what follows can take the keyboard too.
-    func overlayView(_ view: OverlayView, didPickColorAt point: CGPoint, modifiers: NSEvent.ModifierFlags, keyboard: Bool)
-    /// Tab cycled the color notation while picking a color.
-    func overlayView(_ view: OverlayView, didChangeColorFormat format: ColorFormat)
-    /// The arrow keys moved the crosshair by whole pixels, down positive: the corner being dragged, when an area is
-    /// being dragged out.
-    func overlayView(_ view: OverlayView, didNudge pixels: CGVector)
-    /// Tab: the area being chosen (or one around the crosshair) is framed for a size typed and a shape kept.
-    func overlayViewDidRequestSizing(_ view: OverlayView)
-    /// L: recalls the last captured area, framed to adjust or take again.
-    func overlayViewDidRequestLastArea(_ view: OverlayView)
-    /// Backspace or right-click during a drag: resets the current drag back to the crosshair without closing the overlay.
-    func overlayViewDidResetDrag(_ view: OverlayView)
-    /// The ruler's measurement, to copy; `ending` closes the overlay after it (Return).
-    func overlayView(_ view: OverlayView, didCopyMeasurement text: String, ending: Bool)
-    /// F: the display's frozen frame, to keep as a capture with the ruler's measurement on it as marks.
-    func overlayView(_ view: OverlayView, didCaptureMeasurement measurement: RulerMeasurement, of frame: CapturedFrame)
-    func overlayView(_ view: OverlayView, didChangeUnit unit: MeasureUnit)
-    func overlayView(_ view: OverlayView, didChangeTolerance tolerance: MeasureTolerance)
-    /// All-In-One's bar or keys chose what the next area is for: its text, a scrolling capture, or a recording.
-    func overlayView(_ view: OverlayView, didChooseMode choice: AllInOneChoice)
-    /// All-In-One's Measure (M): the overlay turns into Measure, on the screen as it is held.
-    func overlayViewDidRequestMeasure(_ view: OverlayView)
-    /// The user switched the temporary Self-Timer delay from the overlay's delay bar or keyboard shortcuts.
-    func overlayView(_ view: OverlayView, didChangeSelfTimerDelay seconds: Int)
-    /// ?: the keys of the overlay's purpose show by the edge of the display under the pointer, or go when they show.
-    func overlayViewDidToggleKeys(_ view: OverlayView)
-    /// A key other than ?: the keys go wherever they show. True when they showed.
-    func overlayViewDidPutKeysAway(_ view: OverlayView) -> Bool
-}
-
-extension OverlayViewDelegate {
-    func overlayViewDidRequestDisplayCapture(_ view: OverlayView) {
-        overlayView(view, didSelect: view.display.frame, modifiers: [])
-    }
-    func overlayView(_ view: OverlayView, didSelectElement rect: CGRect, modifiers: NSEvent.ModifierFlags) {
-        overlayView(view, didSelect: rect, modifiers: modifiers)
-    }
-    func overlayView(_ view: OverlayView, didSelectWindows targets: [WindowTarget], modifiers: NSEvent.ModifierFlags) {
-        if let first = targets.first {
-            overlayView(view, didSelectWindow: first, modifiers: modifiers)
-        }
-    }
-    func overlayView(_ view: OverlayView, didChangeSelectedWindows targets: [WindowTarget]) {}
-    func overlayView(_ view: OverlayView, didCycleWindow target: WindowTarget?) {}
-    func overlayView(_ view: OverlayView, cycleAutomaticWindowBackward backward: Bool) -> Bool { false }
-    func overlayView(_ view: OverlayView, confirmAutomaticWindowWith modifiers: NSEvent.ModifierFlags) -> Bool { false }
-    func overlayView(_ view: OverlayView, didChangeColorFormat format: ColorFormat) {}
-    func overlayViewDidRequestAutomaticSelection(_ view: OverlayView) {}
-    func overlayViewDidRequestWindowPicker(_ view: OverlayView) {}
-    func overlayViewDidRequestLastArea(_ view: OverlayView) {}
-    func overlayViewDidResetDrag(_ view: OverlayView) {}
-    func overlayView(_ view: OverlayView, didChangeSelfTimerDelay seconds: Int) {}
-    func overlayViewDidToggleKeys(_ view: OverlayView) { view.toggleKeys(view.keyHelp) }
-    func overlayViewDidPutKeysAway(_ view: OverlayView) -> Bool { view.putKeysAway() }
-}
-
 /// The capture overlay on one display: a lightly dimmed screen, the selection with its size, a small
 /// crosshair, a magnifier for exact placement, and the All-In-One bar. Picking a color and measuring use
 /// the same overlay, undimmed: the magnifier, or the ruler.
@@ -112,7 +22,7 @@ final class OverlayView: NSView {
     let display: DisplayInfo
 
     private(set) var mode: Mode = .area
-    private var windows: [WindowTarget] = []
+    private(set) var windows: [WindowTarget] = []
     private(set) var hoveredWindow: WindowTarget? {
         didSet { if hoveredWindow != oldValue { leaveElements() } }
     }
@@ -144,15 +54,15 @@ final class OverlayView: NSView {
         return elementChain[elementChain.count - elementDepth]
     }
     /// The controller's selection, of which this display draws its part.
-    private var selection: SelectionModel
+    private(set) var selection: SelectionModel
     /// Whether this display shows the selection's size: only one does.
-    private var showsReading = false
+    private(set) var showsReading = false
     private var capturedFrame: CapturedFrame?
     private var pointer: CGPoint?
     /// Where the pointer currently sits in this view's coordinates; nil when it is off this display.
     var currentPointer: CGPoint? { pointer }
     /// Whether the user is actively dragging a Measure box on this display.
-    private(set) var isDraggingMeasureBox = false
+    var isDraggingMeasureBox: Bool { measure?.isDrawingBox == true }
     /// Every display receives the first area press, even before the selection has any size. Once it
     /// begins, the actual-size lens stays out of the way, the crosshair staying, until a click with no drag
     /// leaves no selection or a new capture session resets the view.
@@ -166,26 +76,26 @@ final class OverlayView: NSView {
     /// An All-In-One session: its modes on the bar, its letter keys.
     private(set) var isAllInOne = false
     /// Whether the selection's edges snap to text, which the help then says.
-    private var snapsToText = false
-    private var increasedContrast = false
+    private(set) var snapsToText = false
+    private(set) var increasedContrast = false
 
     private let backdrop = CALayer()
     private let transientContent = CALayer()
-    private let room = CAShapeLayer()
-    private let outline = CAShapeLayer()
-    private let border = CAShapeLayer()
+    let room = CAShapeLayer()
+    let outline = CAShapeLayer()
+    let border = CAShapeLayer()
     /// The edges of the selection that snapped to text, drawn over `border` in the accent.
-    private let snapEdges = CAShapeLayer()
+    let snapEdges = CAShapeLayer()
     /// Outlines for locked windows during Shift-click multi-selection, distinct from the hovered window.
-    private let lockedOutline = CAShapeLayer()
-    private let lockedBorder = CAShapeLayer()
+    let lockedOutline = CAShapeLayer()
+    let lockedBorder = CAShapeLayer()
     /// Numbered order badges (1, 2, …) shown at the top-left of each locked window on this display.
-    private var lockedBadges: [ReadingCapsule] = []
-    private let sizePill = ReadingCapsule()
+    var lockedBadges: [ReadingCapsule] = []
+    let sizePill = ReadingCapsule()
     /// Subtle bottom-center shortcut hint shown in Pick Color and Window modes.
-    private let hintPill = ReadingCapsule()
+    let hintPill = ReadingCapsule()
     /// The keys of what is being chosen, a sentence a line, shown by ? near the display's edge.
-    private let keyList = ReadingCapsule()
+    let keyList = ReadingCapsule()
     private let crosshairOutline = CAShapeLayer()
     private let crosshair = CAShapeLayer()
     private let loupeShadow = CAShapeLayer()
@@ -199,18 +109,18 @@ final class OverlayView: NSView {
     private static let reticleBlack = ScreenColor(srgbRed: 0, green: 0, blue: 0)!
     private let loupeRim = CAShapeLayer()
     private let loupePill = ReadingCapsule(showsSwatch: true)
-    private let toolbar = AllInOneBar()
-    private let selfTimerBar = SelfTimerDelayBar()
+    let toolbar = AllInOneBar()
+    let selfTimerBar = SelfTimerDelayBar()
     /// Active Self-Timer delay for this session (seconds), or nil when the session is not a Self-Timer capture.
-    private var selfTimerDelay: Int?
+    private(set) var selfTimerDelay: Int?
     private var showsSelfTimerBar = false
     /// Copying text gets a lighter overlay than a screenshot: no dimming, no magnifier or readings, the
     /// system crosshair, and a selection drawn like selected text.
-    private var purpose: OverlayController.Purpose = .screenshot
+    private(set) var purpose: OverlayController.Purpose = .screenshot
     /// The notation picked colors are copied in, which the magnifier's reading shows while picking.
-    private var colorFormat: ColorFormat = .hex
+    private(set) var colorFormat: ColorFormat = .hex
     /// The ruler, while measuring.
-    private var measure: MeasureOverlay?
+    private(set) var measure: MeasureOverlay?
 
     init(display: DisplayInfo) {
         self.display = display
@@ -265,7 +175,7 @@ final class OverlayView: NSView {
         showsReading = false
         isSimulated = false
         isAnnotating = false
-        isDraggingMeasureBox = false
+        isDraggingSelection = false
         capturedFrame = nil
         increasedContrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
         self.purpose = purpose
@@ -336,43 +246,6 @@ final class OverlayView: NSView {
         layoutSelfTimerBar()
     }
 
-    /// The keys of what is being chosen, for VoiceOver's help and for ? to show: the purpose's while an area is chosen, and
-    /// while pointing at a window, the window controls.
-    private func updateHelp() {
-        var help: String
-        if mode == .window {
-            help = String(localized: "Click a window to choose it, or press Tab to go through the windows and Return to choose one. Press Space to drag over an area instead. Press Escape to cancel.", bundle: .module)
-        } else {
-            help = areaSelectionHelp
-            if snapsToText {
-                help = Sentences.joined(help, String(localized: "The selection’s edges snap to text; hold Command to place them freely.", bundle: .module))
-            }
-        }
-        if isAllInOne, mode == .area {
-            let selectionKeys = toolbar.areaOnly
-                ? String(localized: "Area only. Press Space or click Auto for automatic selection.", bundle: .module)
-                : String(localized: "Press Space or A for area only. Use Tab to cycle windows and Return to choose.", bundle: .module)
-            help = Sentences.joined(help, selectionKeys)
-        }
-        if selfTimerDelay != nil {
-            help = Sentences.joined(help, String(localized: "Press D or 1–5 to change the Self-Timer delay for this capture.", bundle: .module))
-        }
-        setAccessibilityHelp(help)
-    }
-
-    private var areaSelectionHelp: String {
-        switch purpose {
-        case .text: String(localized: "Drag over text to copy it. Press Space to choose a window instead. Press Escape to cancel.", bundle: .module)
-        case .annotate: String(localized: "Drag over an area to mark it up. The arrow keys move the corner a pixel, ten with Shift. Hold Shift to keep its shape. Press Tab to type a size, or Space to choose a window instead. Press Escape to cancel.", bundle: .module)
-        case .screenshot where isAllInOne: String(localized: "Drag to select an area. In Auto, you can also click a window. Press W to choose a window, F to capture the whole screen, O to copy text, S for a scrolling capture, R to record, or M to measure. Press Escape to cancel.", bundle: .module)
-        case .screenshot: String(localized: "Drag to capture an area. The arrow keys move the corner a pixel, ten with Shift. Hold Shift to keep its shape. Press Tab to type a size, or Space to capture a window instead. Press Escape to cancel.", bundle: .module)
-        case .color: String(localized: "Click or press Return to copy the color under the crosshair; with Option, see it in every notation. Press Tab to switch notations. The arrow keys move the crosshair a pixel, ten with Shift. Press Escape to cancel.", bundle: .module)
-        case .measure: String(localized: "Point at something to measure it, or drag a box around it. Command-C copies the measurement, Return copies it and closes, F captures the screen with the measurement on it, and Tab switches between points and pixels. T cycles edge tolerance; plus and minus adjust it. The arrow keys move a pixel. Press Escape to cancel.", bundle: .module)
-        case .record: String(localized: "Drag over an area to record it, or click to record the whole screen. Press Space to choose a window instead. Press Escape to cancel.", bundle: .module)
-        case .scroll: String(localized: "Drag over the part that scrolls to capture all of it as one long picture. Press Space to choose a window instead. Press Escape to cancel.", bundle: .module)
-        }
-    }
-
     /// Hands the view this display's captured frame, which the magnifier enlarges. In freeze mode the
     /// frame also becomes the backdrop, so the screen holds still while selecting.
     func show(_ frame: CapturedFrame, frozen: Bool) {
@@ -436,6 +309,7 @@ final class OverlayView: NSView {
         selectedWindows = []
         highlightedWindow = nil
         selection.reset()
+        isDraggingSelection = false
         markSelection(window: false, areaOnly: toolbar.areaOnly)
         updateHelp()
         withoutAnimation {
@@ -478,7 +352,7 @@ final class OverlayView: NSView {
         leaveElements()
         measure?.clear()
         isAnnotating = false
-        isDraggingMeasureBox = false
+        isDraggingSelection = false
         selfTimerDelay = nil
         showsSelfTimerBar = false
         selfTimerBar.isHidden = true
@@ -644,7 +518,6 @@ final class OverlayView: NSView {
     /// selection overlay, keeping its captured frame and frozen backdrop intact.
     func leaveAnnotation(mode: Mode, windows: [WindowTarget], showsToolbar: Bool, pointer globalPointer: CGPoint) {
         isAnnotating = false
-        isDraggingMeasureBox = false
         putKeysAway()
         for subview in subviews where subview !== toolbar && subview !== selfTimerBar {
             subview.removeFromSuperview()
@@ -839,7 +712,7 @@ final class OverlayView: NSView {
     }
 
     /// The reading says how to let the wheel go into windows: the Accessibility permission is off.
-    private var showsElementHint = false
+    private(set) var showsElementHint = false
 
     /// Draws the controller's selection: the part of it on this display, the size reading if this
     /// display has it. The All-In-One bar steps out of the way while a region is being dragged.
@@ -922,14 +795,14 @@ final class OverlayView: NSView {
     // over other displays too, and drawing them here left a stray magnifier at this display's edge.
     override func mouseMoved(with event: NSEvent) {
         if purpose == .text { NSCursor.crosshair.set() }
-        guard !isSimulated, !isAnnotating else { return }
+        guard !isSimulated, !isAnnotating, !isKeyboardFraming else { return }
         delegate?.overlayView(self, didMovePointerTo: global(convert(event.locationInWindow, from: nil)))
     }
 
     override func mouseEntered(with event: NSEvent) {
         // Cursor rects only work in the key panel; on other displays the crosshair is set here.
         if purpose == .text { NSCursor.crosshair.set() }
-        guard !isSimulated, !isAnnotating else { return }
+        guard !isSimulated, !isAnnotating, !isKeyboardFraming else { return }
         delegate?.overlayView(self, didMovePointerTo: global(convert(event.locationInWindow, from: nil)))
     }
 
@@ -939,7 +812,7 @@ final class OverlayView: NSView {
     }
 
     override func mouseExited(with event: NSEvent) {
-        guard !isSimulated, !isAnnotating, pointer != nil else { return }
+        guard !isSimulated, !isAnnotating, !isKeyboardFraming, pointer != nil else { return }
         withoutAnimation { updatePointer(nil) }
     }
 
@@ -954,7 +827,6 @@ final class OverlayView: NSView {
         case .color:
             break
         case .measure:
-            isDraggingMeasureBox = true
             measure?.beginBox(at: point)
         case .screenshot, .text, .annotate, .record, .scroll:
             delegate?.overlayView(self, didPressAt: global(point))
@@ -1006,7 +878,7 @@ final class OverlayView: NSView {
     }
 
     override func mouseUp(with event: NSEvent) {
-        guard !isAnnotating else { return }
+        guard !isAnnotating, !isKeyboardFraming else { return }
         if mode == .window {
             let allowsMultiple = purpose.choosesSeveralWindows
             if allowsMultiple, event.modifierFlags.contains(.shift), let hoveredWindow {
@@ -1035,14 +907,16 @@ final class OverlayView: NSView {
             delegate?.overlayView(self, didPickColorAt: global(convert(event.locationInWindow, from: nil)), modifiers: event.modifierFlags, keyboard: false)
         case .measure:
             guard isDraggingMeasureBox else { return }
-            isDraggingMeasureBox = false
-            let bypassSnap = !event.modifierFlags.intersection([.command, .shift, .option, .control]).isEmpty
-            measure?.endBox(snapping: !bypassSnap)
-            setAccessibilityValue(measure?.accessibilityValue)
-            announceValue()
+            finishMeasureBox(with: event.modifierFlags)
         case .screenshot, .text, .annotate, .record, .scroll:
             delegate?.overlayView(self, didReleaseWith: event.modifierFlags)
         }
+    }
+
+    func finishMeasureBox(with modifiers: NSEvent.ModifierFlags) {
+        measure?.endBox(snapping: modifiers.intersection([.command, .shift, .option, .control]).isEmpty)
+        setAccessibilityValue(measure?.accessibilityValue)
+        announceValue()
     }
 
     override func rightMouseDown(with event: NSEvent) {
@@ -1051,7 +925,6 @@ final class OverlayView: NSView {
             return
         }
         if purpose == .measure, isDraggingMeasureBox {
-            isDraggingMeasureBox = false
             measure?.cancelBox()
             setAccessibilityValue(measure?.accessibilityValue)
             return
@@ -1064,7 +937,7 @@ final class OverlayView: NSView {
     }
 
     override func flagsChanged(with event: NSEvent) {
-        guard !isAnnotating else { return }
+        guard !isAnnotating, !isKeyboardFraming else { return }
         delegate?.overlayView(self, didChangeModifiers: event.modifierFlags)
     }
 
@@ -1075,160 +948,7 @@ final class OverlayView: NSView {
             super.keyDown(with: event)
             return
         }
-        // ? shows the keys of what is being chosen by the display's edge; Escape, or any other key, puts them away, and
-        // Escape does nothing more then.
-        if event.charactersIgnoringModifiers == "?", event.modifierFlags.intersection([.command, .control, .option]).isEmpty {
-            delegate?.overlayViewDidToggleKeys(self)
-            return
-        }
-        if delegate?.overlayViewDidPutKeysAway(self) == true, event.keyCode == 53 { return }
-        let character = event.charactersIgnoringModifiers?.lowercased()
-        if selfTimerDelay != nil, !isDraggingSelection,
-           event.modifierFlags.intersection([.shift, .command, .control, .option]).isEmpty,
-           let character {
-            if character == "d" {
-                if !event.isARepeat {
-                    let next = selfTimerBar.cycleNext()
-                    chooseSelfTimerDelay(next)
-                }
-                return
-            }
-            if let digit = Int(character), (1...9).contains(digit),
-               let next = selfTimerBar.delay(atPresetIndex: digit - 1) {
-                chooseSelfTimerDelay(next)
-                return
-            }
-        }
-        if character == "w", event.modifierFlags.intersection([.shift, .command, .control, .option]).isEmpty,
-           !isDraggingSelection, purpose == .screenshot || purpose == .record {
-            delegate?.overlayViewDidRequestWindowPicker(self)
-            return
-        }
-        let picks = purpose.picksPixels
-        if purpose == .measure, let measure,
-           event.modifierFlags.intersection([.command, .control, .option]).isEmpty {
-            let tolerance: MeasureTolerance? = switch character {
-            case "t": measure.tolerance.next
-            case "=", "+": measure.tolerance.increased
-            case "-": measure.tolerance.decreased
-            default: nil
-            }
-            if let tolerance {
-                delegate?.overlayView(self, didChangeTolerance: tolerance)
-                return
-            }
-        }
-        switch event.keyCode {
-        case 53: // Escape
-            if purpose == .measure, isDraggingMeasureBox {
-                isDraggingMeasureBox = false
-                measure?.cancelBox()
-                setAccessibilityValue(measure?.accessibilityValue)
-                return
-            }
-            delegate?.overlayViewDidCancel(self)
-        case 51 where isDraggingSelection && mode == .area, 117 where isDraggingSelection && mode == .area:
-            delegate?.overlayViewDidResetDrag(self)
-        case 49 where !picks:
-            // While dragging, Space moves the selection. Otherwise it changes the selection mode.
-            delegate?.overlayView(self, didPressSpace: event.isARepeat)
-        // A case's `where` binds only its last pattern, so these test the purpose inside: as `case 36, 76 where
-        // purpose == .color`, Return picked a color in every overlay (Measure's Return copied a color, a frozen
-        // screenshot ended on one), and ←, →, ↓ moved the crosshair while capturing.
-        case 123, 124, 125, 126:
-            // While picking a color or measuring, the arrows move the crosshair a pixel at a time, ten with Shift; so
-            // they do while choosing an area (before a drag, the crosshair; during one, the corner being dragged), but
-            // not when choosing a window, which has no crosshair.
-            guard picks || mode == .area else { return super.keyDown(with: event) }
-            let step: CGFloat = event.modifierFlags.contains(.shift) ? 10 : 1
-            let direction: CGVector = switch event.keyCode {
-            case 123: CGVector(dx: -1, dy: 0)
-            case 124: CGVector(dx: 1, dy: 0)
-            case 125: CGVector(dx: 0, dy: 1)
-            default: CGVector(dx: 0, dy: -1)
-            }
-            delegate?.overlayView(self, didNudge: CGVector(dx: direction.dx * step, dy: direction.dy * step))
-        case 36, 76: // Return, and Enter on the keypad
-            confirmSelection(with: event)
-        case 48 where purpose == .color:
-            let all = ColorFormat.allCases
-            if let index = all.firstIndex(of: colorFormat) {
-                let step = event.modifierFlags.contains(.shift) ? -1 : 1
-                let next = all[(index + step + all.count) % all.count]
-                delegate?.overlayView(self, didChangeColorFormat: next)
-            }
-        case 48 where purpose == .measure:
-            if let measure { delegate?.overlayView(self, didChangeUnit: measure.unit.toggled) }
-        case 48 where mode == .window && !windows.isEmpty:
-            cycleWindow(backward: event.modifierFlags.contains(.shift))
-        case 48 where mode == .area && isAllInOne && !isDraggingSelection:
-            if delegate?.overlayView(self, cycleAutomaticWindowBackward: event.modifierFlags.contains(.shift)) != true {
-                super.keyDown(with: event)
-            }
-        case 48 where mode == .area && purpose.opensSizeControl(allInOne: isAllInOne):
-            // Tab frames the area for a size typed and a shape kept; the drag itself needs none of this.
-            delegate?.overlayViewDidRequestSizing(self)
-        default:
-            if mode == .window, !windows.isEmpty, character == "[" || character == "]",
-               event.modifierFlags.intersection([.command, .control, .option]).isEmpty {
-                cycleWindow(backward: character == "[")
-            } else if character == "u", purpose == .measure, let measure {
-                delegate?.overlayView(self, didChangeUnit: measure.unit.toggled)
-            } else if character == "f", purpose == .measure, event.modifierFlags.intersection([.command, .control, .option]).isEmpty {
-                // The whole display, as F takes it while choosing an area, with what is measured on it. With nothing
-                // measured yet there is nothing to show, as for Return.
-                if let imprint = measure?.imprint { delegate?.overlayView(self, didCaptureMeasurement: imprint.measurement, of: imprint.frame) }
-            } else if isAllInOne, !event.modifierFlags.contains(.command), let choice = character.flatMap(AllInOneBar.Choice.init(key:)) {
-                // All-In-One's letters, before an area is chosen: A, W, and F, O, S, R, and M, as the bar has them.
-                if choice != .area || !event.isARepeat { toolbarChose(choice) }
-            } else if character == "l", !event.modifierFlags.contains(.command), mode == .area, !isDraggingSelection,
-                      purpose.recallsLastArea {
-                delegate?.overlayViewDidRequestLastArea(self)
-            } else if character == "c", !event.modifierFlags.contains(.command), mode == .area, purpose.picksColorWithC, let pointer, capturedFrame != nil {
-                // C takes the color under the crosshair, as in Snipaste: from the magnifier while capturing. With
-                // Option it opens the color card, as an Option-click does.
-                delegate?.overlayView(self, didPickColorAt: global(pointer), modifiers: event.modifierFlags.intersection(.option), keyboard: true)
-            } else {
-                super.keyDown(with: event)
-            }
-        }
-    }
-
-    private func confirmSelection(with event: NSEvent) {
-        if confirmAutomaticSelection(with: event.modifierFlags) || confirmWindowSelection(with: event.modifierFlags) { return }
-        switch purpose {
-        case .color:
-            if let pointer { delegate?.overlayView(self, didPickColorAt: global(pointer), modifiers: event.modifierFlags, keyboard: true) }
-        case .measure:
-            if let text = measure?.measurement { delegate?.overlayView(self, didCopyMeasurement: text, ending: true) }
-        case .screenshot, .text, .annotate, .record, .scroll:
-            super.keyDown(with: event)
-        }
-    }
-
-    private func confirmAutomaticSelection(with modifiers: NSEvent.ModifierFlags) -> Bool {
-        guard mode == .area, isAllInOne, !isDraggingSelection else { return false }
-        if purpose == .screenshot, !selectedWindows.isEmpty {
-            delegate?.overlayView(self, didSelectWindows: selectedWindows, modifiers: modifiers.subtracting(.shift))
-            return true
-        }
-        return delegate?.overlayView(self, confirmAutomaticWindowWith: modifiers) == true
-    }
-
-    private func confirmWindowSelection(with modifiers: NSEvent.ModifierFlags) -> Bool {
-        guard mode == .window else { return false }
-        if selectedWindows.count == 1 {
-            delegate?.overlayView(self, didSelectWindow: selectedWindows[0], modifiers: modifiers)
-        } else if !selectedWindows.isEmpty {
-            delegate?.overlayView(self, didSelectWindows: selectedWindows, modifiers: modifiers)
-        } else if let element = pickedElement {
-            delegate?.overlayView(self, didSelectElement: element.frame, modifiers: modifiers)
-        } else if let hoveredWindow {
-            delegate?.overlayView(self, didSelectWindow: hoveredWindow, modifiers: modifiers)
-        } else {
-            return false
-        }
-        return true
+        handleShortcut(event)
     }
 
     /// ⌘C copies the ruler's measurement; the overlay stays for the next one. Any ⌘ key first puts away the keys ? showed,
@@ -1242,80 +962,8 @@ final class OverlayView: NSView {
         return true
     }
 
-    // MARK: Keys
-
-    /// The keys of the overlay's purpose, as its VoiceOver help says them.
-    var keyHelp: String { accessibilityHelp() ?? "" }
-
-    /// Whether the keys show on this display.
-    var showsKeys: Bool { !keyList.layer.isHidden }
-
-    /// What the keys show, a sentence a line, for tests.
-    var debugKeys: String { keyList.text }
-
-    /// Shows `help`'s keys a sentence a line in a reading capsule near this display's edge (`keysFrame`), over everything
-    /// the overlay shows; it is part of the overlay, so it is never in a capture.
-    func showKeys(_ help: String) {
-        let lines = Sentences.split(help)
-        guard !lines.isEmpty else { return }
-        let mouse = NSEvent.mouseLocation
-        withoutAnimation {
-            keyList.maximumTextWidth = max(bounds.width - 2 * Self.keysInset - 22, 160)
-            keyList.text = lines.joined(separator: "\n")
-            var avoidingBar: CGRect?
-            for rect in [
-                (!toolbar.isHidden && toolbar.alphaValue > 0) ? toolbar.frame : nil,
-                (!selfTimerBar.isHidden && selfTimerBar.alphaValue > 0) ? selfTimerBar.frame : nil,
-                !hintPill.layer.isHidden ? hintPill.layer.frame : nil,
-            ].compactMap(\.self) {
-                avoidingBar = avoidingBar.map { $0.union(rect) } ?? rect
-            }
-            keyList.layer.frame = Self.keysFrame(
-                size: keyList.layer.bounds.size, pointer: display.frame.contains(mouse) ? local(mouse) : pointer, in: bounds,
-                avoiding: avoidingBar
-            )
-            keyList.layer.isHidden = false
-        }
-        VoiceOver.announce(help, from: self)
-    }
-
-    /// Shows `help`'s keys, or puts them away when they show.
-    func toggleKeys(_ help: String) {
-        if !putKeysAway() { showKeys(help) }
-    }
-
-    /// Puts the keys away; true when they showed.
-    @discardableResult
-    func putKeysAway() -> Bool {
-        guard showsKeys else { return false }
-        withoutAnimation { keyList.layer.isHidden = true }
-        return true
-    }
-
     /// How far in from the display's top or bottom edge the keys sit.
     static let keysInset: CGFloat = 40
-
-    /// Where the keys go (y up, as this view lays out): centered across `bounds`, `keysInset` in from its top or bottom
-    /// edge, whichever is further from `pointer` (the bottom without one), so they never cover what it points at; at the
-    /// bottom, 12 pt over `bar` when it shows. Kept 6 pt inside, as every reading is.
-    static func keysFrame(size: CGSize, pointer: CGPoint?, in bounds: CGRect, avoiding bar: CGRect?) -> CGRect {
-        let bottom = max(bounds.minY + keysInset, (bar?.maxY ?? -.greatestFiniteMagnitude) + 12)
-        let top = bounds.maxY - keysInset - size.height
-        let pointsLow = pointer.map { $0.y < bounds.midY } ?? false
-        let y = pointsLow ? top : bottom
-        let room = bounds.insetBy(dx: 6, dy: 6)
-        return CGRect(
-            x: min(max(bounds.midX - size.width / 2, room.minX), room.maxX - size.width),
-            y: min(max(y, room.minY), room.maxY - size.height), width: size.width, height: size.height
-        )
-    }
-
-    /// Tells VoiceOver what the crosshair is on now (the color, or the measurement), for keys that move it
-    /// or change the reading; the pointer's own moves only update the value.
-    func announceValue() {
-        guard let value = accessibilityValue() as? String, !value.isEmpty else { return }
-        VoiceOver.announce(value, from: self, priority: .medium)
-    }
 
     override func keyUp(with event: NSEvent) {
         if event.keyCode == 49 { delegate?.overlayViewDidReleaseSpace(self) }
@@ -1329,7 +977,7 @@ final class OverlayView: NSView {
         layoutSelfTimerBar()
     }
 
-    private func chooseSelfTimerDelay(_ seconds: Int) {
+    func chooseSelfTimerDelay(_ seconds: Int) {
         guard selfTimerDelay != nil else { return }
         let clamped = max(seconds, 1)
         let changed = clamped != selfTimerDelay
@@ -1372,22 +1020,12 @@ final class OverlayView: NSView {
         withoutAnimation { updateSelectionLayers() }
     }
 
-    static func roundedWindowPaths(_ rects: [CGRect]) -> [CGPath] {
-        rects.filter { !$0.isNull && !$0.isEmpty }.map { CGPath.continuousRoundedRect($0, radius: 12) }
-    }
-
-    static func roundedWindowPath(_ rects: [CGRect]) -> CGPath {
-        let path = CGMutablePath()
-        for windowPath in roundedWindowPaths(rects) { path.addPath(windowPath) }
-        return path
-    }
-
     /// Shows the screen as it is now instead of as it was frozen, for a recording set up from a frozen All-In-One.
     func showLive() {
         withoutAnimation { backdrop.contents = nil }
     }
 
-    private func toolbarChose(_ choice: AllInOneBar.Choice) {
+    func toolbarChose(_ choice: AllInOneBar.Choice) {
         // Text, scrolling, or recording: what the next area is for.
         if let next = choice.purpose {
             delegate?.overlayView(self, didChooseMode: next)
@@ -1571,284 +1209,6 @@ final class OverlayView: NSView {
         lockedBorder.lineWidth = increasedContrast ? 3 : 2.5
     }
 
-    private func hideLockedVisuals() {
-        lockedOutline.path = nil
-        lockedBorder.path = nil
-        border.lineDashPattern = nil
-        for badge in lockedBadges { badge.layer.isHidden = true }
-    }
-
-    private func positionSizePill(under rect: CGRect) {
-        let pillSize = sizePill.layer.bounds.size
-        var origin = CGPoint(x: rect.midX - pillSize.width / 2, y: rect.minY - pillSize.height - 10)
-        if origin.y < 6 { origin.y = rect.minY + 10 }
-        origin.x = max(6, min(origin.x, max(6, bounds.maxX - pillSize.width - 6)))
-        let obstacles: [CGRect] = [
-            (!toolbar.isHidden && toolbar.alphaValue > 0) ? toolbar.frame : nil,
-            (!selfTimerBar.isHidden && selfTimerBar.alphaValue > 0) ? selfTimerBar.frame : nil,
-            !hintPill.layer.isHidden ? hintPill.layer.frame : nil,
-        ].compactMap(\.self)
-        for _ in 0..<obstacles.count {
-            var shifted = false
-            for obstacle in obstacles where CGRect(origin: origin, size: pillSize).intersects(obstacle.insetBy(dx: -8, dy: -8)) {
-                origin.y = max(origin.y, obstacle.maxY + 10)
-                shifted = true
-            }
-            if !shifted { break }
-        }
-        origin.y = min(max(origin.y, 6), max(6, bounds.maxY - pillSize.height - 6))
-        sizePill.layer.frame.origin = origin
-    }
-
-    private func updateSelectionLayers() {
-        if mode == .window, !selectedWindows.isEmpty {
-            updateMultiWindowSelectionLayers()
-            return
-        }
-        hideLockedVisuals()
-        let roomPath = CGMutablePath()
-        roomPath.addRect(bounds)
-        let element = mode == .window ? pickedElement : nil
-        // All-In-One's window under the pointer stands for the selection until a drag makes one.
-        let highlighted = mode == .area && selection.isTooSmall ? highlightedWindow : nil
-        // A drag that passes the click threshold is an area selection, so its rectangular frame supersedes the
-        // retained Shift-selected window outlines. Before then, keep those outlines and the live hover preview.
-        var areaWindows: [WindowTarget] = mode == .area && selection.isTooSmall ? selectedWindows : []
-        var roundedWindows: [CGRect] = areaWindows.compactMap { window in
-            let part = window.frame.intersection(display.frame)
-            return !part.isNull && !part.isEmpty ? part : nil
-        }
-        if let highlighted, !selectedWindows.contains(highlighted.window) {
-            areaWindows.append(highlighted.window)
-            roundedWindows.append(highlighted.area)
-        }
-        let selectedBounds = roundedWindows.dropFirst().reduce(roundedWindows.first) { $0?.union($1) }
-        let target = mode == .window
-            ? (element?.frame ?? hoveredWindow?.frame)?.intersection(display.frame)
-            : (selection.isTooSmall ? selectedBounds : selection.rect)
-        guard let globalRect = target, !globalRect.isNull, !globalRect.isEmpty else {
-            room.path = roomPath
-            outline.path = nil
-            border.path = nil
-            snapEdges.path = nil
-            sizePill.layer.isHidden = true
-            setAccessibilityValue(nil)
-            return
-        }
-        let rect = local(globalRect)
-        let windowRects = roundedWindows.map(local)
-        let windowPath = Self.roundedWindowPath(windowRects)
-        let windowMaskPath = SelectionChromeView.unionPath(Self.roundedWindowPaths(windowRects))
-        roomPath.addPath(windowMaskPath ?? (windowPath.isEmpty ? CGPath(rect: rect, transform: nil) : windowPath))
-        room.path = roomPath
-        let edge = windowPath.isEmpty ? CGPath(rect: rect, transform: nil) : windowPath
-        let inset = Self.textSelectionEdge(increasedContrast: increasedContrast) / 2
-        let drawn = purpose == .text ? rect.integral.insetBy(dx: inset, dy: inset) : rect
-        border.path = purpose == .text ? CGPath(rect: drawn, transform: nil) : edge
-        outline.path = edge
-        snapEdges.path = mode == .area && highlighted == nil ? Self.path(of: selection.snappedEdges, in: drawn) : nil
-
-        let text: String
-        if mode == .window, let element {
-            let scale = display.pixelsPerPoint
-            let size = "\(Int((element.frame.width * scale).rounded())) × \(Int((element.frame.height * scale).rounded()))"
-            text = element.name.map { "\($0)  ·  \(size)" } ?? size
-        } else if mode == .window, showsElementHint {
-            text = String(localized: "Allow OhMyShot in Privacy & Security › Accessibility to pick parts of windows", bundle: .module)
-        } else if mode == .window, let win = hoveredWindow {
-            let scale = display.pixelsPerPoint
-            let width = Int((win.frame.width * scale).rounded())
-            let height = Int((win.frame.height * scale).rounded())
-            text = win.ownerName.isEmpty ? "\(width) × \(height)" : "\(win.ownerName)  ·  \(width) × \(height)"
-        } else if mode == .area, selection.isTooSmall, !roundedWindows.isEmpty {
-            let scale = display.pixelsPerPoint
-            let width = Int((globalRect.width * scale).rounded())
-            let height = Int((globalRect.height * scale).rounded())
-            if areaWindows.count > 1 {
-                text = String(localized: "\(areaWindows.count) windows  ·  \(width) × \(height)", bundle: .module)
-            } else if let win = areaWindows.first {
-                let size = AreaFrame.pixelReading(globalRect.size, pixelsPerPoint: scale)
-                text = win.ownerName.isEmpty ? size : "\(win.ownerName)  ·  \(size)"
-            } else {
-                text = AreaFrame.pixelReading(globalRect.size, pixelsPerPoint: scale)
-            }
-        } else {
-            let size = selection.pixelSize
-            text = "\(size.width) × \(size.height)"
-        }
-        sizePill.text = text
-        sizePill.layer.isHidden = purpose == .text || (mode == .area && !showsReading && roundedWindows.isEmpty)
-        // Text mode has no readings; a hovered window is named, without its size.
-        setAccessibilityValue(purpose == .text ? (mode == .window ? hoveredWindow?.ownerName : nil) : text)
-        positionSizePill(under: rect)
-    }
-
-    /// Draws locked windows in `selectedWindows` with distinct accent outlines and numbered order badges,
-    /// keeping any separate unshifted hovered window in a dashed white outline so the user always sees what
-    /// is locked versus merely hovered.
-    private func updateMultiWindowSelectionLayers() {
-        let lockedOnDisplay: [(index: Int, window: WindowTarget, rect: CGRect)] = selectedWindows.enumerated().compactMap { index, win in
-            let intersection = win.frame.intersection(display.frame)
-            guard !intersection.isNull, !intersection.isEmpty else { return nil }
-            return (index, win, local(intersection))
-        }
-        let hoveredRect: CGRect? = hoveredWindow.flatMap { hovered in
-            guard !selectedWindows.contains(hovered) else { return nil }
-            let intersection = hovered.frame.intersection(display.frame)
-            guard !intersection.isNull, !intersection.isEmpty else { return nil }
-            return local(intersection)
-        }
-
-        // Punch out every locked window and any hovered candidate without dark even-odd overlaps.
-        var cutout: CGPath?
-        for item in lockedOnDisplay {
-            let piece = CGPath(rect: item.rect, transform: nil)
-            cutout = cutout.map { $0.union(piece) } ?? piece
-        }
-        if let hoveredRect {
-            let piece = CGPath(rect: hoveredRect, transform: nil)
-            cutout = cutout.map { $0.union(piece) } ?? piece
-        }
-        let fullBounds = CGPath(rect: bounds, transform: nil)
-        room.path = cutout.map { fullBounds.subtracting($0) } ?? fullBounds
-
-        // Locked window outlines (solid accent over white contrast stroke).
-        if lockedOnDisplay.isEmpty {
-            lockedOutline.path = nil
-            lockedBorder.path = nil
-        } else {
-            let lockedPath = CGMutablePath()
-            for item in lockedOnDisplay { lockedPath.addRect(item.rect) }
-            lockedOutline.path = lockedPath
-            lockedBorder.path = lockedPath
-        }
-
-        // Order badges (1, 2, …) at the top-left of each locked window on this display.
-        let isDark = effectiveAppearance.isDark
-        while lockedBadges.count < lockedOnDisplay.count {
-            let badge = ReadingCapsule()
-            badge.setScale(display.backingScale)
-            badge.applyAppearance(dark: isDark, contrast: increasedContrast)
-            layer?.insertSublayer(badge.layer, above: lockedBorder)
-            lockedBadges.append(badge)
-        }
-        for (slot, item) in lockedOnDisplay.enumerated() {
-            let badge = lockedBadges[slot]
-            badge.text = "\(item.index + 1)"
-            let badgeSize = badge.layer.bounds.size
-            let x = min(max(item.rect.minX + 8, 6), max(6, bounds.maxX - badgeSize.width - 6))
-            let y = min(max(item.rect.maxY - badgeSize.height - 8, 6), max(6, bounds.maxY - badgeSize.height - 6))
-            badge.layer.frame.origin = CGPoint(x: x, y: y)
-            badge.layer.isHidden = false
-        }
-        for slot in lockedOnDisplay.count..<lockedBadges.count {
-            lockedBadges[slot].layer.isHidden = true
-        }
-
-        // Candidate hovered window (not in `selectedWindows`): distinct dashed white outline.
-        if let hoveredRect {
-            let hoverEdge = CGPath(rect: hoveredRect, transform: nil)
-            let inset = Self.textSelectionEdge(increasedContrast: increasedContrast) / 2
-            let drawn = purpose == .text ? hoveredRect.integral.insetBy(dx: inset, dy: inset) : hoveredRect
-            outline.path = hoverEdge
-            border.path = purpose == .text ? CGPath(rect: drawn, transform: nil) : hoverEdge
-            border.lineDashPattern = [6, 4]
-        } else {
-            outline.path = nil
-            border.path = nil
-            border.lineDashPattern = nil
-        }
-        snapEdges.path = nil
-
-        // Size reading reflects only the locked windows that will actually be captured.
-        let lockedUnion = selectedWindows.dropFirst().reduce(selectedWindows[0].frame) { $0.union($1.frame) }
-        let scale = display.pixelsPerPoint
-        let width = Int((lockedUnion.width * scale).rounded())
-        let height = Int((lockedUnion.height * scale).rounded())
-        let text: String
-        if selectedWindows.count > 1 {
-            text = String(localized: "\(selectedWindows.count) windows  ·  \(width) × \(height)", bundle: .module)
-        } else {
-            let win = selectedWindows[0]
-            text = win.ownerName.isEmpty ? "\(width) × \(height)" : "\(win.ownerName)  ·  \(width) × \(height)"
-        }
-        sizePill.text = text
-        setAccessibilityValue(purpose == .text ? selectedWindows.map(\.ownerName).joined(separator: ", ") : text)
-
-        let anchorRect: CGRect? = if let firstLocked = lockedOnDisplay.first?.rect {
-            lockedOnDisplay.dropFirst().reduce(firstLocked) { $0.union($1.rect) }
-        } else {
-            hoveredRect
-        }
-        if purpose == .text || pointer == nil {
-            sizePill.layer.isHidden = true
-        } else {
-            sizePill.layer.isHidden = false
-            positionSizePill(under: anchorRect ?? CGRect(x: bounds.midX, y: bounds.midY, width: 0, height: 0))
-        }
-    }
-
-    /// Shows a compact, non-intrusive shortcut hint capsule at bottom-center in Pick Color and Window modes,
-    /// hidden while dragging, annotating, or when the pointer is on another display.
-    private func updateHintPill() {
-        let text: String? = if isAnnotating || isDraggingSelection || pointer == nil {
-            nil
-        } else if mode == .window {
-            if purpose.takesPicture && purpose.choosesSeveralWindows {
-                String(localized: "Scroll Element · Tab Cycle · ⇧ Click Multi-select", bundle: .module)
-            } else if purpose.choosesSeveralWindows {
-                String(localized: "Tab Cycle · ⇧ Click Multi-select", bundle: .module)
-            } else {
-                String(localized: "Tab Cycle", bundle: .module)
-            }
-        } else if purpose == .color {
-            String(localized: "⌥ Click for details · Tab Format", bundle: .module)
-        } else {
-            nil
-        }
-        guard let text else {
-            hintPill.layer.isHidden = true
-            return
-        }
-        hintPill.text = text
-        let pillSize = hintPill.layer.bounds.size
-        let toolbarVisible = !toolbar.isHidden && toolbar.alphaValue > 0
-        let selfTimerVisible = !selfTimerBar.isHidden && selfTimerBar.alphaValue > 0
-        var y: CGFloat = 18
-        if toolbarVisible {
-            let below = toolbar.frame.minY - pillSize.height - 8
-            if below >= 6 {
-                y = below
-            } else {
-                y = selfTimerVisible ? max(toolbar.frame.maxY, selfTimerBar.frame.maxY) + 8 : toolbar.frame.maxY + 8
-            }
-        } else if selfTimerVisible {
-            let below = selfTimerBar.frame.minY - pillSize.height - 8
-            y = below >= 6 ? below : selfTimerBar.frame.maxY + 8
-        }
-        let maxX = max(6, bounds.maxX - pillSize.width - 6)
-        let maxY = max(6, bounds.maxY - pillSize.height - 6)
-        let x = min(max((bounds.width - pillSize.width) / 2, 6), maxX)
-        y = min(max(y, 6), maxY)
-        if selfTimerVisible,
-           CGRect(x: x, y: y, width: pillSize.width, height: pillSize.height).intersects(selfTimerBar.frame.insetBy(dx: -4, dy: -4)) {
-            y = min(selfTimerBar.frame.maxY + 8, maxY)
-        }
-        hintPill.layer.frame.origin = CGPoint(x: x, y: y)
-        hintPill.layer.isHidden = false
-    }
-
-    /// The sides of `rect` that snapped, as lines (the view's y is up, as the selection's is).
-    private static func path(of edges: TextSnap.Edges, in rect: CGRect) -> CGPath? {
-        guard !edges.isEmpty else { return nil }
-        let path = CGMutablePath()
-        if edges.contains(.left) { path.addLines(between: [CGPoint(x: rect.minX, y: rect.minY), CGPoint(x: rect.minX, y: rect.maxY)]) }
-        if edges.contains(.right) { path.addLines(between: [CGPoint(x: rect.maxX, y: rect.minY), CGPoint(x: rect.maxX, y: rect.maxY)]) }
-        if edges.contains(.bottom) { path.addLines(between: [CGPoint(x: rect.minX, y: rect.minY), CGPoint(x: rect.maxX, y: rect.minY)]) }
-        if edges.contains(.top) { path.addLines(between: [CGPoint(x: rect.minX, y: rect.maxY), CGPoint(x: rect.maxX, y: rect.maxY)]) }
-        return path
-    }
-
     /// The actual-size lens, when Settings choose it for screenshots and Annotate Area: its center cell is the target,
     /// in place of the crosshair, until the first press. Pick Color and the live recording/scrolling selectors keep the
     /// magnified lens.
@@ -1992,7 +1352,7 @@ final class OverlayView: NSView {
     }
 
     /// The captured pixel under a point, counted from the display's top-left corner.
-    private func pixelCoordinate(at point: CGPoint) -> (x: Int, y: Int) {
+    func pixelCoordinate(at point: CGPoint) -> (x: Int, y: Int) {
         let scale = display.pixelsPerPoint
         let x = Int((point.x * scale).rounded(.down))
         let y = Int(((bounds.height - point.y) * scale).rounded(.down))
@@ -2037,11 +1397,11 @@ final class OverlayView: NSView {
 
     // MARK: - Coordinates
 
-    private func local(_ point: CGPoint) -> CGPoint {
+    func local(_ point: CGPoint) -> CGPoint {
         CGPoint(x: point.x - display.frame.minX, y: point.y - display.frame.minY)
     }
 
-    private func local(_ rect: CGRect) -> CGRect {
+    func local(_ rect: CGRect) -> CGRect {
         rect.offsetBy(dx: -display.frame.minX, dy: -display.frame.minY)
     }
 
@@ -2049,11 +1409,11 @@ final class OverlayView: NSView {
         transientContent.sublayers?.forEach { $0.removeFromSuperlayer() }
     }
 
-    private func global(_ point: CGPoint) -> CGPoint {
+    func global(_ point: CGPoint) -> CGPoint {
         CGPoint(x: point.x + display.frame.minX, y: point.y + display.frame.minY)
     }
 
-    private func withoutAnimation(_ body: () -> Void) {
+    func withoutAnimation(_ body: () -> Void) {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         body()

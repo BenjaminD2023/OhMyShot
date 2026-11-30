@@ -49,11 +49,16 @@ public enum AtomicFileCopy {
         copy: (URL, URL) throws -> Void,
         checkCancellation: () throws -> Void = {}
     ) throws {
-        guard source.isFileURL, destination.isFileURL else { throw CocoaError(.fileWriteUnsupportedScheme) }
+        guard source.isFileURL else { throw CocoaError(.fileWriteUnsupportedScheme) }
+        try stage(at: destination, checkCancellation: checkCancellation) { stage in try copy(source, stage) }
+    }
+
+    static func stage(at destination: URL, checkCancellation: () throws -> Void, write: (URL) throws -> Void) throws {
+        guard destination.isFileURL else { throw CocoaError(.fileWriteUnsupportedScheme) }
         try checkCancellation()
         let staging = destination.deletingLastPathComponent().appending(path: ".ohmyshot-export-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: staging) }
-        try copy(source, staging)
+        try write(staging)
         try checkCancellation()
         let result = staging.withUnsafeFileSystemRepresentation { from in
             destination.withUnsafeFileSystemRepresentation { to in

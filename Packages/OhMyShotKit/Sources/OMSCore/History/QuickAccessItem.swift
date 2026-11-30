@@ -18,10 +18,50 @@ public struct QuickAccessItem: Identifiable, Sendable {
     public let duration: TimeInterval?
     /// Where the user saved a copy last, from the card, the editor, or Capture History, once they have: the card shows it
     /// saved, its Save shows this copy in Finder, and neither Save All nor closing by itself saves another.
-    public var savedURL: URL?
+    public var savedURL: URL? {
+        get { savedFile?.url }
+        set { savedFile = newValue.map(SavedFile.init) }
+    }
     /// The copy the card saved itself, or the one saved as the capture was taken (Settings' Save after capture), which its
     /// Move to Trash takes with the capture. A copy saved from the editor or Capture History is never the card's own.
-    public var ownSavedURL: URL?
+    public var ownSavedURL: URL? {
+        get { validatedOwnSavedURL }
+        set { ownedFile = newValue.map(SavedFile.init) }
+    }
+
+    public var validatedSavedURL: URL? { savedFile?.validatedURL }
+    public var validatedOwnSavedURL: URL? { ownedFile?.validatedURL }
+    package var savedFile: SavedFile?
+    package var ownedFile: SavedFile?
+
+    package struct SavedFile: @unchecked Sendable {
+        package let url: URL
+        private let identifier: (any NSObjectProtocol)?
+        private let modified: Date?
+        private let size: Int?
+
+        package init(_ url: URL) {
+            self.url = url
+            let values = Self.values(at: url)
+            identifier = values?.fileResourceIdentifier
+            modified = values?.contentModificationDate
+            size = values?.fileSize
+        }
+
+        package var validatedURL: URL? {
+            guard let identifier, let modified, let size, let current = Self.values(at: url),
+                  let currentID = current.fileResourceIdentifier, identifier.isEqual(currentID),
+                  current.contentModificationDate == modified, current.fileSize == size else { return nil }
+            return url
+        }
+
+        private static func values(at url: URL) -> URLResourceValues? {
+            guard url.isFileURL else { return nil }
+            let fresh = URL(fileURLWithPath: url.path(percentEncoded: false))
+            let values = try? fresh.resourceValues(forKeys: [.fileResourceIdentifierKey, .contentModificationDateKey, .fileSizeKey, .isRegularFileKey])
+            return values?.isRegularFile == true ? values : nil
+        }
+    }
 
     /// The longest side of a card's thumbnail, in pixels.
     public static let thumbnailPixels = 560
@@ -47,7 +87,7 @@ public struct QuickAccessItem: Identifiable, Sendable {
         self.displayID = displayID
         self.createdAt = createdAt
         self.duration = duration
-        self.savedURL = savedURL
+        self.savedFile = savedURL.map(SavedFile.init)
     }
 
     /// The card of a capture kept in the history, as its record has it: its file there, its thumbnail, and the display

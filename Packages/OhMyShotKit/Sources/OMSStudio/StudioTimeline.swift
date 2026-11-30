@@ -152,6 +152,11 @@ struct StudioTimeline: View {
                 }
                 .task(id: request) { await filmstrip.load(source: document.source, request: request) }
             }
+            if !document.project.redactions.isEmpty {
+                StudioRedactionLane(document: document, model: model, viewport: viewport)
+                    .padding(.horizontal, Self.inset)
+                    .frame(height: StudioRedactionLane.height(for: document.project.redactions))
+            }
             if viewport.isFit {
                 Color.clear.frame(height: 14)
             } else {
@@ -167,6 +172,7 @@ struct StudioTimeline: View {
         .background(Color(nsColor: .controlBackgroundColor))
         .focusable()
         .focused($timelineFocused)
+        .onDeleteCommand { if timelineFocused { document.deleteSelection() } }
         .onChange(of: document.time) { _, time in
             if document.isPlaying { viewport.reveal(time) }
         }
@@ -233,6 +239,7 @@ struct StudioTimeline: View {
 
     private var selectionRange: ClosedRange<Double>? {
         switch document.selection {
+        case .redaction(let id): document.project.redactions.first { $0.id == id }.map { $0.start...$0.end }
         case .range(let range): range
         case .zoom(let id): document.project.zooms.first { $0.id == id }.map { $0.start...$0.end }
         case .cut(let start): document.project.cuts.first { $0.lowerBound == start }
@@ -629,9 +636,7 @@ struct StudioTimeline: View {
                 if let picture = filmstrip.images[sample.id] {
                     let left = viewport.position(of: sample.start, width: width)
                     let right = viewport.position(of: sample.end, width: width)
-                    Image(decorative: picture, scale: 2)
-                        .resizable()
-                        .aspectRatio(contentMode: .fill)
+                    filmstripFrame(picture, sample: sample, request: request)
                         .frame(width: max(right - left, 1), height: Self.clipHeight)
                         .clipped()
                         .offset(x: left)
@@ -641,6 +646,21 @@ struct StudioTimeline: View {
         .frame(width: width, height: Self.clipHeight, alignment: .leading)
         .clipped()
         .accessibilityHidden(true)
+    }
+
+    private func filmstripFrame(_ picture: CGImage, sample: StudioFilmstripRequest.Sample, request: StudioFilmstripRequest) -> some View {
+        Canvas { context, size in
+            let scale = max(size.width / CGFloat(picture.width), size.height / CGFloat(picture.height))
+            let w = CGFloat(picture.width) * scale, h = CGFloat(picture.height) * scale
+            let image = CGRect(x: (size.width - w) / 2, y: (size.height - h) / 2, width: w, height: h)
+            context.draw(Image(decorative: picture, scale: 2), in: image)
+            for mask in document.project.redactions where mask.start <= sample.end + request.tolerance && mask.end > sample.start - request.tolerance {
+                let redaction = CGRect(x: image.minX + w * mask.rect.minX, y: image.minY + h * mask.rect.minY,
+                                       width: w * mask.rect.width, height: h * mask.rect.height)
+                let color = mask.style == .solid ? Color(.sRGB, red: mask.color.red, green: mask.color.green, blue: mask.color.blue) : .black
+                context.fill(Path(redaction.integral), with: .color(color))
+            }
+        }
     }
 
     /// Subtle native peak waveform silhouette along the bottom of the clip track; dimmed while audio is muted.
@@ -876,7 +896,7 @@ struct StudioTimeline: View {
                 .frame(width: 9, height: 9)
                 .offset(y: Self.rulerHeight - 8)
         }
-        .offset(x: position - 1)
+        .offset(x: position - 4.5)
         .opacity(viewport.contains(document.time, document.time) ? 1 : 0)
         .allowsHitTesting(false)
         .accessibilityElement()
@@ -937,7 +957,7 @@ struct StudioTimeline: View {
         excludingCut cutStart: Double? = nil,
         includePlayhead: Bool = true
     ) -> [Double] {
-        var points: [Double] = []
+        var points = document.project.redactions.flatMap { [$0.start, $0.end] }
         if includePlayhead { points.append(dragStartPlayhead ?? document.time) }
         for cut in document.project.cuts where cut.lowerBound != cutStart {
             points.append(cut.lowerBound)
@@ -1190,14 +1210,14 @@ struct StudioTimeline: View {
     // MARK: Colors
 
     /// The chip fill (black 0.08, white 0.16 in Dark), doubled under Increase Contrast.
-    private static let chipFill = Color(nsColor: NSColor(name: nil) { appearance in
+    static let chipFill = Color(nsColor: NSColor(name: nil) { appearance in
         NSColor(cgColor: Theme.ChipFill.selectedColor(dark: appearance.isDark, contrast: false)) ?? .clear
     })
-    private static let chipFillStrong = Color(nsColor: NSColor(name: nil) { appearance in
+    static let chipFillStrong = Color(nsColor: NSColor(name: nil) { appearance in
         NSColor(cgColor: Theme.ChipFill.selectedColor(dark: appearance.isDark, contrast: true)) ?? .clear
     })
     /// The 1 pt contrast hairline's ink (black 0.35, white 0.5 in Dark).
-    private static let contrastHairline = Color(nsColor: NSColor(name: nil) { appearance in
+    static let contrastHairline = Color(nsColor: NSColor(name: nil) { appearance in
         appearance.isDark ? NSColor(white: 1, alpha: 0.5) : NSColor(white: 0, alpha: 0.35)
     })
 }

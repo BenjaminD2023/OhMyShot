@@ -74,7 +74,7 @@ final class HistoryModel {
     private(set) var isSearchPending = false
     private(set) var isIndexing = false
     private(set) var searchResultRevision: UInt64 = 0
-    var thumbnails: [UUID: CGImage] = [:]
+    var thumbnails = HistoryThumbnailCache()
     var filter: Filter = .all {
         didSet { if filter != oldValue { reconcileSelectionToVisible() } }
     }
@@ -500,7 +500,7 @@ final class HistoryModel {
         // Added to Favorites or taken out, a capture's picture and text are as they were.
         let changed = Set(items.filter { item in previous[item.id].map { $0.favoriting(item.isFavorite) != item } ?? false }.map(\.id))
         let removed = Set(old.map(\.id)).subtracting(ids)
-        thumbnails = thumbnails.filter { ids.contains($0.key) }
+        thumbnails.retain(ids)
         pendingText.formIntersection(ids)
         selection.formIntersection(ids)
         if let focus, !ids.contains(focus) { self.focus = nil }
@@ -767,7 +767,7 @@ final class HistoryModel {
         excerptLoaded = []
         excerptLoading = []
         matches = nil
-        thumbnails = [:]
+        thumbnails = HistoryThumbnailCache()
         let index = searchIndex
         Task { await index.release() }
     }
@@ -839,6 +839,7 @@ final class HistoryModel {
             return
         }
         guard !pendingTrashes.contains(where: { $0.item.id == item.id }) else { return }
+        actions.sharing.cancel(item)
         advanceSelection(removing: [item.id])
         if previewURL == store.fileURL(for: item) {
             previewURL = nil

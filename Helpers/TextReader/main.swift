@@ -27,13 +27,13 @@
 // may read before what is left stays as Vision read it. With the system's memory pressure past normal (or "pressure":
 // "warning" or "critical" said for it), the VLM isn't loaded and the tables and charts stay as Vision read them, the
 // answer saying how many with "tablesLeft". With "vlm" and "task": "ocr", "table", "formula", or "chart",
-// the VLM reads the whole picture as that; with "warm" its model is loaded and nothing is read.
+// the VLM reads the picture as that. "ocr" is the bounded handwriting mode; with "warm" nothing is read.
 // Output, on standard output: one JSON object per line as each picture is read, in order,
 // {"id": "…", "text": "…"}, {"id": "…", "lines": [{"text": "…", "box": [[x, y], [width, height]], "confidence": 0.9}]},
 // {"id": "…", "latex": "…", "ending": "end"} (or "repeats", "cacheFull", "deadline": not a whole formula),
 // {"id": "…", "found": 3, "foundTables": 1} first for those, {"id": "…", "formulas": [{"kind": "inline", "box": [[x, y], [width, height]], "latex": "…"}], "tables": [{"kind":
 // "table", "box": …, "rows": [["…"]], "whole": true}], "tablesLeft": 1},
-// {"id": "…", "removed": 2}, {"id": "…", "text": "…", "ending": "end"} (or "length", "stopped") for the VLM pack, or
+// {"id": "…", "removed": 2}, {"id": "…", "text": "…", "ending": "end"} (or "length", "repeats", "stopped") for the VLM pack, or
 // {"id": "…", "error": "…"}. The process exits once its input ends and every picture is
 // read.
 //
@@ -66,6 +66,7 @@ extension TextReaderWire.Ending {
         switch ending {
         case .end: self = .end
         case .length: self = .length
+        case .repeats: self = .repeats
         case .stopped: self = .stopped
         }
     }
@@ -103,9 +104,15 @@ func pipeline(for languages: [String]?) -> VisionPipeline {
 /// The packs' readers, loaded the first time a job names them.
 var packReaders: [String: PPOCRReader] = [:]
 
+struct UnloadablePack: Error {
+    let path: String
+}
+
 func reader(for pack: String) async throws -> PPOCRReader {
     if let reader = packReaders[pack] { return reader }
-    let reader = try await PPOCRReader.load(from: URL(filePath: pack, directoryHint: .isDirectory))
+    let reader: PPOCRReader
+    do { reader = try await PPOCRReader.load(from: URL(filePath: pack, directoryHint: .isDirectory)) }
+    catch { throw UnloadablePack(path: pack) }
     packReaders[pack] = reader
     return reader
 }
@@ -115,7 +122,9 @@ var formulaReaders: [String: FormulaReader] = [:]
 
 func formulaReader(for pack: String) async throws -> FormulaReader {
     if let reader = formulaReaders[pack] { return reader }
-    let reader = try await FormulaReader.load(from: URL(filePath: pack, directoryHint: .isDirectory))
+    let reader: FormulaReader
+    do { reader = try await FormulaReader.load(from: URL(filePath: pack, directoryHint: .isDirectory)) }
+    catch { throw UnloadablePack(path: pack) }
     formulaReaders[pack] = reader
     return reader
 }
@@ -125,7 +134,9 @@ var vlmReaders: [String: PaddleOCRVLReader] = [:]
 
 func vlmReader(for pack: String) throws -> PaddleOCRVLReader {
     if let reader = vlmReaders[pack] { return reader }
-    let reader = try PaddleOCRVLReader.load(from: URL(filePath: pack, directoryHint: .isDirectory))
+    let reader: PaddleOCRVLReader
+    do { reader = try PaddleOCRVLReader.load(from: URL(filePath: pack, directoryHint: .isDirectory)) }
+    catch { throw UnloadablePack(path: pack) }
     vlmReaders[pack] = reader
     return reader
 }
@@ -140,24 +151,45 @@ struct VLMLayout: Decodable {
 /// when there is one, finding the formula pack's kinds and the VLM pack's both.
 var layoutFinders: [String: LayoutFinder] = [:]
 
+private struct LayoutSource {
+    let folder: String
+    var layout: FormulaConfiguration.Layout
+    let units: String
+
+    static func formula(at path: String) throws -> Self {
+        do {
+            let configuration = try FormulaConfiguration.load(from: URL(filePath: path, directoryHint: .isDirectory))
+            return Self(folder: path, layout: configuration.layout, units: configuration.computeUnits)
+        } catch { throw UnloadablePack(path: path) }
+    }
+
+    static func vlm(at path: String) throws -> Self {
+        do {
+            let data = try Data(contentsOf: URL(filePath: path).appending(path: "layout.json"))
+            let configuration = try JSONDecoder().decode(VLMLayout.self, from: data)
+            return Self(folder: path, layout: configuration.layout, units: configuration.computeUnits)
+        } catch { throw UnloadablePack(path: path) }
+    }
+
+    static func resolve(formulas: String?, vlm: String?) throws -> Self {
+        let formulaSource = try formulas.map(Self.formula(at:))
+        let vlmSource = try vlm.map(Self.vlm(at:))
+        guard var source = formulaSource else {
+            guard let vlmSource else { throw OCRError.unreadableImage }
+            return vlmSource
+        }
+        if let vlmSource { source.layout.classes.merge(vlmSource.layout.classes) { formula, _ in formula } }
+        return source
+    }
+}
+
 func layoutFinder(formulas: String?, vlm: String?) async throws -> LayoutFinder {
     let key = "\(formulas ?? "")\n\(vlm ?? "")"
     if let finder = layoutFinders[key] { return finder }
-    var found: (folder: String, layout: FormulaConfiguration.Layout, units: String)?
-    if let formulas {
-        let configuration = try FormulaConfiguration.load(from: URL(filePath: formulas, directoryHint: .isDirectory))
-        found = (formulas, configuration.layout, configuration.computeUnits)
-    }
-    if let vlm {
-        let own = try JSONDecoder().decode(VLMLayout.self, from: Data(contentsOf: URL(filePath: vlm).appending(path: "layout.json")))
-        if found == nil {
-            found = (vlm, own.layout, own.computeUnits)
-        } else {
-            found!.layout.classes.merge(own.layout.classes) { formula, _ in formula }
-        }
-    }
-    guard let (folder, layout, units) = found else { throw OCRError.unreadableImage }
-    let finder = try await LayoutFinder.load(from: URL(filePath: folder, directoryHint: .isDirectory), layout: layout, units: units)
+    let source = try LayoutSource.resolve(formulas: formulas, vlm: vlm)
+    let finder: LayoutFinder
+    do { finder = try await LayoutFinder.load(from: URL(filePath: source.folder, directoryHint: .isDirectory), layout: source.layout, units: source.units) }
+    catch { throw UnloadablePack(path: source.folder) }
     layoutFinders[key] = finder
     return finder
 }
@@ -196,28 +228,43 @@ func elements(
     }
     var tables: [TableMerge.Table] = []
     if let vlmPack, !tableRegions.isEmpty {
+        guard MemoryPressure.current() == .normal else { return (image, formulas, [], tableRegions.count) }
         let deadline = seconds.map { started + .milliseconds(Int($0 * 1000)) }
-        if deadline.map({ ContinuousClock.now < $0 }) ?? true {
-            let reader = try vlmReader(for: vlmPack)
-            for region in tableRegions {
-                if let deadline, ContinuousClock.now >= deadline { break }
-                let chart = region.kind == .chart
-                do {
-                    guard let reading = try reader.read(image, region: region.box, task: chart ? .chart : .table, deadline: deadline) else { continue }
-                    let rows = chart ? TableText.rows(chart: reading.text) : TableText.rows(otsl: reading.text)
-                    tables.append(TableMerge.Table(kind: chart ? .chart : .table, box: region.box, rows: rows, isWhole: reading.ending == .end))
-                } catch {
-                    FileHandle.standardError.write(Data("The VLM skipped a \(chart ? "chart" : "table") region: \(error)\n".utf8))
-                }
-            }
-        }
+        tables = try readTables(in: image, regions: tableRegions, pack: vlmPack, deadline: deadline)
     }
     return (image, formulas, tables, left)
 }
 
+private func readTables(
+    in image: CGImage, regions: [LayoutFinder.Region], pack: String, deadline: ContinuousClock.Instant?
+) throws -> [TableMerge.Table] {
+    guard deadline.map({ ContinuousClock.now < $0 }) ?? true else { return [] }
+    let reader = try vlmReader(for: pack)
+    var tables: [TableMerge.Table] = []
+    for region in regions {
+        if let deadline, ContinuousClock.now >= deadline { break }
+        if let table = readTable(in: image, region: region, reader: reader, deadline: deadline) { tables.append(table) }
+    }
+    return tables
+}
+
+private func readTable(
+    in image: CGImage, region: LayoutFinder.Region, reader: PaddleOCRVLReader, deadline: ContinuousClock.Instant?
+) -> TableMerge.Table? {
+    let chart = region.kind == .chart
+    do {
+        guard let reading = try reader.read(image, region: region.box, task: chart ? .chart : .table, deadline: deadline) else { return nil }
+        let rows = chart ? TableText.rows(chart: reading.text) : TableText.rows(otsl: reading.text)
+        return TableMerge.Table(kind: chart ? .chart : .table, box: region.box, rows: rows, isWhole: reading.ending == .end)
+    } catch {
+        FileHandle.standardError.write(Data("The VLM skipped a \(chart ? "chart" : "table") region: \(error)\n".utf8))
+        return nil
+    }
+}
+
 /// The system's memory pressure, or what the job says to take it to be.
 func pressure(for job: Job) -> MemoryPressure {
-    job.pressure ?? MemoryPressure.current()
+    max(job.pressure ?? .normal, MemoryPressure.current())
 }
 
 /// The picture the job names, for a job that reads one.
@@ -227,14 +274,14 @@ func picture(of job: Job) throws -> URL {
 }
 
 /// L1, with the pack beside it when it loads.
-func reading(with pack: String?, languages: [String]?) async -> any OCREngine {
+func reading(with pack: String?, languages: [String]?) async -> (engine: any OCREngine, invalidPack: String?) {
     let vision = pipeline(for: languages)
-    guard let pack else { return vision }
+    guard let pack else { return (vision, nil) }
     do {
-        return PairedReading(first: vision, second: try await reader(for: pack))
+        return (PairedReading(first: vision, second: try await reader(for: pack)), nil)
     } catch {
         FileHandle.standardError.write(Data("The pack at \(pack) didn't load: \(error)\n".utf8))
-        return vision
+        return (vision, pack)
     }
 }
 
@@ -267,13 +314,21 @@ for try await line in FileHandle.standardInput.bytes.lines {
             let removed = Bundle.main.bundleIdentifier.map { CompiledModelCache.removeStale(in: CompiledModelCache.folder(forBundleIdentifier: $0)) }
             send(Answer(id: job.id, removed: removed?.count ?? 0))
         case .warmVLM(let pack):
+            guard pressure(for: job) == .normal else {
+                send(Answer(id: job.id, memoryPressure: true))
+                continue
+            }
             _ = try vlmReader(for: pack)
             send(Answer(id: job.id, text: ""))
         case .vlm(let pack, let task):
-            let reader = try vlmReader(for: pack)
+            guard pressure(for: job) == .normal else {
+                send(Answer(id: job.id, memoryPressure: true))
+                continue
+            }
             let file = try picture(of: job)
             guard let task = PaddleOCRVLReader.Task(rawValue: task) else { throw OCRError.unreadableImage }
-            let reading = try reader.read(fileAt: file, task: task)
+            let deadline = task == .ocr ? ContinuousClock.now + PaddleOCRVLReader.handwritingTimeLimit : nil
+            let reading = try vlmReader(for: pack).read(fileAt: file, task: task, deadline: deadline)
             send(Answer(id: job.id, text: reading.text, ending: .init(reading.ending)))
         case .warmFormula(let pack):
             _ = try await formulaReader(for: pack)
@@ -306,21 +361,30 @@ for try await line in FileHandle.standardInput.bytes.lines {
         case .text:
             let file = try picture(of: job)
             let vision = pipeline(for: job.languages)
-            var result = try await reading(with: job.pack, languages: job.languages).recognize(fileAt: file)
+            let primary = await reading(with: job.pack, languages: job.languages)
+            var result = try await primary.engine.recognize(fileAt: file)
+            var invalidPack = primary.invalidPack
             // Formulas and tables only add to the text: when finding them fails, the text goes as Vision read it.
-            if job.formulas != nil || job.vlm != nil,
-               let found = try? await elements(
-                   inPictureAt: file, formulas: job.formulas, vlm: job.vlm, seconds: job.seconds, pressure: pressure(for: job), found: { _, _ in }
-               ) {
-                if !found.formulas.isEmpty { result.lines = await vision.lines(result.lines, with: found.formulas, in: found.image) }
-                if !found.tables.isEmpty {
-                    let picture = CGRect(x: 0, y: 0, width: found.image.width, height: found.image.height)
-                    result.lines = TableMerge.merged(result.lines, with: found.tables, in: picture).lines
-                }
+            if job.formulas != nil || job.vlm != nil {
+                do {
+                    if let found = try await elements(
+                        inPictureAt: file, formulas: job.formulas, vlm: job.vlm, seconds: job.seconds, pressure: pressure(for: job), found: { _, _ in }
+                    ) {
+                        if !found.formulas.isEmpty { result.lines = await vision.lines(result.lines, with: found.formulas, in: found.image) }
+                        if !found.tables.isEmpty {
+                            let picture = CGRect(x: 0, y: 0, width: found.image.width, height: found.image.height)
+                            result.lines = TableMerge.merged(result.lines, with: found.tables, in: picture).lines
+                        }
+                    }
+                } catch let failure as UnloadablePack {
+                    invalidPack = invalidPack ?? failure.path
+                } catch {}
             }
             let text = job.joinsWrappedLines.map { TextAssembler.assemble(result.lines, options: .init(joinsWrappedLines: $0)) } ?? result.text
-            send(Answer(id: job.id, text: text))
+            send(Answer(id: job.id, text: text, invalidPack: invalidPack))
         }
+    } catch let failure as UnloadablePack {
+        send(Answer(id: job.id, error: "invalidModelPack", invalidPack: failure.path))
     } catch {
         send(Answer(id: job.id, error: String(describing: error)))
     }

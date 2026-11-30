@@ -16,14 +16,14 @@ import zlib
 /// their pattern repeats. Something stuck over a small part of a column (an avatar while its post scrolls) is
 /// weighed with the rest.
 nonisolated final class Canvas {
-    private static let chunkLines = 256
+    static let chunkLines = 256
     /// Different ends a line keeps count of.
     private static let variants = 4
     /// A line's columns are looked at in segments of 8 pixels, a block of them at a time first.
-    private static let segmentBytes = 32
+    static let segmentBytes = 32
     private static let blockSegments = 16
     /// How much the first view backs its lines: as a few views would.
-    private static let firstSupport: UInt8 = 32
+    static let firstSupport: UInt8 = 32
     /// The most one view backs a segment by.
     private static let largestStep = 16
     /// What a segment one view showed, and none backed since, holds.
@@ -37,16 +37,16 @@ nonisolated final class Canvas {
     /// changed) and `video` in its top three.
     private static let restlessChanges: UInt8 = 3
     private static let calmViews: UInt8 = 8
-    private static let restless: UInt8 = 0x80
+    static let restless: UInt8 = 0x80
     private static let still: UInt8 = 0x40
-    private static let video: UInt8 = 0x20
+    static let video: UInt8 = 0x20
     private static let counted: UInt8 = 0x0F
     /// Of what `noteChanges` keeps of the view being taken in, per row and segment: it changed where it is in this
     /// view; it keeps changing.
     private static let changedNow: UInt8 = 1
     private static let keepsChanging: UInt8 = 2
 
-    private final class Chunk {
+    final class Chunk {
         let pixels: PageBuffer
         /// Per line: 0 never written, 1 seen, 2 among the lines that surely agreed between two views.
         var states = [UInt8](repeating: 0, count: Canvas.chunkLines)
@@ -120,12 +120,12 @@ nonisolated final class Canvas {
     let endBytes: Int
     /// The parts of a line hashed apart, as views hash them.
     let bands: [Range<Int>]
-    private let segments: Int
-    private var chunks: [Chunk?] = []
+    let segments: Int
+    private(set) var chunks: [Chunk?] = []
     /// Per segment, how often the views showed it where it was the view before (still) and how often moved
     /// with the content, among the lines that agree and say something there.
     private var stillSeen: [Int]
-    private var movingSeen: [Int]
+    private(set) var movingSeen: [Int]
     /// Per segment, the first and last line of a view where it was seen still.
     private var stillFrom: [Int]
     private var stillTo: [Int]
@@ -141,7 +141,7 @@ nonisolated final class Canvas {
     private var movingNow: [Bool]
     /// Per segment, whether a view saw it mostly not move with the content, it stayed put or moved otherwise (a
     /// sidebar held by its foot that stopped partway through the scroll), and none saw it mostly move since.
-    private var adrift: [Bool]
+    private(set) var adrift: [Bool]
     /// Lines that took what came in under columns that stay put, and in which of them, until the next view tells
     /// whether it moved with the content.
     private var tentative: [(index: Int, segments: [Int])] = []
@@ -164,7 +164,7 @@ nonisolated final class Canvas {
     /// Pixel ranges belonging to a compact screen-fixed foreground component, including its enclosed
     /// background-colored marks. These are excluded from evidence even when an individual 8-pixel cell
     /// is indistinguishable from the page's background.
-    private var fixedRows: [[Range<Int>]] = []
+    private(set) var fixedRows: [[Range<Int>]] = []
     private var fixedVisited: [UInt8] = []
     private var fixedIsCurrent = false
     private struct FixedBounds: Hashable {
@@ -197,7 +197,7 @@ nonisolated final class Canvas {
     private(set) var stays: [Bool]
     /// The bytes between the ends, and of the ends, not in segments that stay put: what is weighed, and what
     /// is counted and kept of a line's ends.
-    private var scrollingMiddle: [Range<Int>]
+    private(set) var scrollingMiddle: [Range<Int>]
     private var scrollingEnds: [Range<Int>]
     /// The bytes between the ends in segments that stay put, and the runs of segments that stay put.
     private var stayingMiddle: [Range<Int>] = []
@@ -206,14 +206,14 @@ nonisolated final class Canvas {
     /// comes into view.
     private var views = 0
     /// The lines the first view gave, whose columns that stay put are as it showed them.
-    private var firstLines: Range<Int>?
+    private(set) var firstLines: Range<Int>?
     /// The segments of the line being weighed where the first view's out-of-date picture is to give way, and those of
     /// the lines of the view being taken in, each with the view's line and how clear it was there: taken over when the
     /// view is all in, where enough lines in a row have them.
     private var stale: [Int] = []
     private var pendingStale: [(index: Int, source: UnsafeRawPointer, quality: UInt8, starts: [Int])] = []
     /// Restore fixed columns from a coherent first view without freezing the scrolling content forever.
-    private var firstSnapshot: PageBuffer?
+    private(set) var firstSnapshot: PageBuffer?
     private var currentView: Lines?
     /// A line in the ground of each column as the first view showed it, which lines show where what was on
     /// screen stayed put.
@@ -227,7 +227,7 @@ nonisolated final class Canvas {
     /// kept until a line changes.
     private var located: (range: Range<Int>, indexes: [LineIndex], hashes: [UInt32], plain: [Bool])?
     /// The chunk number of `chunks[0]`.
-    private var base = 0
+    private(set) var base = 0
     /// The lines written so far.
     private(set) var range: Range<Int>?
 
@@ -1802,7 +1802,7 @@ nonisolated final class Canvas {
 
     /// The line's hash in each band, for finding views in the picture, after it changed: as a view's line is hashed
     /// (`Lines.hash`), which `locate` looks up among these.
-    private func rehash(_ line: UnsafeMutableRawPointer, chunk: Chunk, slot: Int) {
+    func rehash(_ line: UnsafeMutableRawPointer, chunk: Chunk, slot: Int) {
         for (band, part) in bands.enumerated() {
             (chunk.hashes[slot * bands.count + band], chunk.plain[slot * bands.count + band]) = Lines.hash(line, band: part)
         }
@@ -1815,15 +1815,16 @@ nonisolated final class Canvas {
         return memcmp(a, b, endBytes) == 0 && memcmp(a + lineBytes - endBytes, b + lineBytes - endBytes, endBytes) == 0
     }
 
-    /// The one color the content's last line is between its ends, outside the columns that stay put, and how many of
-    /// the last lines are it, `most` at most: nil when the last line is not one color.
-    func blankEnd(most: Int) -> (color: UInt32, lines: Int)? {
-        guard let range, let last = line(range.upperBound - 1), let first = scrollingMiddle.first else { return nil }
-        let color = last.load(fromByteOffset: first.lowerBound, as: UInt32.self)
+    enum Edge { case leading, trailing }
+
+    /// The color and length of a blank run at the active edge, outside columns that stay put.
+    func blankEnd(most: Int, at end: Edge) -> (color: UInt32, lines: Int)? {
+        guard let range, let edge = line(end == .leading ? range.lowerBound : range.upperBound - 1), let first = scrollingMiddle.first else { return nil }
+        let color = edge.load(fromByteOffset: first.lowerBound, as: UInt32.self)
         let straddling = straddling(bands)
         var lines = 0
-        lines: while lines < most, range.upperBound - 1 - lines >= range.lowerBound {
-            let index = range.upperBound - 1 - lines
+        lines: while lines < min(most, range.count) {
+            let index = end == .leading ? range.lowerBound + lines : range.upperBound - 1 - lines
             let number = Self.chunkNumber(of: index)
             guard number >= base, number - base < chunks.count, let chunk = chunks[number - base] else { break }
             let slot = index - number * Self.chunkLines
@@ -1861,30 +1862,6 @@ nonisolated final class Canvas {
         return true
     }
 
-    /// Whether a line of `view` among `lines` says the view is where `reference` was: what it shows between the ends
-    /// and outside the columns that stay put (a sidebar's text is where it was however the content moved), not
-    /// plain, is where `reference` showed it, and no other line of `reference` shows it.
-    func placed(_ view: Lines, by reference: Lines, within lines: Range<Int>) -> Bool {
-        let parts = scrollingMiddle
-        guard !parts.isEmpty else { return false }
-        func hash(_ line: UnsafeRawPointer) -> UInt32? {
-            let color = (line + parts[0].lowerBound).load(as: UInt32.self)
-            var plain = true
-            var hash: uLong = 0
-            for part in parts {
-                hash = crc32(hash, (line + part.lowerBound).assumingMemoryBound(to: UInt8.self), uInt(part.count))
-                if plain { plain = Lines.isPlain(line + part.lowerBound, part.count) && (line + part.lowerBound).load(as: UInt32.self) == color }
-            }
-            return plain ? nil : UInt32(truncatingIfNeeded: hash)
-        }
-        var shown: [UInt32: Int] = [:]
-        for line in lines {
-            guard let hash = hash(reference.line(line)) else { continue }
-            shown[hash] = shown[hash] == nil ? line : -1
-        }
-        return lines.contains { line in hash(view.line(line)).map { shown[$0] == line } ?? false }
-    }
-
     /// Counts the ends `source`, a still view's line, shows for line `index`, when the line is there and the same
     /// between them.
     func count(_ source: UnsafeRawPointer, at index: Int) {
@@ -1896,18 +1873,18 @@ nonisolated final class Canvas {
         count(source, into: target, chunk: chunk, slot: slot, still: true)
     }
 
-    /// Forgets the lines past `index` (before it, `towardEnd` false): what only an overscroll showed.
-    func truncate(at index: Int, towardEnd: Bool) {
+    /// Forgets the lines past `index` (before it, toward the leading edge): what only an overscroll showed.
+    func truncate(at index: Int, toward edge: Edge) {
         guard let range else { return }
         let cut = min(max(index, range.lowerBound), range.upperBound)
-        let gone = towardEnd ? cut ..< range.upperBound : range.lowerBound ..< cut
+        let gone = edge == .trailing ? cut ..< range.upperBound : range.lowerBound ..< cut
         guard !gone.isEmpty, gone.count < range.count else { return }
         for line in gone {
             let number = Self.chunkNumber(of: line)
             guard number >= base, number - base < chunks.count, let chunk = chunks[number - base] else { continue }
             chunk.states[line - number * Self.chunkLines] = 0
         }
-        self.range = towardEnd ? range.lowerBound ..< gone.lowerBound : gone.upperBound ..< range.upperBound
+        self.range = edge == .trailing ? range.lowerBound ..< gone.lowerBound : gone.upperBound ..< range.upperBound
         located = nil
     }
 
@@ -1955,38 +1932,13 @@ nonisolated final class Canvas {
     func locate(_ view: Lines, reference: Lines, near expected: Int) -> (position: Int, lines: Range<Int>, agreeing: Int, saying: Int)? {
         guard let range, range.count >= 16, view.bands == bands else { return nil }
         let bandCount = bands.count
-        if located?.range != range {
-            // The content's lines in one run, band by band, as a view's are.
-            var hashes = [UInt32](repeating: 0, count: range.count * bandCount)
-            var plain = [Bool](repeating: true, count: range.count * bandCount)
-            for (index, line) in range.enumerated() {
-                let number = Self.chunkNumber(of: line)
-                guard number >= base, number - base < chunks.count, let chunk = chunks[number - base] else { continue }
-                let slot = line - number * Self.chunkLines
-                guard chunk.states[slot] > 0 else { continue }
-                for band in 0..<bandCount {
-                    hashes[band * range.count + index] = chunk.hashes[slot * bandCount + band]
-                    plain[band * range.count + index] = chunk.plain[slot * bandCount + band]
-                }
-            }
-            let indexes = hashes.withUnsafeBufferPointer { hashBuffer in
-                plain.withUnsafeBufferPointer { plainBuffer in
-                    (0..<bandCount).map { band in
-                        LineIndex(hashes: hashBuffer.baseAddress! + band * range.count, plain: plainBuffer.baseAddress! + band * range.count, count: range.count)
-                    }
-                }
-            }
-            located = (range, indexes, hashes, plain)
-        }
+        if located?.range != range { indexContent(in: range) }
         guard let located else { return nil }
         let count = view.count
         func stayed(_ band: Int, _ index: Int) -> Bool { view.hashes[band * count + index] == reference.hashes[band * count + index] }
         // Bands mostly over columns that stay put (a sidebar, a timeline): what they show where the reference did is
         // no part of the content there. Elsewhere it must agree like the rest: tiles a frame late are content.
-        let staying = bands.map { band in
-            let segments = band.lowerBound * 4 / Self.segmentBytes ..< max(band.lowerBound * 4 / Self.segmentBytes + 1, band.upperBound * 4 / Self.segmentBytes)
-            return segments.count { $0 < stays.count && stays[$0] } * 2 >= segments.count
-        }
+        let staying = bands.map(isMostlyFixed)
         // Each line of the view that says something votes for where the view begins, but in columns that stay put
         // what the reference showed there too: kept as the first view showed them, it would vote for that.
         let lowest = range.lowerBound - count
@@ -2000,26 +1952,7 @@ nonisolated final class Canvas {
             }
         }
         guard let most = votes.max(), most >= 12, Int(most) * 10 >= cast else { return nil }
-        let expectedSlot = expected - lowest
-        var best = -1
-        for slot in votes.indices where votes[slot] == most && (best < 0 || abs(slot - expectedSlot) < abs(best - expectedSlot)) { best = slot }
-        var elsewhere: Int32 = 0
-        for slot in votes.indices where abs(slot - best) > 16 { elsewhere = max(elsewhere, votes[slot]) }
-        // Content repeating down the page lines up a period off as well: near where the view should be wins.
-        var near = -1
-        var nearVotes: Int32 = 0
-        for slot in stride(from: max(0, expectedSlot - count / 4), to: min(votes.count, expectedSlot + count / 4 + 1), by: 1) where votes[slot] > nearVotes {
-            near = slot
-            nearVotes = votes[slot]
-        }
-        let slot: Int
-        if near >= 0, nearVotes >= 12, nearVotes * 2 >= most {
-            slot = near
-        } else if elsewhere * 3 < most * 2 {
-            slot = best
-        } else {
-            return nil
-        }
+        guard let slot = Self.placementSlot(in: votes, most: most, near: expected - lowest, reach: count / 4) else { return nil }
         let position = slot + lowest
         // The lines that agree in most bands where the view shows something other than the reference did there,
         // and those of them that say something; and how many of the view's lines there say something at all.
@@ -2050,6 +1983,36 @@ nonisolated final class Canvas {
         }
         guard let first, telling >= max(16, count / 10) else { return nil }
         return (position, first ..< end, telling, saying)
+    }
+
+    private func indexContent(in range: Range<Int>) {
+        let bandCount = bands.count
+        // The content's lines in one run, band by band, as a view's are.
+        var hashes = [UInt32](repeating: 0, count: range.count * bandCount)
+        var plain = [Bool](repeating: true, count: range.count * bandCount)
+        for (index, line) in range.enumerated() {
+            let number = Self.chunkNumber(of: line)
+            guard number >= base, number - base < chunks.count, let chunk = chunks[number - base] else { continue }
+            let slot = line - number * Self.chunkLines
+            guard chunk.states[slot] > 0 else { continue }
+            for band in 0..<bandCount {
+                hashes[band * range.count + index] = chunk.hashes[slot * bandCount + band]
+                plain[band * range.count + index] = chunk.plain[slot * bandCount + band]
+            }
+        }
+        let indexes = hashes.withUnsafeBufferPointer { hashBuffer in
+            plain.withUnsafeBufferPointer { plainBuffer in
+                (0..<bandCount).map { band in
+                    LineIndex(hashes: hashBuffer.baseAddress! + band * range.count, plain: plainBuffer.baseAddress! + band * range.count, count: range.count)
+                }
+            }
+        }
+        located = (range, indexes, hashes, plain)
+    }
+
+    private func isMostlyFixed(_ band: Range<Int>) -> Bool {
+        let segments = band.lowerBound * 4 / Self.segmentBytes ..< max(band.lowerBound * 4 / Self.segmentBytes + 1, band.upperBound * 4 / Self.segmentBytes)
+        return segments.count { $0 < stays.count && stays[$0] } * 2 >= segments.count
     }
 
     /// Whether `source` shows what line `target` holds between the ends, but where it holds the ground, where
@@ -2104,7 +2067,7 @@ nonisolated final class Canvas {
         chunk.shown[slot] = UInt8(variant)
     }
 
-    private static func chunkNumber(of index: Int) -> Int {
+    static func chunkNumber(of index: Int) -> Int {
         index >= 0 ? index / chunkLines : -((-index + chunkLines - 1) / chunkLines)
     }
 }

@@ -27,6 +27,11 @@ extension OverlayController {
 
         var isFixedSize: Bool { fixedPixelSize != nil }
 
+        func minimumAreaSide(on display: DisplayInfo) -> CGFloat {
+            guard let size = fixedPixelSize else { return AreaFrame.smallest }
+            return min(CGFloat(CustomCaptureShortcut.SelectionStyle.fixedSizeRange.lowerBound), size.width, size.height) / display.pixelsPerPoint
+        }
+
         func resolvesTextSnap(holdsStill: Bool, purpose: Purpose, finder: TextBlockFinder?) -> Bool {
             guard holdsStill, purpose.snapsToText, let finder else { return false }
             return snapsToText ?? finder.isOn()
@@ -50,7 +55,9 @@ extension OverlayController {
     }
 
     func applyChosenAhead(_ chosen: (area: CGRect, display: DisplayInfo)) {
-        if options.overrides.isFixedSize, !purpose.framesWithBar, !isAllInOne {
+        if isAllInOne {
+            startAllInOneSetup(on: chosen.display, area: chosen.area, restoring: true)
+        } else if options.overrides.isFixedSize, !purpose.framesWithBar {
             startAllInOneSetup(on: chosen.display, area: chosen.area, sizing: true, ratio: nil)
         } else {
             select(chosen.area, startingOn: chosen.display, modifiers: [])
@@ -78,16 +85,18 @@ extension OverlayController {
     /// The global-point rectangle for a fixed pixel-size capture centered on `point` inside `display`,
     /// clamped to `display`'s bounds and snapped to framebuffer pixels.
     static func fixedArea(pixelSize: CGSize, around point: CGPoint, on display: DisplayInfo) -> CGRect? {
-        guard pixelSize.width > 0, pixelSize.height > 0 else { return nil }
-        let scale = max(display.pixelsPerPoint, 1)
+        let scale = display.pixelsPerPoint
+        guard pixelSize.width.isFinite, pixelSize.height.isFinite, pixelSize.width >= 1, pixelSize.height >= 1,
+              scale.isFinite, scale > 0 else { return nil }
         let bounds = CGRect(origin: .zero, size: display.frame.size)
-        let width = min(max(pixelSize.width / scale, AreaFrame.smallest), bounds.width)
-        let height = min(max(pixelSize.height / scale, AreaFrame.smallest), bounds.height)
+        let width = min(pixelSize.width.rounded() / scale, bounds.width)
+        let height = min(pixelSize.height.rounded() / scale, bounds.height)
         let center = AreaFrame.local(CGRect(origin: point, size: .zero), on: display).origin
         let placed = AreaFrame.placed(
-            CGRect(x: center.x - width / 2, y: center.y - height / 2, width: width, height: height),
+            CGRect(x: ((center.x - width / 2) * scale).rounded() / scale,
+                   y: ((center.y - height / 2) * scale).rounded() / scale, width: width, height: height),
             in: bounds
         )
-        return AreaFrame.global(AreaFrame.snapped(placed, pixelsPerPoint: scale), on: display)
+        return AreaFrame.global(placed, on: display)
     }
 }

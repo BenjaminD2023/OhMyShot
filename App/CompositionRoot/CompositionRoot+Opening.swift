@@ -64,49 +64,62 @@ extension CompositionRoot {
     /// hold every picture decoded at once; the batch is removed when all are done, and batches nobody
     /// collected go with it.
     func receiveShared(_ handoff: ShareHandoff) {
+        guard openingShareBatches.insert(handoff.batch).inserted else { return }
         let inbox = ShareInbox.standard()
-        let pictures: [URL]
-        do {
-            pictures = try inbox.pictures(inBatch: handoff.batch)
-        } catch ShareInbox.Failure.noPictures {
-            inbox.discard(batch: handoff.batch)
-            inbox.removeStaleBatches()
-            Log.automation.error("Share hand-over refused: no readable pictures")
-            NSSound.beep()
-            openingNotice.show(String(localized: "No readable pictures were found in the shared items."), near: NSEvent.mouseLocation)
-            return
-        } catch {
-            Log.automation.error("Share hand-over refused: \(Log.kind(of: error), privacy: .public), \(String(describing: error), privacy: .private)")
-            return NSSound.beep()
-        }
         // A pin is shown at the size a picture with no resolution of its own had on screen; the editor takes it at one pixel
         // per point, as it does a file opened with Open With.
         let pinScale = displays.layout.displayUnderPointer?.pixelsPerPoint ?? 2
         Task {
-            var opened = 0
-            for url in pictures {
-                guard let picture = await Self.loadImage(url, fallbackScale: handoff.action == .pin ? pinScale : 1) else {
-                    Log.capture.error("Could not read \(url.lastPathComponent, privacy: .private) shared to \(handoff.action.rawValue, privacy: .public) it")
-                    continue
-                }
-                switch handoff.action {
-                case .annotate: await annotate(picture, name: url.deletingPathExtension().lastPathComponent)
-                case .pin: pins.pin(picture.image, scale: picture.scale, origin: .clipboard)
-                case .recognizeText:
-                    textCapture.openPanel(
-                        image: picture.image, scale: picture.scale, source: url.deletingPathExtension().lastPathComponent,
-                        newWindow: opened > 0
-                    )
-                }
-                opened += 1
+            defer {
+                openingShareBatches.remove(handoff.batch)
+                inbox.discard(batch: handoff.batch)
+                inbox.removeStaleBatches()
             }
-            inbox.discard(batch: handoff.batch)
-            inbox.removeStaleBatches()
-            if opened == 0 {
+            let pictures: [URL]
+            do {
+                pictures = try await Self.sharedPictures(in: inbox, batch: handoff.batch)
+            } catch ShareInbox.Failure.noPictures {
                 NSSound.beep()
                 openingNotice.show(String(localized: "No readable pictures were found in the shared items."), near: NSEvent.mouseLocation)
+                return
+            } catch {
+                Log.automation.error("Share hand-over refused: \(Log.kind(of: error), privacy: .public), \(String(describing: error), privacy: .private)")
+                return NSSound.beep()
+            }
+            var opened = 0
+            for url in pictures {
+                if await openSharedPicture(url, action: handoff.action, pinScale: pinScale) { opened += 1 }
+            }
+            let failed = pictures.count - opened
+            if failed > 0 {
+                Log.automation.notice("Opened \(opened, privacy: .public) shared picture(s); \(failed, privacy: .public) failed")
+                NSSound.beep()
+                openingNotice.show(String(localized: "Couldn’t open \(failed) of \(pictures.count) shared pictures."), near: NSEvent.mouseLocation)
             }
         }
+    }
+
+    private func openSharedPicture(_ url: URL, action: ShareHandoff.Action, pinScale: CGFloat) async -> Bool {
+        guard let picture = await Self.loadImage(url, fallbackScale: action == .pin ? pinScale : 1) else {
+            Log.capture.error("Could not read \(url.lastPathComponent, privacy: .private) shared to \(action.rawValue, privacy: .public) it")
+            return false
+        }
+        switch action {
+        case .annotate:
+            return await addToEditor(image: picture.image, scale: picture.scale, pixelsPerPoint: Double(picture.scale),
+                                     name: url.deletingPathExtension().lastPathComponent, waitForOpen: true)
+        case .pin: pins.pin(picture.image, scale: picture.scale, origin: .clipboard)
+        case .recognizeText:
+            textCapture.openPanel(
+                image: picture.image, scale: picture.scale, source: url.deletingPathExtension().lastPathComponent,
+                newWindow: true
+            )
+        }
+        return true
+    }
+
+    @concurrent private nonisolated static func sharedPictures(in inbox: ShareInbox, batch: UUID) async throws -> [URL] {
+        try inbox.pictures(inBatch: batch)
     }
 
     /// Chooses pictures or projects to open in the editor, or movies to open in the recording window.
@@ -125,11 +138,18 @@ extension CompositionRoot {
     }
 
     private func annotateImage(at url: URL) async {
+        if url.pathExtension.lowercased() == "gif", await Self.isAnimatedGIF(url) { return await editMovie(at: url) }
         guard let loaded = await Self.loadImage(url) else {
             Log.capture.error("Could not read \(url.lastPathComponent, privacy: .private) to annotate it")
             return tellCannotOpen([url])
         }
         await annotate(loaded, name: url.deletingPathExtension().lastPathComponent)
+    }
+
+    @concurrent private nonisolated static func isAnimatedGIF(_ url: URL) async -> Bool {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
+              let type = CGImageSourceGetType(source), type as String == UTType.gif.identifier else { return false }
+        return CGImageSourceGetCount(source) > 1
     }
 
     /// Opens a picture from a file or the clipboard in the editor. A picture whose file said nothing of its resolution
@@ -145,6 +165,11 @@ extension CompositionRoot {
     /// are kept like a capture's. `pixelsPerPoint` is the scale the history records, nil when the picture has none of its
     /// own; `scale` is what the editor opens it at.
     func annotate(image: CGImage, scale: CGFloat, pixelsPerPoint: Double?, name: String?) async {
+        _ = await addToEditor(image: image, scale: scale, pixelsPerPoint: pixelsPerPoint, name: name)
+    }
+
+    func addToEditor(image: CGImage, scale: CGFloat, pixelsPerPoint: Double?, name: String?,
+                     originatingPinID: UUID? = nil, profile: ScreenshotFiles.OutputProfile? = nil, waitForOpen: Bool = false) async -> Bool {
         let date = Date.now
         let fileName = name ?? settings.nextFileName(date: date, appName: nil, windowTitle: nil)
         do {
@@ -154,12 +179,21 @@ extension CompositionRoot {
                 kind: .screenshot, pixelWidth: image.width, pixelHeight: image.height, appName: nil, pixelsPerPoint: pixelsPerPoint,
                 isTemplateNamed: name == nil ? true : nil, date: date
             )
+            if let originatingPinID { originatingPins[entry.id] = originatingPinID }
+            if let profile { keepOutputProfile(profile, for: entry) }
             historyWindow?.reload()
             readTextSoon(entry)
+            if waitForOpen {
+                let release = retention.acquireDeliveryLease(entry.id)
+                defer { release() }
+                return await annotations.annotateAndWait(entry, scale: scale)
+            }
             annotations.annotate(entry, scale: scale)
+            return true
         } catch {
             Log.capture.error("Adding \(fileName, privacy: .private) to the history failed: \(Log.kind(of: error), privacy: .public), \(error.localizedDescription, privacy: .private)")
-            NSSound.beep()
+            if !waitForOpen { NSSound.beep() }
+            return false
         }
     }
 

@@ -8,7 +8,7 @@ struct ScreenshotsSettingsView: View {
     @Bindable var settings: SettingsStore
     let destinations: UploadDestinationStore
     let backgrounds: SettingsDependencies.Backgrounds
-    private var hasDestination: Bool { !destinations.destinations.isEmpty }
+    private var hasDestination: Bool { destinations.defaultDestination != nil }
     @State private var backgroundPresets: [SettingsDependencies.Backgrounds.Choice] = []
     @State private var automaticBackground: UUID?
 

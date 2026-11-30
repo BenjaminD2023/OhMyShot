@@ -88,6 +88,8 @@ struct RecordingWriterTests {
         try await TestMedia.append(TestMedia.frame(at: 2), to: writer)
         let statistics = try await writer.finish(at: TestMedia.time(5))
         #expect(abs(statistics.duration.seconds - 1.5) < 0.001)
+        #expect(statistics.pauses.map(\.start) == [TestMedia.time(1.5)])
+        #expect(statistics.pauses.map(\.end) == [TestMedia.time(5)])
         #expect(abs(try await TestMedia.timing(of: url).duration - 1.5) < 0.05)
     }
 

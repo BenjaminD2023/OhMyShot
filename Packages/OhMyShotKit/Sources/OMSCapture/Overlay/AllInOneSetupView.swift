@@ -215,8 +215,8 @@ final class AllInOneSetupView: AreaSetupView<AllInOneActionBar> {
         if let ratio {
             if width != nil { size.height = size.width / ratio.value } else if height != nil { size.width = size.height * ratio.value }
         }
-        size.width = max(size.width, AreaFrame.smallest)
-        size.height = max(size.height, AreaFrame.smallest)
+        size.width = max(size.width, minimumSide)
+        size.height = max(size.height, minimumSide)
         var sized = AreaFrame.sized(AreaFrame.local(area, on: display), to: size, in: bounds)
         // Cut to the display, a shape kept stays kept.
         if let ratio, abs(sized.width / sized.height - ratio.value) > 0.001 { sized = AreaFrame.shaped(sized, to: ratio.value, in: bounds) }

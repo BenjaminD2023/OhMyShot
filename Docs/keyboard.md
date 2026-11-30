@@ -9,8 +9,7 @@ Keys marked *held* do their work while held down, during a drag or as it ends.
 ## Capture overlay
 
 Capture Area (and its Copy, Save, Annotate, Pin, and Upload variants), Annotate Area, the Self-Timer's
-choosing, Capture Text, Record Screen, and Scrolling Capture open the same overlay. A drag chooses an area;
-the keys below only refine it.
+choosing, Capture Text, Record Screen, and Scrolling Capture open the same overlay. A drag chooses an area.
 
 | Key | What it does |
 | --- | --- |
@@ -26,6 +25,12 @@ the keys below only refine it.
 | Delete | During a drag, starts the drag over. A right-click does the same. |
 | ? | Shows these keys, or puts them away. |
 | Escape | Cancels. |
+
+**Frame an area without dragging:** in Capture Text (also Capture Formula and Translate Area), Scrolling
+Capture, All-In-One’s **Area Only** mode, or Measure, move the crosshair to the first corner with the arrows.
+Press **Shift-Return** to anchor that corner. Extend the opposite corner with the arrows, one captured pixel
+at a time or ten with Shift. Press **Return** to confirm. In Measure this sets the box; **Option-Return**
+keeps it exactly as framed rather than snapping it, and a second Return copies the measurement and closes.
 
 ### Choosing a window
 
@@ -105,12 +110,16 @@ Once an area is framed:
 As the capture overlay: drag over text, or Space to choose a window. Option held as the drag ends opens the
 area in the OCR panel. Escape cancels.
 
+In the OCR panel, focus a recognized table cell and press **Return** or **F2** to edit it. Return saves the
+edit; Escape discards it and returns focus to the cell.
+
 ## Pick Color
 
 | Key | What it does |
 | --- | --- |
 | Click, Return, C | Copies the color under the crosshair and closes. |
 | Option-click, Option-Return, Option-C | Opens the color card, with the color in every notation. |
+| Tab, Shift-Tab | Cycle forward or backward through color notations in the picker. Return or C copies the current notation. |
 | Arrows | Move the crosshair a pixel, ten with Shift. The keys follow the crosshair onto another display. |
 | ? | Shows these keys. |
 | Escape | Cancels. |
@@ -124,6 +133,7 @@ chips with Full Keyboard Access, and Escape closes it.
 | --- | --- |
 | Command-C | Copies the measurement; the ruler stays. |
 | Return | Copies the measurement and closes. |
+| F | Keeps a screenshot of the frozen display with the current measurement as editable marks. With nothing measured, nothing is captured. |
 | Tab, U | Switch between points and pixels. |
 | T | Cycles the edge tolerance. |
 | `+` (or `=`), `-` | Raise or lower the edge tolerance. |
@@ -157,7 +167,8 @@ Before an area is chosen, the capture overlay's keys. Once it is marked up in pl
 | Delete | Deletes the selected marks. |
 | Arrows | Move the selected marks a point, ten with Shift. |
 | Command-Z, Shift-Command-Z | Undo, redo. |
-| Return, Enter, double-click | Copy the marked-up area and finish. |
+| Return, Enter | Copy the area and finish when no mark or text edit is taking Return. |
+| Double-click inside | With Select active and no marks yet, copies the area and finishes. Once it has marks, a double-click stays in the canvas (for example, to edit a text mark); use Return or Copy to finish. |
 | Escape | Ends an adjustment, then puts the tool down, then cancels. |
 
 ## Annotation editor
@@ -185,6 +196,7 @@ A right-click on the tool rail lists every tool with its key.
 | Key | What it does |
 | --- | --- |
 | Return, Enter | Copies the picture and closes, when nothing else takes Return: it opens a selected text mark, applies a crop, and leaves Background. |
+| Command-Return | With a drawing tool active and nothing selected, inserts a mark at the placement cursor or the center of the visible picture. To position it first, choose the tool by its key, move the cursor with arrows (ten points with Shift), then press Return. |
 | Command-C | Copies the picture and keeps the window open. |
 | Option-Command-C | Copies the selected marks to paste into another editor. |
 | Command-S | Saves a copy to the export folder. |
@@ -261,8 +273,8 @@ A pin takes the keys when clicked; a new pin never does.
 
 ## Studio
 
-A recording opened in its window. The arrows, I, O, Delete, and Escape work while the timeline has the keyboard
-(click it).
+In a Studio recording window, the timeline shortcuts work when you aren’t editing text. A focused mask,
+timeline segment, or inspector control takes its own arrow keys.
 
 | Key | What it does |
 | --- | --- |
@@ -272,6 +284,17 @@ A recording opened in its window. The arrows, I, O, Delete, and Escape work whil
 | I, O | Mark the start or end of a range. |
 | Delete | Removes the range or the edit chosen. |
 | Escape | Clears what is chosen on the timeline; while exporting, cancels the export. |
+
+**Redactions:** choose **Add Redaction** in the inspector, then focus the mask in the paused preview to edit
+its position, or its segment on the Redaction timeline to edit when it appears.
+
+| Where the keyboard focus is | Key | What it does |
+|---|---|---|
+| Mask body or corner | Arrows, Shift-Arrows | Move the mask body, or resize from the focused corner. Each press moves 0.5% of the source width or height, or 5% with Shift. |
+| Redaction segment | Left, Right | Move the entire interval one frame earlier or later. |
+| Redaction segment | Control-Left, Control-Right | Move the start by one frame, leaving the end in place. |
+| Redaction segment | Shift-Left, Shift-Right | Move the end by one frame, leaving the start in place. |
+| Mask body, corner, or redaction segment | Delete | Remove the mask. |
 
 ## Draw on Screen
 
@@ -303,4 +326,7 @@ A recording opened in its window. The arrows, I, O, Delete, and Escape work whil
 
 ## Self-Timer
 
-Press the shortcut that started the countdown again to cancel it.
+While choosing what to capture, **D** cycles the delay. **1–5** choose the first through fifth delay chips
+(normally 2, 3, 5, 10, and 15 seconds). A custom delay from Settings appears in sorted order; **6** reaches
+the sixth chip if present. This changes only the current capture. Once the countdown starts, press **Escape**,
+click the countdown disc, or press the shortcut that started it again to cancel without taking a screenshot.

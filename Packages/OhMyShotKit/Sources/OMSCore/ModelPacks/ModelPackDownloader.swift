@@ -49,6 +49,7 @@ public final class ModelPackDownloader: Sendable {
     let makeConfiguration: @Sendable () -> URLSessionConfiguration
     let availableSpace: @Sendable (URL) -> Int64?
     let customMirror: @Sendable () -> String?
+    private let verifiedLicense = Mutex<(sha256: String, data: Data)?>(nil)
     /// Room left free on the disk beyond the download.
     static let spareSpace: Int64 = 200 * 1024 * 1024
 
@@ -100,11 +101,10 @@ public final class ModelPackDownloader: Sendable {
         let lease = resources.acquire(.download)
         defer { lease.end() }
 
-        let staging: URL
-        do {
-            staging = try store.prepareDownload(of: pack)
-        } catch {
-            throw ModelPackError.unwritable(error.localizedDescription)
+        let staging = try writePackFiles {
+            let staging = try store.prepareDownload(of: pack)
+            try writeCachedLicense(of: pack, into: staging)
+            return staging
         }
         let already = store.downloaded(pack)
         if let available = availableSpace(staging), available < pack.size - already + Self.spareSpace {
@@ -121,12 +121,7 @@ public final class ModelPackDownloader: Sendable {
                 try Task.checkCancellation()
                 try await fetch(file, of: pack, from: mirrors, into: staging, session: session, meter: meter)
             }
-            let receipt: ModelPackStore.Receipt
-            do {
-                receipt = try store.install(pack)
-            } catch {
-                throw ModelPackError.unwritable(error.localizedDescription)
-            }
+            let receipt = try writePackFiles { try store.install(pack) }
             meter.finish()
             Log.modelPacks.notice("Installed model pack \(pack.id, privacy: .public) \(pack.version, privacy: .public)")
             return receipt
@@ -139,8 +134,20 @@ public final class ModelPackDownloader: Sendable {
         }
     }
 
-    /// Fetches only the pack's license file, to show before the download starts, and gives its text. The file is
-    /// kept in the download's folder, so the download doesn't fetch it again.
+    private func writeCachedLicense(of pack: ModelPack, into staging: URL) throws {
+        guard let license = pack.files.first(where: { $0.path == pack.license.file }) else { return }
+        let cached = verifiedLicense.withLock { entry -> Data? in
+            guard entry?.sha256 == license.sha256 else { return nil }
+            defer { entry = nil }
+            return entry?.data
+        }
+        guard let cached else { return }
+        let target = ModelPackStore.place(license.path, under: staging)
+        guard ModelPackStore.size(of: target) == nil, ModelPackStore.size(of: ModelPackStore.partial(of: target)) == nil else { return }
+        try cached.write(to: target, options: .atomic)
+    }
+
+    /// Fetches the pack's license without writing into the download's folder.
     ///
     /// - Throws: `ModelPackError`, or `CancellationError` when the calling task is cancelled.
     @concurrent
@@ -149,9 +156,10 @@ public final class ModelPackDownloader: Sendable {
         guard let file = pack.files.first(where: { $0.path == pack.license.file }) else { throw ModelPackError.invalid("no license file") }
         let lease = resources.acquire(.download)
         defer { lease.end() }
-        let staging: URL
+        let staging = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: staging) }
         do {
-            staging = try store.prepareDownload(of: pack)
+            try FileManager.default.createDirectory(at: ModelPackStore.place(file.path, under: staging).deletingLastPathComponent(), withIntermediateDirectories: true)
         } catch {
             throw ModelPackError.unwritable(error.localizedDescription)
         }
@@ -165,6 +173,8 @@ public final class ModelPackDownloader: Sendable {
         } catch {
             throw ModelPackError.unwritable(error.localizedDescription)
         }
+        try Task.checkCancellation()
+        verifiedLicense.withLock { $0 = (file.sha256, data) }
         return String(decoding: data, as: UTF8.self)
     }
 
@@ -173,54 +183,46 @@ public final class ModelPackDownloader: Sendable {
     private func fetch(_ file: ModelPack.File, of pack: ModelPack, from mirrors: [URL], into staging: URL, session: URLSession, meter: Meter) async throws {
         let target = ModelPackStore.place(file.path, under: staging)
         guard ModelPackStore.contains(staging, target) else { throw ModelPackError.invalid("file path \(file.path) leaves the pack") }
-        // Checked before it got its name.
-        if ModelPackStore.size(of: target) == file.size { return }
+        if try useExistingFile(file, at: target, meter: meter) { return }
         let partial = ModelPackStore.partial(of: target)
 
-        var mirror = 0
         var attempts = 0
         var damaged = 0
         var lastReason = "", lastHost = mirrors[0].host() ?? pack.host
         // Each mirror once; a damaged file once more, from the start, from the next mirror.
         while attempts < mirrors.count + damaged {
             try Task.checkCancellation()
-            let url = pack.url(of: file, at: mirrors[mirror % mirrors.count])
+            let url = pack.url(of: file, at: mirrors[attempts % mirrors.count])
             attempts += 1
             do {
                 let transfer = try Transfer(partial: partial, file: file, meter: meter)
-                defer { transfer.close() }
-                try await transfer.run(url, in: session)
-                guard transfer.length == file.size, transfer.digest() == file.sha256 else {
-                    // Not the file listed: start it over, once.
-                    Log.modelPacks.error("Model pack file \(file.path, privacy: .public) from \(url.host() ?? "?", privacy: .public) came down damaged (\(transfer.length, privacy: .public) bytes)")
-                    transfer.close()
-                    meter.rewind(transfer.length)
-                    try? FileManager.default.removeItem(at: partial)
-                    damaged += 1
-                    guard damaged < 2 else { throw ModelPackError.damaged(file: file.path) }
-                    mirror += 1
-                    continue
-                }
-                transfer.close()
-                do {
-                    try FileManager.default.moveItem(at: partial, to: target)
-                } catch {
-                    throw ModelPackError.unwritable(error.localizedDescription)
-                }
-                return
-            } catch let error as ModelPackError {
-                throw error
+                if try await transfer.fetchVerified(from: url, in: session, to: target) { return }
+                damaged += 1
+                guard damaged < 2 else { throw ModelPackError.damaged(file: file.path) }
             } catch is CancellationError {
                 throw CancellationError()
             } catch let error as TransferError {
                 lastReason = error.reason
                 lastHost = url.host() ?? pack.host
                 Log.modelPacks.error("Model pack file \(file.path, privacy: .public) from \(url.host() ?? "?", privacy: .public): \(error.reason, privacy: .public)")
-                mirror += 1
             }
         }
         throw ModelPackError.unreachable(host: lastHost, reason: lastReason)
     }
+
+    private func useExistingFile(_ file: ModelPack.File, at target: URL, meter: Meter) throws -> Bool {
+        guard let size = ModelPackStore.size(of: target) else { return false }
+        if size == file.size, ModelPackStore.sha256(of: target) == file.sha256 { return true }
+        try Task.checkCancellation()
+        try writePackFiles { try FileManager.default.removeItem(at: target) }
+        if size == file.size { meter.rewind(size) }
+        return false
+    }
+}
+
+private func writePackFiles<Result>(_ operation: () throws -> Result) throws -> Result {
+    do { return try operation() }
+    catch { throw ModelPackError.unwritable(error.localizedDescription) }
 }
 
 /// What ended a request for a file, short of the file: it may come from another mirror.
@@ -331,6 +333,22 @@ private final class Transfer: NSObject, URLSessionDataDelegate, @unchecked Senda
 
     func digest() -> String {
         hasher.finalize().map { String(format: "%02x", $0) }.joined()
+    }
+
+    func fetchVerified(from url: URL, in session: URLSession, to target: URL) async throws -> Bool {
+        defer { close() }
+        try await run(url, in: session)
+        guard length == file.size, digest() == file.sha256 else {
+            // Not the file listed: start it over, once.
+            Log.modelPacks.error("Model pack file \(self.file.path, privacy: .public) from \(url.host() ?? "?", privacy: .public) came down damaged (\(self.length, privacy: .public) bytes)")
+            close()
+            meter.rewind(length)
+            try? FileManager.default.removeItem(at: partial)
+            return false
+        }
+        close()
+        try writePackFiles { try FileManager.default.moveItem(at: partial, to: target) }
+        return true
     }
 
     /// Asks for the rest of the file, or checks nothing is left when the partial file is already whole.

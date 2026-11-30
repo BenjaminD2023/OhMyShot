@@ -1,6 +1,15 @@
 import CoreGraphics
 import Foundation
 
+nonisolated extension AnnotationDocument {
+    func frontmostItem(where hits: (Annotation) -> Bool) -> Annotation? {
+        for tier in Annotation.DrawingTier.allCases {
+            if let item = items.reversed().first(where: { $0.drawingTier == tier && hits($0) }) { return item }
+        }
+        return nil
+    }
+}
+
 /// A point on a selected mark that reshapes it when dragged.
 nonisolated public enum Handle: String, Hashable, Sendable, CaseIterable {
     case start
@@ -89,10 +98,17 @@ nonisolated extension Annotation {
 
     /// Parts of the picture rather than marks over it: spots, drawn as one dimming, and combined
     /// images, which lie under every mark.
-    public var isPicturePart: Bool {
+    public var isPicturePart: Bool { drawingTier != .mark }
+
+    enum DrawingTier: CaseIterable {
+        case mark, spotlight, image
+    }
+
+    var drawingTier: DrawingTier {
         switch shape {
-        case .spotlight, .image: true
-        default: false
+        case .spotlight: .spotlight
+        case .image: .image
+        default: .mark
         }
     }
 

@@ -9,16 +9,18 @@ import UniformTypeIdentifiers
 
 /// Capture Text's and the OCR panel's readings in the text reader beside the app: the formula pack's, the VLM pack's,
 /// and the second reading's (Docs/ocr.md › L2 beside L1, › The formula pack, › The VLM pack). Each hands the reader the
-/// picture in a file of its own and removes it once read.
+/// picture in a file of its own; the reader owns that file until its process exits.
 extension TextCaptureCoordinator {
     /// The formula the pack reads in `image`, in a run of the text reader, or nil when the reader couldn't read it.
     @concurrent
-    nonisolated static func formula(in image: CGImage, pack: URL, helper: URL) async -> TextReaderTool.Formula? {
-        guard let file = readerPicture(image, in: "Formula Readings") else { return nil }
-        defer { try? FileManager.default.removeItem(at: file) }
+    nonisolated static func formula(
+        in image: CGImage, pack: URL, helper: URL, onInvalidPack: (@Sendable (URL) -> Void)? = nil
+    ) async -> TextReaderTool.Formula? {
+        guard !Task.isCancelled, let file = readerPicture(image, in: "Formula Readings") else { return nil }
         do {
-            return try await TextReaderTool.formula(ofPictureAt: file, pack: pack, helper: helper)
+            return try await TextReaderTool.formula(ofPictureAt: file, pack: pack, helper: helper, ownsTemporaryInput: true)
         } catch {
+            if case TextReaderTool.Failure.invalidPack(let folder) = error { onInvalidPack?(folder) }
             if !Task.isCancelled { Log.capture.error("Reading a formula failed: \(String(describing: error), privacy: .public)") }
             return nil
         }
@@ -30,12 +32,12 @@ extension TextCaptureCoordinator {
     @concurrent
     nonisolated static func elements(
         in image: CGImage, formulas: URL?, vlm: URL?, seconds: Double? = nil, helper: URL,
-        found: (@Sendable (TextRecognitionWindowController.Elements.Counts) -> Void)? = nil
+        found: (@Sendable (TextRecognitionWindowController.Elements.Counts) -> Void)? = nil,
+        onInvalidPack: (@Sendable (URL) -> Void)? = nil
     ) async -> TextRecognitionWindowController.Elements.Found {
-        guard formulas != nil || vlm != nil, LayoutFinder.finds(width: image.width, height: image.height),
+        guard !Task.isCancelled, formulas != nil || vlm != nil, LayoutFinder.finds(width: image.width, height: image.height),
               let file = readerPicture(image, in: "Formula Readings")
         else { return .init() }
-        defer { try? FileManager.default.removeItem(at: file) }
         let counted: (@Sendable (TextReaderTool.Found) -> Void)? = found.map { found in
             { @Sendable counts in found(.init(formulas: counts.formulas, tables: counts.tables)) }
         }
@@ -46,7 +48,8 @@ extension TextCaptureCoordinator {
         #endif
         do {
             let read = try await TextReaderTool.elements(
-                ofPictureAt: file, formulas: formulas, vlm: vlm, seconds: vlm != nil ? seconds : nil, pressure: pressure, helper: helper, found: counted
+                ofPictureAt: file, formulas: formulas, vlm: vlm, seconds: vlm != nil ? seconds : nil,
+                pressure: pressure, helper: helper, found: counted, ownsTemporaryInput: true
             )
             if read.tablesLeft > 0 {
                 Log.capture.notice("Left \(read.tablesLeft, privacy: .public) tables and charts as Vision read them: the system is short of memory for the VLM pack")
@@ -60,8 +63,26 @@ extension TextCaptureCoordinator {
                 }
             )
         } catch {
+            if case TextReaderTool.Failure.invalidPack(let folder) = error { onInvalidPack?(folder) }
             if !Task.isCancelled { Log.capture.error("Finding formulas and tables failed: \(String(describing: error), privacy: .public)") }
             return .init()
+        }
+    }
+
+    @concurrent
+    nonisolated static func handwriting(in image: CGImage, reader: TextReaderPacks.Installed) async throws -> String {
+        guard let pack = reader.vlm else { throw TextReaderTool.Failure.packUnavailable }
+        try Task.checkCancellation()
+        guard let file = readerPicture(image, in: "Handwriting Readings") else { throw OCRError.unreadableImage }
+        do {
+            let reading = try await TextReaderTool.readHandwriting(
+                ofPictureAt: file, pack: pack, helper: reader.helper, ownsTemporaryInput: true
+            )
+            guard reading.isComplete else { throw TextReaderTool.Failure.unreadable(reading.ended.rawValue) }
+            return reading.text
+        } catch TextReaderTool.Failure.invalidPack(let folder) {
+            reader.onInvalidPack?(folder)
+            throw TextReaderTool.Failure.invalidPack(folder)
         }
     }
 
@@ -74,13 +95,16 @@ extension TextCaptureCoordinator {
 
     /// `image` as a TIFF for the text reader, in `folderName` in the temporary directory: uncompressed, written and read
     /// in a few milliseconds, where PNG takes a tenth of a second for a large picture. Nil, with nothing left behind, when
-    /// it can't be written; the caller removes it once it is read.
+    /// it can't be written; the caller transfers ownership to the text reader.
     private nonisolated static func readerPicture(_ image: CGImage, in folderName: String) -> URL? {
         let folder = FileManager.default.temporaryDirectory.appending(path: folderName, directoryHint: .isDirectory)
         let file = folder.appending(path: "\(UUID().uuidString).tiff")
         guard (try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)) != nil,
               let destination = CGImageDestinationCreateWithURL(file as CFURL, UTType.tiff.identifier as CFString, 1, nil)
-        else { return nil }
+        else {
+            try? FileManager.default.removeItem(at: file)
+            return nil
+        }
         CGImageDestinationAddImage(destination, image, nil)
         guard CGImageDestinationFinalize(destination) else {
             try? FileManager.default.removeItem(at: file)
@@ -98,19 +122,26 @@ extension TextCaptureCoordinator {
     /// compiling the pack's models for the Neural Engine (the first read after an install or a system update), and
     /// stopped, it would start over on every panel.
     @concurrent
-    nonisolated static func secondReading(of image: CGImage, with pack: TextReaderPack, helper: URL) async -> [OCRLine]? {
-        guard let file = readerPicture(image, in: "Second Readings") else { return nil }
+    nonisolated static func secondReading(
+        of image: CGImage, with pack: TextReaderPack, helper: URL, onInvalidPack: (@Sendable (URL) -> Void)? = nil
+    ) async -> [OCRLine]? {
+        guard !Task.isCancelled, let file = readerPicture(image, in: "Second Readings") else { return nil }
         let reading = Task.detached(priority: .userInitiated) { () -> [TextReaderTool.Line]? in
-            defer { try? FileManager.default.removeItem(at: file) }
             do {
-                return try await TextReaderTool.lines(ofPictureAt: file, pack: pack.folder, helper: helper)
+                return try await TextReaderTool.lines(ofPictureAt: file, pack: pack.folder, helper: helper, ownsTemporaryInput: true)
             } catch {
-                Log.capture.error("The second reading failed: \(String(describing: error), privacy: .public)")
+                if case TextReaderTool.Failure.invalidPack(let folder) = error { onInvalidPack?(folder) }
+                if !Task.isCancelled { Log.capture.error("The second reading failed: \(String(describing: error), privacy: .public)") }
                 return nil
             }
         }
         // Whichever comes first: the reader's answer (nil when it failed), or the end of the wait (nil).
-        guard case .success(let lines)? = await first(reading, within: secondReadingWait) else {
+        let outcome = await withTaskCancellationHandler {
+            await first(reading, within: secondReadingWait)
+        } onCancel: {
+            reading.cancel()
+        }
+        guard case .success(let lines)? = outcome else {
             // Also when the panel stopped waiting (closed, or read again).
             if !Task.isCancelled { Log.capture.notice("The second reading didn't answer in time; Vision's reading is shown alone") }
             return nil

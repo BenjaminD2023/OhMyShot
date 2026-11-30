@@ -8,19 +8,26 @@ Debug builds answer `ohmyshot-dev://` instead, and show up in Shortcuts as "OhMy
 
 ## URL scheme
 
-The commands and parameters are CleanShot X's
-([its documentation](https://cleanshot.com/docs-api)). A script written for CleanShot works after you change
-`cleanshot://` to `ohmyshot://`. Unknown parameters are ignored. Three commands are OhMyShot's own, with no CleanShot
-twin: `capture-formula`, `pin-from-clipboard`, and `toggle-pins`.
+OhMyShot accepts [CleanShot X's command names and parameters](https://cleanshot.com/docs-api) under
+`ohmyshot://`, and adds commands such as `run-preset`, `translate-area`, and `capture-formula`.
+Unknown parameters are ignored.
 
 The first time an app or a script sends a command, OhMyShot asks whether it may. Apps are approved one by one, by
-bundle identifier. Tools that are not apps (`open`, `osascript`, shell scripts) exit before their command arrives,
-so they can't be told apart: they are approved, or refused, as one group. You can see and remove approvals, or
-turn the URL scheme off, in Settings › Automation. A refusal lasts until the app quits.
+bundle identifier. Identified command-line tools (including scripts that use `open` or `osascript`) share one
+approval or refusal. OhMyShot identifies the sender when the event arrives, including on launch. If macOS
+doesn’t supply a verifiable sender, for example because it has already exited, the command is refused; it doesn’t
+inherit the command-line approval. Settings › Automation lists approvals and refusals and can turn URL commands off. A refusal lasts
+until you remove it there or quit the app.
 
-Every command needs approval, not only those that read files. A capture run for an app that has no Screen
-Recording permission would hand that app your screen. Upload destinations never come from a URL. Commands that
-capture the screen open the permissions window when Screen Recording is off.
+Approving a caller lets it take screenshots, open files, and upload captures to the storage you configured.
+The URL can’t supply an upload destination. Commands that capture the screen open the permissions window when
+Screen Recording is off. The [Share extension handoff](#the-share-extensions-url) is the only exception to
+caller approval.
+
+Developer diagnostics such as `ohmyshot-dev://debug/ping` exist only in Debug builds and use the same switch
+and caller approval. Before running an unattended diagnostic script, start OhMyShot Dev and approve its
+actual sender once. If a short-lived `open` exits too soon to identify, use `open -W -g 'ohmyshot-dev://debug/ping'`
+in a separate terminal; `-W` keeps the sender alive and waits for the app to quit.
 
 ### Areas
 
@@ -47,6 +54,7 @@ should happen after a capture:
 | Command | Parameters | What it does |
 |---|---|---|
 | `all-in-one` | area | Opens All-In-One. With an area, the area comes framed with All-In-One's bar, to adjust and then capture, copy, save, annotate, pin, upload, read, scroll, or record. |
+| `run-preset` (or `custom-shortcut`) | exactly one of `id`, `name` | Runs a saved custom capture shortcut with its own capture and delivery settings. Pass its stable UUID or its exact display name. A missing or ambiguous name runs nothing; use the UUID if two presets share a name. |
 | `capture-area` | area, `action` | Opens Capture Area. With an area, captures it at once without the overlay. That area is the next Capture Previous Area. |
 | `capture-previous-area` | `action` | Captures the area chosen last again, as the screen shows it now. Beeps if no area was chosen since launch. |
 | `capture-fullscreen` | `action` | Captures the display under the pointer. |
@@ -56,12 +64,18 @@ should happen after a capture:
 | `pin` | `filepath` | Pins the picture at `filepath`. Without one, asks for a file. |
 | `record-screen` | area | Opens Record Screen. With an area, the recording bar comes up around it. While recording, stops. |
 | `capture-text` | `filepath`, area, `linebreaks` | Opens Capture Text. With an area, reads that area at once. With `filepath`, reads the picture's text without showing it. The text is copied, each formula in it as LaTeX (`$…$`, or `$$…$$` on a line of its own) while the Math Formulas pack is installed, and each table and chart a row a line, cells apart by tabs, while the Tables and Charts pack is. `linebreaks=false` joins wrapped lines; `true` keeps detected line breaks. Omitted, it follows Settings › Text › Image line breaks. |
-| `capture-formula` | `filepath`, area | OhMyShot's own. Opens Capture Formula, which needs the Math Formulas pack (Settings › Text › Model packs); without it, OhMyShot beeps. With an area, reads that area at once. With `filepath`, reads the picture's formula without showing it. The formula's LaTeX is copied as it is, without `$` around it. |
+| `capture-formula` | `filepath`, area | Reads one formula from the area you select, the supplied area, or the picture at `filepath`. Needs the Math Formulas pack. Copies LaTeX using Settings › Text › Formula format. |
+| `annotate-area` | area | Opens Annotate Area to mark up the selection in place. With coordinates, captures the area directly and opens it in the editor. |
+| `translate-area` | area | Opens Translate Area, or translates the supplied area directly. Shows the translation over the original, rather than returning text. |
+| `pick-color` | | Opens the screen color picker. |
+| `measure` | | Opens the on-screen ruler. |
+| `draw-on-screen` | | Starts drawing over the screen, or stops if already drawing. |
 | `open-annotate` | `filepath` | Opens the picture or `.ohmyshot` project at `filepath` in the editor, or the MP4 or MOV in the recording window. Without one, asks for a file. Pictures and movies are added to Capture History first. |
 | `open-from-clipboard` | | Opens the clipboard's picture in the editor. |
 | `pin-from-clipboard` | | OhMyShot's own. Pins what the clipboard holds: a picture, then a color (or text that is exactly a color's value), then any other text. Beeps when there is nothing to pin. |
 | `toggle-pins` | | OhMyShot's own. Hides every pin, or shows them again where they were. Does nothing while no pin is open. |
 | `screen-guides` (or `guides`) | | OhMyShot's own. Shows or hides live alignment guides and layout grids over the screen. |
+| `save-replay` | | Saves the last 15 seconds from the active Replay buffers (macOS 27 or later). Does not turn Replay on. |
 | `toggle-desktop-icons`, `hide-desktop-icons`, `show-desktop-icons` | | Covers the desktop icons with a picture of the wallpaper, or removes the cover. See [Desktop icons](#desktop-icons). |
 | `add-quick-access-overlay` | `filepath` (required) | Adds a copy of a picture, an MP4 or MOV, or a GIF to Capture History and shows its Quick Access card, whatever Settings says about cards. The file itself is left where it is. |
 | `open-history` | | Opens Capture History. |
@@ -75,6 +89,7 @@ sign, not as a space.
 open "ohmyshot://capture-area?x=0&y=0&width=800&height=600&display=1&action=save"
 open "ohmyshot://capture-text?filepath=$HOME/Desktop/receipt.png&linebreaks=false"
 open "ohmyshot://capture-formula?filepath=$HOME/Desktop/equation.png"
+open "ohmyshot://run-preset?name=Window%20for%20Docs"
 ```
 
 ### Desktop icons
@@ -98,7 +113,8 @@ extension (OhMyShot in other apps' Share menus) tells the app that pictures are 
 approval, and works with the URL scheme turned off, because choosing OhMyShot in a Share menu is the approval.
 It carries no path, only the name of a folder in the app's own Share Inbox (`~/Library/Application Support/<bundle
 identifier>/Share Inbox`) and what to do with it (`action=annotate`, `pin`, or `recognize-text`). The app opens only the pictures it
-finds directly in that folder, and removes the folder afterwards.
+finds directly in that folder, and removes the folder afterwards. If only some pictures could be staged, the
+extension identifies the failed items and lets you send the available pictures or cancel before it opens the app.
 
 ## Shortcuts and Spotlight
 
@@ -106,22 +122,31 @@ These actions appear in the Shortcuts app under OhMyShot:
 
 | Action | Input | Output |
 |---|---|---|
+| Run Custom Capture Shortcut | A saved preset from Settings › Shortcuts | Runs its capture and delivery settings; no returned file. Shortcuts refers to the preset by UUID, so renaming it doesn’t break the action. |
+| All-In-One | None | Opens the interactive All-In-One overlay; no returned file. |
 | Capture Area, Capture Window, Capture Fullscreen, Capture Previous Area, Self-Timer | After Capture (optional): Copy, Save, Annotate, Upload, Pin | The screenshot, as a file in the format Settings › Screenshots chooses (PNG, JPEG, or HEIC, at 1×, in sRGB, with a border, as set; a save a shortcut asks for never asks for a name), or nothing when the capture was cancelled. It is handed on whatever Keep Captures and Quick Access say; with Keep Captures at Never and Quick Access off, the capture is deleted once the shortcut has read it, unless the editor it opened in or its upload still holds it, and a pinned capture is left as Capture Area and Pin leaves it |
 | Capture Text | Keep Line Breaks | The text copied, or nothing; formulas as LaTeX while the Math Formulas pack is installed, tables and charts a row a line while the Tables and Charts pack is |
 | Recognize Text in Image | An image, Keep Line Breaks | The image's text, formulas as LaTeX while the Math Formulas pack is installed, tables and charts a row a line while the Tables and Charts pack is. Nothing is copied or shown. |
-| Capture Formula | | The formula's LaTeX, copied as it is (without `$` around it), or nothing when no whole formula was read |
-| Recognize Formula in Image | An image | The formula's LaTeX, or nothing. Nothing is copied or shown. |
+| Capture Formula | None | Returns raw LaTeX or nothing. The screen capture also copies LaTeX using the configured delimiters. |
+| Recognize Formula in Image | An image | Returns raw LaTeX or nothing. Does not change the clipboard. |
 | Pin Image | An image | |
 | Annotate Image | An image | |
+| Upload Image | An image | The uploaded image’s URL from your default storage destination. |
+| Annotate Area | | Starts in-place annotation. No returned file. |
+| Translate Area | | Shows the translation on screen. No returned text. |
+| Pick Color | | Opens the picker; copies the chosen color to the clipboard. |
+| Measure Screen | | Opens Measure. |
+| Draw on Screen | | Starts or stops drawing. |
+| Save Replay | | Saves the buffered clip for each active display (macOS 27 or later). No returned file. |
 | Record Screen | | |
 | Scrolling Capture | Auto-scroll | |
 | Open Capture History | | |
 | Guides & Layout | | |
 | Hide or Show Desktop Icons | Hide, Show, or Toggle | |
 
-Capture Area, Capture Window, Capture Fullscreen, Capture Text, Record Screen, Scrolling Capture, Open Capture
-History, and Desktop Icons are also App Shortcuts. They work in Spotlight and with Siri without making a
-shortcut first.
+Run Custom Capture Shortcut, All-In-One, Capture Area, Capture Window, Capture Fullscreen, Capture Text,
+Record Screen, Scrolling Capture, Open Capture History, and Desktop Icons are also App Shortcuts. They work
+in Spotlight and with Siri without making a shortcut first.
 
 Shortcuts need no approval in Settings › Automation, because you built the shortcut yourself. The URL scheme
 being off doesn't affect them. The capture actions wait until the capture is kept, so the next action gets the
@@ -129,15 +154,29 @@ picture. That is what CleanShot's URL API can't do. Actions that capture the scr
 Screen Recording is off. The two formula actions are listed whether or not the Math Formulas pack is installed (an
 action's list can't change); without it they fail with a message that says where to download it.
 
+**Formula output:** both Formula intents pass the reader’s LaTeX to the next action without adding delimiters.
+Only Capture Formula writes to the clipboard. It and the `capture-formula` URL (screen or file) use Settings ›
+Text › Formula format: plain LaTeX by default, or `$…$`, `$$…$$`, or `\(…\)`. For example, with inline dollars,
+Capture Formula returns `x^2` to the shortcut and puts `$x^2$` on the clipboard. Raycast uses the URL, so it
+copies the formatted value and does not return raw text.
+
 ## Raycast
 
-`Integrations/Raycast` is a Raycast extension with these commands: Capture Area, Capture Previous Area, Capture
-Fullscreen, Capture Window, and Self-Timer (each with an optional After Capture choice), All-In-One, Scrolling
-Capture, Record Screen, Capture Text, Recognize Text in Image, Pin Image, Annotate Image (the last three act on
-the image selected in Finder), Annotate Clipboard Image, Toggle Desktop Icons, Open Capture History, Restore
-Recently Closed, and Open OhMyShot Settings. Each one sends a URL command. The first one makes OhMyShot ask once
-whether it may be controlled. Depending on how Raycast opens the URL, the request names Raycast or command-line
-tools; approving command-line tools lets every script send commands. (Not yet tried with Raycast installed.)
+`Integrations/Raycast` sends URL commands and uses the same caller approval as a script. Depending on how
+Raycast opens the URL, the prompt names Raycast or command-line tools.
+
+| Commands | Input or behavior |
+|---|---|
+| Capture Area, Capture Previous Area, Capture Fullscreen, Capture Window, Self-Timer | Optional After Capture choice. |
+| Run Custom Capture Shortcut | Enter a preset’s UUID or display name. A UUID is sent as `id`; other text as `name`. |
+| All-In-One, Record Screen, Annotate Area, Translate Area | Open their interactive tools. Record Screen also stops an active recording. |
+| Scrolling Capture | Choose manual or automatic scrolling. |
+| Capture Text, Capture Formula | Select text or a formula on screen. Capture Text offers a line-break choice; Capture Formula uses the Math Formulas pack and the clipboard format above. |
+| Recognize Text in Image, Pin Image, Annotate Image | Use the Finder selection. Recognize Text in Image requires one; the other two open a file picker if there is none. |
+| Annotate Clipboard Image | Opens the clipboard image in the editor. |
+| Pick Color, Measure, Draw on Screen, Guides & Layout | Open or toggle the corresponding screen tools. |
+| Save Replay | Saves from the active Replay buffers on macOS 27 or later. |
+| Toggle Desktop Icons, Open Capture History, Restore Recently Closed, Open OhMyShot Settings | Toggle desktop icons, show history, restore the last closed card, or open Settings. |
 
 To try it, run `npm install && npm run dev` in `Integrations/Raycast`. Raycast then lists the commands. Its App
 preference chooses between OhMyShot and OhMyShot Dev. Before publishing to the Raycast Store, set `author` in

@@ -39,7 +39,7 @@ public enum TextReaderWire {
         /// The VLM pack's folder, to read the tables and charts the layout model finds (Docs/ocr.md › The VLM pack).
         public var vlm: String?
         /// With `vlm`: what the VLM reads the whole picture as, a `PaddleOCRVLReader.Task` by name ("ocr", "table",
-        /// "formula", or "chart"). Nothing in the app asks for it; it is there to check the VLM from the shell.
+        /// "formula", or "chart"). "ocr" requests the bounded handwriting reading.
         public var task: String?
         /// How long the VLM may read, in seconds, before what is left stays as Vision read it.
         public var seconds: Double?
@@ -135,11 +135,14 @@ public enum TextReaderWire {
         public var removed: Int?
         /// Why the reader couldn't do what the job asked.
         public var error: String?
+        public var invalidPack: String?
+        public var memoryPressure: Bool?
 
         public init(
             id: String, text: String? = nil, lines: [TextReaderTool.Line]? = nil, latex: String? = nil, ending: Ending? = nil,
             found: Int? = nil, foundTables: Int? = nil, formulas: [TextReaderTool.FoundFormula]? = nil,
-            tables: [TextReaderTool.FoundTable]? = nil, tablesLeft: Int? = nil, removed: Int? = nil, error: String? = nil
+            tables: [TextReaderTool.FoundTable]? = nil, tablesLeft: Int? = nil, removed: Int? = nil, error: String? = nil,
+            invalidPack: String? = nil, memoryPressure: Bool? = nil
         ) {
             self.id = id
             self.text = text
@@ -153,6 +156,8 @@ public enum TextReaderWire {
             self.tablesLeft = tablesLeft
             self.removed = removed
             self.error = error
+            self.invalidPack = invalidPack
+            self.memoryPressure = memoryPressure
         }
 
         /// The line said before the formulas, tables, and charts in a picture are read, saying how many there are: the
@@ -168,11 +173,11 @@ public enum TextReaderWire {
     }
 
     /// How a reading ended: the formula pack's (`FormulaReading.Ending`: `end`, `repeats`, `cacheFull`, `deadline`), or
-    /// the VLM pack's for a `task` (`PaddleOCRVL.Ending`: `end`, `length`, `stopped`), by the same names.
+    /// the VLM pack's for a `task` (`PaddleOCRVL.Ending`: `end`, `length`, `repeats`, `stopped`), by the same names.
     public enum Ending: String, Codable, Sendable {
         /// The model said it was done: the reading is whole.
         case end
-        /// The formula model repeated itself and was stopped.
+        /// The model repeated itself and was stopped.
         case repeats
         /// The formula model filled its decoder's cache.
         case cacheFull

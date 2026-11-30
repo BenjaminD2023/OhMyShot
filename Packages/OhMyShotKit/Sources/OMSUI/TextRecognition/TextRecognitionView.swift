@@ -52,8 +52,8 @@ struct TextRecognitionView: View {
                 } else {
                     nil
                 }
-                guard let url else { return }
                 Task { @MainActor in
+                    guard let url else { model.fail(.unreadableFile); return }
                     _ = model.openDroppedFile(at: url)
                 }
             }
@@ -62,13 +62,14 @@ struct TextRecognitionView: View {
         if let imageProvider = providers.first(where: { $0.hasItemConformingToTypeIdentifier(UTType.image.identifier) }) {
             let source = String(localized: "Dropped Image", bundle: .module)
             imageProvider.loadDataRepresentation(forTypeIdentifier: UTType.image.identifier) { data, _ in
-                guard let data else { return }
                 Task { @MainActor in
+                    guard let data else { model.fail(.unreadableFile); return }
                     model.openDroppedImageData(data, source: source)
                 }
             }
             return true
         }
+        model.fail(.unreadableFile)
         return false
     }
 
@@ -77,9 +78,7 @@ struct TextRecognitionView: View {
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
         ToolbarItem(placement: .navigation) {
             Button {
-                if !model.pasteImage() {
-                    NSSound.beep()
-                }
+                model.pasteImage()
             } label: {
                 Label {
                     Text("Paste Image", bundle: .module)

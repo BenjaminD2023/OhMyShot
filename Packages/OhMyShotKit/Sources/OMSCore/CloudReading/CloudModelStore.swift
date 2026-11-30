@@ -14,12 +14,12 @@ public final class CloudModelStore {
 
     /// Whether every picture in the Recognized Text window is read with the model too, without its button.
     public var readsInPanel: Bool {
-        didSet { defaults.set(readsInPanel, forKey: Key.readsInPanel) }
+        didSet { defaults.set(readsInPanel ? model?.origin : nil, forKey: Key.readsInPanel) }
     }
 
     /// Whether Capture Text reads with the model (and copies this Mac's reading when it can't).
     public var readsCaptureText: Bool {
-        didSet { defaults.set(readsCaptureText, forKey: Key.readsCaptureText) }
+        didSet { defaults.set(readsCaptureText ? model?.origin : nil, forKey: Key.readsCaptureText) }
     }
 
     /// Whether a key is saved, without bringing its value into the interface: looked up once, then kept as keys are
@@ -32,8 +32,12 @@ public final class CloudModelStore {
     /// Saved configurations per service preset so switching services or turning Off preserves Keychain keys.
     @ObservationIgnored private var savedModels: [String: CloudModel] = [:]
 
-    /// The one secret a model has.
+    /// Legacy unscoped field. Requests use only the account for the model's origin.
     public nonisolated static let keyField = "apiKey"
+
+    public nonisolated static func keyField(for model: CloudModel) -> String? {
+        model.origin.map { "\(keyField)/\($0)" }
+    }
 
     private enum Key {
         static let model = "cloudModel"
@@ -50,18 +54,22 @@ public final class CloudModelStore {
         self.defaults = defaults
         self.secrets = secrets
         savedModels = defaults.data(forKey: Key.savedModels).flatMap { try? JSONDecoder().decode([String: CloudModel].self, from: $0) } ?? [:]
-        model = defaults.data(forKey: Key.model).flatMap { try? JSONDecoder().decode(CloudModel.self, from: $0) }
-        readsInPanel = defaults.bool(forKey: Key.readsInPanel)
-        readsCaptureText = defaults.bool(forKey: Key.readsCaptureText)
+        let active = defaults.data(forKey: Key.model).flatMap { try? JSONDecoder().decode(CloudModel.self, from: $0) }
+        model = active
+        readsInPanel = active?.origin.map { defaults.string(forKey: Key.readsInPanel) == $0 } ?? false
+        readsCaptureText = active?.origin.map { defaults.string(forKey: Key.readsCaptureText) == $0 } ?? false
         migrateFirstCut()
         if let model {
             savedModels[Self.presetKey(of: model)] = model
         }
-        hasKey = model.map { secrets.secret(Self.keyField, of: $0.id) != nil } ?? false
+        hasKey = model.flatMap(savedKey) != nil
     }
 
-    /// The first cut kept a list of models: the one used last (or the first) becomes the model, with its id, so its key
-    /// in the Keychain still belongs to it; the others' keys go, and so do the list's defaults.
+    private func savedKey(for model: CloudModel) -> String? {
+        Self.keyField(for: model).flatMap { secrets.secret($0, of: model.id) }
+    }
+
+    /// Keeps the first cut's last model. Its old key has no verified origin and is not used.
     private func migrateFirstCut() {
         guard let data = defaults.data(forKey: Key.firstCutModels) else { return }
         let listed = (try? JSONDecoder().decode([CloudModel].self, from: data)) ?? []
@@ -102,7 +110,7 @@ public final class CloudModelStore {
     /// Switches to the saved or fresh model for `preset`, preserving the previous service's configuration and Keychain
     /// key. Passing nil turns cloud reading off without deleting saved keys.
     public func choose(_ preset: CloudModel.Preset?) {
-        let wasLocal = model?.isLocal == true
+        let previousOrigin = model?.origin
         if let old = model {
             savedModels[Self.presetKey(of: old)] = old
         }
@@ -110,12 +118,12 @@ public final class CloudModelStore {
             var next = savedModels[preset.rawValue] ?? preset.makeModel()
             next.preset = preset
             savedModels[preset.rawValue] = next
-            model = next
-            hasKey = secrets.secret(Self.keyField, of: next.id) != nil
-            if wasLocal && !next.isLocal {
+            if previousOrigin != next.origin || next.origin == nil {
                 readsInPanel = false
                 readsCaptureText = false
             }
+            model = next
+            hasKey = savedKey(for: next) != nil
         } else {
             model = nil
             hasKey = false
@@ -125,12 +133,13 @@ public final class CloudModelStore {
         persist()
     }
 
-    /// Keeps the model's name, protocol, address, and model as edited (the same model: its key stays).
+    /// Keeps the edited model; a change of origin invalidates automatic sending and selects a different key account.
     public func update(_ edited: CloudModel) {
         guard let model, edited.id == model.id, edited != model else { return }
-        if model.isLocal && !edited.isLocal {
+        if model.origin != edited.origin {
             readsInPanel = false
             readsCaptureText = false
+            hasKey = savedKey(for: edited) != nil
         }
         self.model = edited
         savedModels[Self.presetKey(of: edited)] = edited
@@ -141,14 +150,16 @@ public final class CloudModelStore {
     /// - Throws: `SecretStoreError` if the Keychain refuses.
     public func setKey(_ key: String) throws {
         let key = key.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let model, !key.isEmpty else { return }
-        try secrets.setSecret(key, field: Self.keyField, of: model.id)
+        guard let model, let field = Self.keyField(for: model), !key.isEmpty else { return }
+        try secrets.setSecret(key, field: field, of: model.id)
+        secrets.removeSecret(Self.keyField, of: model.id)
         hasKey = true
     }
 
     /// Explicitly removes the active model's API key from the Keychain.
     public func clearKey() {
-        guard let model else { return }
+        guard let model, let field = Self.keyField(for: model) else { return }
+        secrets.removeSecret(field, of: model.id)
         secrets.removeSecret(Self.keyField, of: model.id)
         hasKey = false
     }
@@ -156,7 +167,11 @@ public final class CloudModelStore {
     /// The saved key, with `key` for this model as though saved: what Settings' Test reads with before it is stored.
     public func secrets(typing key: String?, for model: CloudModel) -> any SecretStore {
         let typed = key?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return DraftSecretStore(typed: typed.isEmpty ? [:] : [Self.keyField: typed], id: model.id, base: secrets)
+        let snapshot = InMemorySecretStore()
+        if let field = Self.keyField(for: model), let value = typed.isEmpty ? savedKey(for: model) : typed {
+            try? snapshot.setSecret(value, field: field, of: model.id)
+        }
+        return snapshot
     }
 
     private static func presetKey(of model: CloudModel) -> String {

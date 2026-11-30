@@ -1,4 +1,5 @@
 import AppKit
+import Darwin
 import Foundation
 import OMSAnnotate
 import OMSCore
@@ -12,7 +13,7 @@ final class AnnotationCoordinator {
     private var editors: [UUID: AnnotationEditorWindowController] = [:]
     /// Captures whose picture and marks are being read for an editor: held already, so a card that closes by
     /// itself cannot take its capture while the editor is on its way.
-    private var opening: Set<UUID> = []
+    private var opening: [UUID: Task<Bool, Never>] = [:]
     /// Editors of project files, by file.
     private var projectEditors: [URL: AnnotationEditorWindowController] = [:]
     /// Saves a copy of a project's picture to the export location, with the scale it was made at; returns where it went.
@@ -32,6 +33,8 @@ final class AnnotationCoordinator {
     var fileToHandOver: ((URL, Double?) -> URL?)?
     /// Puts an editor's picture on the clipboard and reports success: the picture, its PNG, its name, and its scale (nil when unknown).
     var copyPicture: ((CGImage, Data, String, Double?) async -> Bool)?
+    /// As copyPicture, with the capture's id when it has one so its output profile follows it into the editor.
+    var copyCapturePicture: ((UUID?, CGImage, Data, String, Double?) async -> Bool)?
     /// Pins an editor's picture as it looks now: the picture, its pixels per point, and the capture it is (nil for a project's).
     var pinPicture: ((CGImage, CGFloat, HistoryItem?) -> Void)?
     /// What an editor offers for uploading: the destinations as cards list them.
@@ -58,27 +61,23 @@ final class AnnotationCoordinator {
     /// screen it was captured on; the scale the capture itself has (marks kept with one, or a screenshot
     /// brought down to one pixel per point) comes first.
     func annotate(_ entry: HistoryItem, scale: CGFloat) {
-        if let editor = editors[entry.id] {
-            editor.show()
-            return
-        }
-        // Opened again while loading: the editor on its way is the one.
-        guard entry.kind == .screenshot, !opening.contains(entry.id) else { return }
         let id = entry.id
-        opening.insert(id)
-        onEditing?(id, true)
+        // Opened again while loading: the editor on its way is the one.
+        guard !bringOpenEditorForward(id), entry.kind == .screenshot, opening[id] == nil else { return }
         let history = history
-        Task { [weak self] in
-            guard let self else { return }
+        opening[id] = Task { [weak self] in
+            guard let self else { return false }
             defer {
-                opening.remove(id)
-                if editors[id] == nil { onEditing?(id, false) }
+                opening[id] = nil
+                if editors[id]?.didClose != false { onEditing?(id, false) }
             }
-            guard let loaded = await AnnotationCaptureSource.load(entry, from: history) else {
+            let loaded = await AnnotationCaptureSource.load(entry, from: history)
+            if bringOpenEditorForward(id) { return true }
+            guard let loaded else {
                 Log.capture.error("Could not read \(entry.fileName, privacy: .private) to annotate it")
                 NSApp.activate()
                 NSAlert(error: CocoaError(.fileReadCorruptFile)).runModal()
-                return
+                return false
             }
             if loaded.requiresFlattenedCopy {
                 let alert = NSAlert()
@@ -88,7 +87,7 @@ final class AnnotationCoordinator {
                 alert.addButton(withTitle: String(localized: "Edit a Flattened Copy"))
                 alert.addButton(withTitle: String(localized: "Cancel"))
                 NSApp.activate()
-                guard alert.runModal() == .alertFirstButtonReturn else { return }
+                guard alert.runModal() == .alertFirstButtonReturn else { return false }
             }
             do {
                 let item = try await loaded.itemForEditing(entry, in: history)
@@ -96,11 +95,33 @@ final class AnnotationCoordinator {
                     onEditing?(item.id, true)
                     onAdded?(item)
                 }
-                showEditor(for: item, source: loaded, scale: scale)
+                if !bringOpenEditorForward(item.id) { showEditor(for: item, source: loaded, scale: scale) }
+                return true
             } catch {
                 NSAlert(error: error).runModal()
+                return false
             }
         }
+        onEditing?(id, true)
+    }
+
+    /// Reports whether the editor opened, including a flattened copy the user accepted.
+    func annotateAndWait(_ entry: HistoryItem, scale: CGFloat) async -> Bool {
+        annotate(entry, scale: scale)
+        if editors[entry.id]?.didClose == false { return true }
+        return await opening[entry.id]?.value ?? false
+    }
+
+    private func bringOpenEditorForward(_ id: UUID) -> Bool {
+        guard let editor = editors[id], !editor.didClose else { return false }
+        editor.show()
+        return true
+    }
+
+    private func releaseEditor(_ editor: AnnotationEditorWindowController?, id: UUID, inHistory: Bool) {
+        guard let editor, editors[id] === editor else { return }
+        editors[id] = nil
+        if inHistory, opening[id] == nil { onEditing?(id, false) }
     }
 
     private func showEditor(for entry: HistoryItem, source loaded: AnnotationCaptureSource, scale: CGFloat) {
@@ -121,9 +142,8 @@ final class AnnotationCoordinator {
                 entry: { [weak self] in self?.history.item(id: id) }, uploadID: { id }
             )
         )
-        editor.onClose = MemoryRelief.releasingOnNextTurn { [weak self] in
-            self?.editors[id] = nil
-            self?.onEditing?(id, false)
+        editor.onClose = MemoryRelief.releasingOnNextTurn { [weak self, weak editor] in
+            self?.releaseEditor(editor, id: id, inHistory: true)
             MemoryRelief.endEventWait()
         }
         cascadeIfNeeded(editor)
@@ -184,9 +204,8 @@ final class AnnotationCoordinator {
                 entry: { [weak self] in self?.history.item(id: id) }, uploadID: { id }
             )
         )
-        editor.onClose = MemoryRelief.releasingOnNextTurn { [weak self] in
-            self?.editors[id] = nil
-            if inHistory { self?.onEditing?(id, false) }
+        editor.onClose = MemoryRelief.releasingOnNextTurn { [weak self, weak editor] in
+            self?.releaseEditor(editor, id: id, inHistory: inHistory)
             MemoryRelief.endEventWait()
         }
         cascadeIfNeeded(editor)
@@ -207,13 +226,12 @@ final class AnnotationCoordinator {
             return fileToHandOver(file, scale())
         }
         actions.copy = { [weak coordinator] image, png, pictureScale in
-            if let copy = coordinator?.copyPicture {
-                // The picture copied is rendered now, before it is kept: its own scale, not the last kept one, which
-                // differs after an undone resize. A capture whose scale is unknown stays unknown.
-                return await copy(image, png, name, scale().map { _ in Double(pictureScale) })
-            } else {
-                return PasteboardWriter.write(png: png, image: image)
-            }
+            // The picture copied is rendered now, before it is kept: its own scale, not the last kept one, which
+            // differs after an undone resize. A capture whose scale is unknown stays unknown.
+            let pixelsPerPoint = scale().map { _ in Double(pictureScale) }
+            if let copy = coordinator?.copyCapturePicture { return await copy(entry()?.id, image, png, name, pixelsPerPoint) }
+            if let copy = coordinator?.copyPicture { return await copy(image, png, name, pixelsPerPoint) }
+            return PasteboardWriter.write(png: png, image: image)
         }
         // A picture whose edits couldn't be kept is the pin's own: the capture's file, which its Save and a drag would take,
         // doesn't show them, a redaction among them.
@@ -230,7 +248,13 @@ final class AnnotationCoordinator {
     }
 
     /// The captures open in an editor: never expired from under it.
-    var openCaptureIDs: Set<UUID> { Set(editors.keys).union(opening) }
+    var openCaptureIDs: Set<UUID> { Set(editors.keys).union(opening.keys) }
+
+    var openEditors: [AnnotationEditorWindowController] { Array(editors.values) + Array(projectEditors.values) }
+
+    var retainedPictureNames: Set<String> {
+        openEditors.reduce(into: Set<String>()) { $0.formUnion($1.session.retainedPictureNames) }
+    }
 
     /// Whether an editor is open or on its way, a project's too.
     var isEditing: Bool { !editors.isEmpty || !opening.isEmpty || !projectEditors.isEmpty }
@@ -330,29 +354,22 @@ final class AnnotationCoordinator {
     func editor(for id: UUID) -> AnnotationEditorWindowController? {
         editors[id]
     }
-
-    var openEditors: [AnnotationEditorWindowController] { Array(editors.values) + Array(projectEditors.values) }
     #endif
 
     private func keep(_ id: UUID, document: AnnotationDocument, png: Data, image: CGImage) -> URL? {
         guard let entry = history.item(id: id) else { return nil }
         do {
-            let updated: HistoryItem
             // The document's scale is the picture's: a resize scales it with the pixels, and undoing one scales it back. A
             // capture that had no scale (a picture from a file that gave none) is not given the one the editor guessed.
             let scale = entry.pixelsPerPoint == nil ? nil : Double(document.scale)
-            if document.isEmpty {
-                // Every mark gone and nothing cropped: the capture is what it was.
-                updated = try history.restoreOriginal(of: entry, pixelsPerPoint: scale)
-            } else {
-                updated = try history.replaceImage(
-                    of: entry, with: png, pixelWidth: image.width, pixelHeight: image.height, annotations: try JSONEncoder().encode(document),
-                    pixelsPerPoint: scale
-                )
-            }
+            let updated = try history.keepAnnotatedImage(
+                of: entry, with: png, pixelWidth: image.width, pixelHeight: image.height,
+                annotations: document.isEmpty ? nil : try JSONEncoder().encode(document), pixelsPerPoint: scale
+            )
             let file = history.fileURL(for: updated)
-            let data = (try? Data(contentsOf: file)) ?? png
-            onChange?(updated, data)
+            if let onChange {
+                onChange(updated, document.isEmpty ? (try? Data(contentsOf: file)) ?? png : png)
+            }
             Log.capture.notice("Kept the marks on \(entry.fileName, privacy: .private): \(document.items.count, privacy: .public) mark(s)")
             return file
         } catch {
@@ -361,4 +378,82 @@ final class AnnotationCoordinator {
         }
     }
 
+}
+
+extension HistoryStore {
+    /// Removes the previous marks before changing the visible picture and restores them only after rolling its pixels back.
+    /// Nil annotations put the capture back as taken.
+    @MainActor func keepAnnotatedImage(
+        of item: HistoryItem, with png: Data, pixelWidth: Int, pixelHeight: Int, annotations: Data?, pixelsPerPoint: Double? = nil
+    ) throws -> HistoryItem {
+        let files = AnnotationFiles(picture: fileURL(for: item), original: originalURL(for: item), marks: annotationsURL(for: item))
+        let hadOriginal = try files.hasFile(at: files.original)
+        guard annotations != nil || hadOriginal else { return item }
+        return try files.withBackup(hadOriginal: hadOriginal, restoringOriginal: annotations == nil) {
+            if let annotations {
+                return try replaceImage(
+                    of: item, with: png, pixelWidth: pixelWidth, pixelHeight: pixelHeight, annotations: annotations, pixelsPerPoint: pixelsPerPoint
+                )
+            }
+            return try restoreOriginal(of: item, pixelsPerPoint: pixelsPerPoint)
+        }
+    }
+}
+
+@MainActor
+private struct AnnotationFiles {
+    let picture: URL
+    let original: URL
+    let marks: URL
+
+    func hasFile(at url: URL) throws -> Bool {
+        do {
+            let attributes = try FileManager.default.attributesOfItem(atPath: url.path(percentEncoded: false))
+            guard attributes[.type] as? FileAttributeType == .typeRegular else { throw CocoaError(.fileReadCorruptFile) }
+            return true
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
+            return false
+        }
+    }
+
+    func withBackup(hadOriginal: Bool, restoringOriginal: Bool, write: () throws -> HistoryItem) throws -> HistoryItem {
+        let manager = FileManager.default
+        let hadMarks = try hasFile(at: marks)
+        let directory = try manager.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: picture, create: true)
+        var canRemoveBackup = true
+        defer {
+            if canRemoveBackup { try? manager.removeItem(at: directory) }
+            else { Log.capture.error("Restoring an annotation save failed; recovery files remain at \(directory.path, privacy: .private)") }
+        }
+        let backup = AnnotationFiles(picture: directory.appending(path: "picture"), original: directory.appending(path: "original"), marks: directory.appending(path: "marks"))
+        try manager.copyItem(at: picture, to: backup.picture)
+        if restoringOriginal { try manager.copyItem(at: original, to: backup.original) }
+        if hadMarks { try manager.moveItem(at: marks, to: backup.marks) }
+        do {
+            return try write()
+        } catch {
+            canRemoveBackup = false
+            try rollBack(from: backup, hadOriginal: hadOriginal, hadMarks: hadMarks, restoringOriginal: restoringOriginal)
+            canRemoveBackup = true
+            throw error
+        }
+    }
+
+    private func rollBack(from backup: AnnotationFiles, hadOriginal: Bool, hadMarks: Bool, restoringOriginal: Bool) throws {
+        let manager = FileManager.default
+        if try hasFile(at: marks) { try manager.removeItem(at: marks) }
+        try restore(backup.picture, to: picture)
+        if restoringOriginal {
+            try restore(backup.original, to: original)
+        } else if !hadOriginal, try hasFile(at: original) {
+            try manager.removeItem(at: original)
+        }
+        if hadMarks { try manager.moveItem(at: backup.marks, to: marks) }
+    }
+
+    private func restore(_ saved: URL, to url: URL) throws {
+        let source = saved.path(percentEncoded: false), destination = url.path(percentEncoded: false)
+        guard !FileManager.default.contentsEqual(atPath: source, andPath: destination) else { return }
+        guard Darwin.rename(source, destination) == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+    }
 }

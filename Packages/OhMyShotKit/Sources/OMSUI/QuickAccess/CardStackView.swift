@@ -20,6 +20,7 @@ final class CardStackView: NSView {
     /// The file to hand to another app for a capture, dragged out or shared; nil when the copy Settings ask for could not
     /// be made, and then nothing goes.
     var fileToHandOver: ((QuickAccessItem) -> URL?)?
+    var fileForDrag: ((QuickAccessItem) -> URL?)?
     /// The codes in a screenshot, looked for as its card is made, for its menu.
     var findCodes: ((QuickAccessItem) async -> [FoundCode])?
     /// What the menu offers for uploading, read each time a menu opens (see `UploadMenu`).
@@ -290,6 +291,10 @@ final class CardStackView: NSView {
             guard let card else { return nil }
             guard let fileToHandOver = self?.fileToHandOver else { return card.item.fileURL }
             return fileToHandOver(card.item)
+        }
+        card.fileForDrag = { [weak self, weak card] in
+            guard let card else { return nil }
+            return self?.fileForDrag?(card.item)
         }
         card.uploadMenu = { [weak self] in self?.uploadMenu() ?? .hidden }
         card.hasLink = { [weak self, weak card] in card.flatMap { self?.hasLink?($0.item) } ?? false }

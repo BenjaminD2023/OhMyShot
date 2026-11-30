@@ -62,6 +62,9 @@ public final class StudioDocument {
     public var selectedZoom: UUID? {
         if case .zoom(let id) = selection { id } else { nil }
     }
+    public var selectedRedaction: UUID? {
+        if case .redaction(let id) = selection { id } else { nil }
+    }
     /// The cut chosen on the timeline, by its start.
     public var selectedCut: Double? {
         if case .cut(let start) = selection { start } else { nil }
@@ -125,6 +128,7 @@ public final class StudioDocument {
     /// Where the person is in the camera's frames, for the preview's Blur and Cutout backgrounds: one for every
     /// composition the preview makes, as it depends only on the camera's frames; made when first needed.
     @ObservationIgnored private var previewMatte: StudioCameraMatte?
+    public private(set) var hadCameraMatteFallback = false
     /// The background pictures' tiles for the inspector, read once each, and the Blurred recording's.
     @ObservationIgnored private var pictureThumbnails: [String: CGImage] = [:]
     @ObservationIgnored private var blurredThumbnail: CGImage?
@@ -279,7 +283,7 @@ public final class StudioDocument {
         previewSide = side
         previewState = composition == nil ? .preparing : .updating
         let snapshot = project
-        if snapshot.camera.background != .original, previewMatte == nil { previewMatte = StudioCameraMatte(quality: .preview) }
+        if snapshot.camera.background != .original, previewMatte == nil { previewMatte = makeMatte(.preview) }
         let matte = snapshot.camera.background == .original ? nil : previewMatte
         let task = Task { try await composition(project: snapshot, largestSide: side, cameraMatte: matte) }
         previewBuild = task
@@ -306,8 +310,14 @@ public final class StudioDocument {
     public func makeExportComposition(project snapshot: StudioProject? = nil) async throws -> StudioComposition {
         try Task.checkCancellation()
         let exported = snapshot ?? project
-        let matte = exported.camera.background == .original ? nil : StudioCameraMatte(quality: .export)
+        let matte = exported.camera.background == .original ? nil : makeMatte(.export)
         return try await composition(project: exported, largestSide: exported.resolvedOutputMaxSide, cameraMatte: matte)
+    }
+
+    private func makeMatte(_ quality: StudioCameraMatte.Quality) -> StudioCameraMatte {
+        StudioCameraMatte(quality: quality, onFallback: { [weak self] in
+            Task { @MainActor in self?.hadCameraMatteFallback = true }
+        })
     }
 
     func previewFailed(_ message: String) {
@@ -664,6 +674,7 @@ public final class StudioDocument {
     /// Removes the chosen zoom or camera layout, takes back the chosen cut, or cuts the chosen stretch.
     public func deleteSelection() {
         switch selection {
+        case .redaction(let id): deleteRedaction(id)
         case .zoom(let id): removeZoom(id)
         case .cameraSegment(let id): removeCameraSegment(id)
         case .cut(let start): restoreCut(at: start)
@@ -671,6 +682,38 @@ public final class StudioDocument {
         case .range(let range): cut(range)
         case .none: break
         }
+    }
+
+    @discardableResult
+    public func addRedaction(at time: Double) -> UUID? {
+        guard time.isFinite, duration > 0 else { return nil }
+        let start = min(max(0, time), max(0, duration - StudioProject.minimumKeptDuration))
+        let crop = project.effectiveCrop
+        let rect: CGRect
+        if let renderer = composition?.renderer {
+            let view = renderer.view(at: start)
+            let upper = renderer.spot(atMovie: CGPoint(x: renderer.layout.frame.minX, y: renderer.layout.frame.maxY), in: view)
+            let lower = renderer.spot(atMovie: CGPoint(x: renderer.layout.frame.maxX, y: renderer.layout.frame.minY), in: view)
+            rect = CGRect(x: upper.x, y: upper.y, width: lower.x - upper.x, height: lower.y - upper.y)
+        } else {
+            rect = crop
+        }
+        let mask = StudioProject.RedactionMask(start: start, end: min(duration, start + 2), rect: rect.insetBy(dx: rect.width * 0.3, dy: rect.height * 0.35))
+        guard let mask = mask.normalized(duration: duration) else { return nil }
+        change(named: String(localized: "Add Redaction", bundle: .module)) { project.redactions.append(mask) }
+        selection = .redaction(mask.id)
+        return mask.id
+    }
+
+    public func updateRedaction(_ mask: StudioProject.RedactionMask) {
+        guard let index = project.redactions.firstIndex(where: { $0.id == mask.id }),
+              let mask = mask.normalized(duration: duration), mask != project.redactions[index] else { return }
+        change(named: String(localized: "Edit Redaction", bundle: .module)) { project.redactions[index] = mask }
+    }
+
+    public func deleteRedaction(_ id: UUID) {
+        guard project.redactions.contains(where: { $0.id == id }) else { return }
+        change(named: String(localized: "Delete Redaction", bundle: .module)) { project.redactions.removeAll { $0.id == id } }
     }
 
     // MARK: Speed
@@ -928,7 +971,7 @@ public final class StudioDocument {
     }
 
     /// The shortest cut, in seconds (matches `cut(_:)`).
-    public static let shortestCut = 0.05
+    public static let shortestCut = StudioProject.minimumKeptDuration
     /// Minimum gap kept between adjacent cuts while resizing so dragging an edge never merges a cut into its neighbor.
     public static let minimumCutGap = 0.05
 
@@ -967,8 +1010,10 @@ public final class StudioDocument {
         let shortest = min(Self.shortestCut, max(0, bounds.upperBound - bounds.lowerBound))
         let clampedStart = min(max(newStart, bounds.lowerBound), bounds.upperBound - shortest)
         let clampedEnd = min(max(newEnd, clampedStart + shortest), bounds.upperBound)
-        guard clampedEnd >= clampedStart else { return cut }
-        let updated = clampedStart...clampedEnd
+        let otherCuts = project.cuts.enumerated().reduce(0.0) { $0 + ($1.offset == index ? 0 : $1.element.upperBound - $1.element.lowerBound) }
+        let edges = limitedCutEdges((clampedStart, clampedEnd), otherCuts: otherCuts, keepingEnd: newEnd == cut.upperBound)
+        guard edges.end >= edges.start else { return cut }
+        let updated = edges.start...edges.end
         guard updated != cut else { return cut }
         let wasSelected = selection == .cut(cutStart)
         change(named: String(localized: "Resize Cut", bundle: .module)) {
@@ -976,6 +1021,22 @@ public final class StudioDocument {
         }
         if wasSelected { selection = .cut(updated.lowerBound) }
         return updated
+    }
+
+    private func limitedCutEdges(
+        _ edges: (start: Double, end: Double), otherCuts: Double, keepingEnd: Bool
+    ) -> (start: Double, end: Double) {
+        let available = max(0, duration - otherCuts - StudioProject.minimumKeptDuration)
+        func leavesTooLittle(_ start: Double, _ end: Double) -> Bool {
+            duration - (otherCuts + (end - start)) < StudioProject.minimumKeptDuration
+        }
+        guard leavesTooLittle(edges.start, edges.end) else { return edges }
+        if keepingEnd {
+            let start = edges.end - available
+            return (leavesTooLittle(start, edges.end) ? edges.end - available.nextDown : start, edges.end)
+        }
+        let end = edges.start + available
+        return (edges.start, leavesTooLittle(edges.start, end) ? end.nextDown : end)
     }
 
     /// Moves one end of the cut starting at `cutStart` to `time`, keeping the other end fixed and the cut
@@ -997,7 +1058,7 @@ public final class StudioDocument {
     public func cut(_ range: ClosedRange<Double>) {
         let lower = max(0, range.lowerBound), upper = min(duration, range.upperBound)
         guard upper - lower >= Self.shortestCut else { return }
-        let cuts = StudioProject.normalizedCuts(project.cuts + [lower...upper], duration: duration)
+        let cuts = StudioProject.mergedCuts(project.cuts + [lower...upper], duration: duration)
         // Refuse cuts that would leave the movie completely empty.
         let totalCut = cuts.reduce(0.0) { $0 + ($1.upperBound - $1.lowerBound) }
         guard duration - totalCut >= Self.shortestCut else { return }
@@ -1022,7 +1083,7 @@ public final class StudioDocument {
             if selection == .range(range) { selection = .none }
             return
         }
-        let cuts = StudioProject.normalizedCuts(project.cuts + additions, duration: duration)
+        let cuts = StudioProject.mergedCuts(project.cuts + additions, duration: duration)
         let totalCut = cuts.reduce(0.0) { $0 + ($1.upperBound - $1.lowerBound) }
         guard duration - totalCut >= Self.shortestCut else { return }
         guard cuts != project.cuts else {
@@ -1159,20 +1220,24 @@ public final class StudioDocument {
         scheduleSave()
         // What is chosen and gone is no longer chosen: a zoom or a cut taken back, or a layout taken back or made
         // side by side.
-        let gone = switch selection {
-        case .zoom(let id): !project.zooms.contains { $0.id == id }
-        case .cut(let start): !project.cuts.contains { $0.lowerBound == start }
-        case .speed(let start): !project.speeds.contains { $0.start == start }
-        case .cameraSegment(let id): !canChangeLayoutAlongTheTimeline || !project.cameraSegments.contains { $0.id == id }
-        case .range, .none: false
-        }
-        if gone { selection = .none }
+        if selectionIsGone { selection = .none }
         // The preview isn't encoded, so the movie's quality is no reason to film it again, and the player sets how
         // loud each sound plays as it plays.
         var seen = project
         seen.quality = old.quality
         seen.audio = old.audio
         if seen != old { scheduleComposition() }
+    }
+
+    private var selectionIsGone: Bool {
+        switch selection {
+        case .redaction(let id): !project.redactions.contains { $0.id == id }
+        case .zoom(let id): !project.zooms.contains { $0.id == id }
+        case .cut(let start): !project.cuts.contains { $0.lowerBound == start }
+        case .speed(let start): !project.speeds.contains { $0.start == start }
+        case .cameraSegment(let id): !canChangeLayoutAlongTheTimeline || !project.cameraSegments.contains { $0.id == id }
+        case .range, .none: false
+        }
     }
 
     private func scheduleComposition() {

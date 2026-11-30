@@ -114,8 +114,8 @@ public final class QuickAccessController {
         onTranslate ?? actions.translate
     }
 
-    private let actions: Actions
-    private let history: HistoryStore?
+    let actions: Actions
+    let history: HistoryStore?
     lazy var showTrashFailure: (String) -> Void = {
         let notice = CopiedHUD()
         return { notice.show($0, near: NSEvent.mouseLocation) }
@@ -180,32 +180,32 @@ public final class QuickAccessController {
         stack?.debugShowMenu(of: latest.id, whileOpen: whileOpen)
     }
     #endif
-    private var stack: CardStackView?
+    private(set) var stack: CardStackView?
     /// The saves under way, by capture: a second request for one joins it instead of saving again, so a double ⌘S, or a
     /// card closing by itself under a Save being asked for, saves once and takes one number.
     private let saves = SingleFlight<UUID, SaveOutcome>()
     /// Why a copy of a card's capture could not be saved, by capture, while its card says so and is held from closing.
     private var failures: [UUID: ExportFailure] = [:]
-    private var items: [QuickAccessItem] = []
-    private var recentlyClosed: [(item: QuickAccessItem, evicted: Bool)] = []
-    private struct SavedCopies {
-        var savedURL: URL?
-        var ownSavedURL: URL?
+    var items: [QuickAccessItem] = []
+    var recentlyClosed: [(item: QuickAccessItem, evicted: Bool)] = []
+    struct SavedCopies {
+        var saved: QuickAccessItem.SavedFile?
+        var owned: QuickAccessItem.SavedFile?
     }
-    private var savedCopiesByID: [UUID: SavedCopies] = [:]
-    private var savedCopiesPrunedAt: TimeInterval?
-    private static let savedCopiesPruneInterval: TimeInterval = 60
-    private static let hiddenThumbnail: CGImage = {
+    var savedCopiesByID: [UUID: SavedCopies] = [:]
+    var savedCopiesPrunedAt: TimeInterval?
+    static let savedCopiesPruneInterval: TimeInterval = 60
+    static let hiddenThumbnail: CGImage = {
         let context = CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 0,
                                 space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
         context.clear(CGRect(x: 0, y: 0, width: 1, height: 1))
         return context.makeImage()!
     }()
-    private var thumbnailUpdates: [UUID: Task<Void, Never>] = [:]
+    var thumbnailUpdates: [UUID: Task<Void, Never>] = [:]
     /// Cards moved to the Trash and waiting to go, oldest first, each with the task that sends it on. A card stays
     /// `trashDelay` under Undo, still in `items`, and only then is its capture moved to the Trash, which takes its
     /// record, marks, and text with it: Undo, ⌘Z, and Restore Recently Closed bring it back until then.
-    private var trashing: [(id: UUID, sender: Task<Void, Never>)] = []
+    private(set) var trashing: [(id: UUID, sender: Task<Void, Never>)] = []
     /// How long a card moved to the Trash waits under Undo.
     static let trashDelay: Duration = .seconds(5)
     /// The display the stack sits on.
@@ -245,7 +245,7 @@ public final class QuickAccessController {
     private var closer: Task<Void, Never>?
     /// The card that has the keyboard, once the panel was clicked or asked for; it is held from closing by the
     /// keyboard, and let go when the keys go to another card.
-    private var selectedID: UUID?
+    private(set) var selectedID: UUID?
 
     public init(actions: Actions, history: HistoryStore? = nil) {
         self.actions = actions
@@ -257,83 +257,9 @@ public final class QuickAccessController {
     /// The captures currently shown as cards.
     public var itemIDs: Set<UUID> { Set(items.map(\.id)) }
 
-    /// With history off, a displaced card needs its capture until it leaves Recently Closed.
-    /// With timed history, the restore offer lasts only as long as the file does.
-    public func heldCaptureIDs(for retention: HistoryRetention) -> Set<UUID> {
-        guard retention == .never else { return itemIDs }
-        return itemIDs.union(recentlyClosed.compactMap { $0.evicted ? $0.item.id : nil })
-    }
-
     /// The card showing capture `id`, if one is.
     public func item(_ id: UUID) -> QuickAccessItem? {
         items.first { $0.id == id }
-    }
-
-    private func rememberSavedCopies(for item: QuickAccessItem) {
-        setSavedCopies(SavedCopies(savedURL: item.savedURL, ownSavedURL: item.ownSavedURL), for: item.id)
-    }
-
-    private func setSavedCopies(_ copies: SavedCopies, for id: UUID) {
-        if copies.savedURL == nil && copies.ownSavedURL == nil {
-            savedCopiesByID[id] = nil
-        } else {
-            savedCopiesByID[id] = copies
-        }
-    }
-
-    private func pruneSavedCopiesIfNeeded() {
-        let now = ProcessInfo.processInfo.systemUptime
-        guard savedCopiesPrunedAt.map({ now - $0 >= Self.savedCopiesPruneInterval }) ?? true else { return }
-        savedCopiesPrunedAt = now
-        if let history {
-            savedCopiesByID = savedCopiesByID.filter { history.item(id: $0.key) != nil }
-        } else {
-            var trackedIDs = Set(items.map(\.id))
-            trackedIDs.formUnion(recentlyClosed.map { $0.item.id })
-            trackedIDs.formUnion(trashing.map(\.id))
-            savedCopiesByID = savedCopiesByID.filter { trackedIDs.contains($0.key) }
-        }
-    }
-
-    /// Whether two copies are one file: the same address, or the same file now however its folders are written, and in
-    /// either letter case on a disk that ignores case.
-    private static func sameFileURL(_ lhs: URL, _ rhs: URL) -> Bool {
-        lhs == rhs || AtomicFileCopy.isSameFile(lhs, rhs)
-    }
-
-    private func visibleOrRecentlyClosedItem(_ id: UUID) -> QuickAccessItem? {
-        item(id) ?? recentlyClosed.first { $0.item.id == id }?.item
-    }
-
-    public var canRestoreRecentlyClosed: Bool {
-        !trashing.isEmpty || recentlyClosed.reversed().contains { canRestore($0.item) }
-    }
-
-    /// Alias matching settings/menu queries for whether a live recently-closed card can be restored.
-    public var hasRecentlyClosed: Bool { canRestoreRecentlyClosed }
-
-    private func canRestore(_ item: QuickAccessItem) -> Bool {
-        if let history {
-            return history.item(forFileAt: item.fileURL)?.id == item.id
-        }
-        return FileManager.default.fileExists(atPath: item.fileURL.path(percentEncoded: false))
-    }
-
-    /// History may have finished loading before the file was replaced. Check its record before showing
-    /// anything, and register a new card before decoding so a subsequent edit supersedes that decoding.
-    public func restore(_ entry: HistoryItem, on displayID: CGDirectDisplayID) {
-        guard let history else { return }
-        let url = history.fileURL(for: entry)
-        guard let current = history.item(forFileAt: url), current.id == entry.id else { return }
-        pruneSavedCopiesIfNeeded()
-        if let card = visibleOrRecentlyClosedItem(entry.id) {
-            add(card)
-        } else {
-            add(QuickAccessItem(current, fileURL: url, thumbnail: Self.hiddenThumbnail, displayID: displayID))
-            pictureChanged(current, savedCopyIsStale: false) {
-                await HistoryStore.cardThumbnail(of: url, maxPixels: QuickAccessItem.thumbnailPixels)
-            }
-        }
     }
 
     private func isTrashing(_ id: UUID) -> Bool {
@@ -378,48 +304,18 @@ public final class QuickAccessController {
     }
 
     func insertIntoStack(_ item: QuickAccessItem) {
-        pruneSavedCopiesIfNeeded()
-        var item = item
-        if let copies = savedCopiesByID[item.id] {
-            let cachedSavedIsExternal = copies.savedURL.map { savedURL in
-                copies.ownSavedURL.map { !Self.sameFileURL(savedURL, $0) } ?? true
-            } ?? false
-            if cachedSavedIsExternal || item.savedURL == nil { item.savedURL = copies.savedURL }
-            item.ownSavedURL = item.ownSavedURL ?? copies.ownSavedURL
-            if cachedSavedIsExternal, let savedURL = copies.savedURL, let ownURL = item.ownSavedURL,
-               Self.sameFileURL(savedURL, ownURL) {
-                item.ownSavedURL = nil
-            }
-        }
-        rememberSavedCopies(for: item)
+        let item = restoreSavedCopies(for: item)
         items.removeAll { $0.id == item.id }
         recentlyClosed.removeAll { $0.item.id == item.id }
         items.append(item)
-        while items.count > maximumCards { letGo(items.removeFirst(), evicted: true) }
+        while items.count > maximumCards {
+            let victim = items.dropLast().firstIndex { failures[$0.id]?.step != .saving } ?? 0
+            letGo(items.remove(at: victim), evicted: true)
+        }
+        reselectIfNeeded()
     }
 
-    /// Shows a capture's new picture (marked up, or put back as taken) on its card, where it is. When `keepsSaved` is
-    /// false, its old export no longer counts as saved and the card offers Save again; ownership of that export remains.
-    private func update(_ item: QuickAccessItem, keepsSaved: Bool = true) {
-        var item = item
-        guard let index = items.firstIndex(where: { $0.id == item.id }) else {
-            if let closed = recentlyClosed.firstIndex(where: { $0.item.id == item.id }) {
-                item.savedURL = keepsSaved ? item.savedURL ?? recentlyClosed[closed].item.savedURL : nil
-                item.ownSavedURL = item.ownSavedURL ?? recentlyClosed[closed].item.ownSavedURL
-                recentlyClosed[closed].item = item
-                rememberSavedCopies(for: item)
-            }
-            return
-        }
-        if keepsSaved {
-            item.savedURL = item.savedURL ?? items[index].savedURL
-            item.ownSavedURL = item.ownSavedURL ?? items[index].ownSavedURL
-        } else {
-            item.savedURL = nil
-            item.ownSavedURL = item.ownSavedURL ?? items[index].ownSavedURL
-            stack?.markUnsaved(item.id)
-        }
-        rememberSavedCopies(for: item)
+    func replaceVisibleCard(_ item: QuickAccessItem, at index: Int) {
         let size = actions.preferences().size
         let reshaped = CaptureCardView.preferredHeight(for: item, size: size) != CaptureCardView.preferredHeight(for: items[index], size: size)
         items[index] = item
@@ -429,29 +325,6 @@ public final class QuickAccessController {
         }
         // The preview, if it shows this card, shows the new picture.
         if selectedID == item.id { stack?.quickLook.replace(with: item.fileURL) }
-    }
-
-    /// The old pixels must not be restored while the edited thumbnail is decoding, even if decoding fails.
-    @discardableResult
-    public func pictureChanged(_ entry: HistoryItem, savedCopyIsStale: Bool, thumbnail: @escaping () async -> CGImage?) -> Task<Void, Never>? {
-        pruneSavedCopiesIfNeeded()
-        // A capture without a card forgets its saved copy too, so a card restored later offers Save again.
-        if savedCopyIsStale, var copies = savedCopiesByID[entry.id] {
-            copies.savedURL = nil
-            setSavedCopies(copies, for: entry.id)
-        }
-        guard let card = visibleOrRecentlyClosedItem(entry.id) else { return nil }
-        update(QuickAccessItem(entry, fileURL: card.fileURL, thumbnail: Self.hiddenThumbnail, displayID: card.displayID), keepsSaved: !savedCopyIsStale)
-        thumbnailUpdates[entry.id]?.cancel()
-        let task = Task { [weak self] in
-            let image = await thumbnail()
-            guard !Task.isCancelled, let self else { return }
-            thumbnailUpdates[entry.id] = nil
-            guard let image, let current = visibleOrRecentlyClosedItem(entry.id) else { return }
-            update(QuickAccessItem(entry, fileURL: current.fileURL, thumbnail: image, displayID: current.displayID))
-        }
-        thumbnailUpdates[entry.id] = task
-        return task
     }
 
     /// Shows on capture `id`'s card why a copy of it could not be saved, or made to be dragged out, shared, or uploaded,
@@ -485,61 +358,6 @@ public final class QuickAccessController {
     /// one couldn't be. A copy that could not be saved is still said and held.
     public func clearHandOverFailure(for id: UUID) {
         if failures[id]?.step == .converting { clearFailure(for: id) }
-    }
-
-    /// Marks a capture saved on its card: a copy of it is at `url`, so the card is not saved again when it closes by itself.
-    /// `byCard`: the card saved it itself, and its Move to Trash takes it with the capture. A copy saved elsewhere (from the
-    /// editor or Capture History) is not the card's to take: its Trash leaves it, and takes only a copy of its own, if any.
-    /// A stale external copy never marks the capture saved or clears a failure; it invalidates a matching saved URL and relinquishes matching card ownership.
-    public func markSaved(_ id: UUID, at url: URL, byCard: Bool = false, isCurrent: Bool = true) {
-        pruneSavedCopiesIfNeeded()
-        if let history, history.item(id: id) == nil {
-            savedCopiesByID[id] = nil
-            return
-        }
-        let currentItem = visibleOrRecentlyClosedItem(id)
-        let currentOwnURL = currentItem?.ownSavedURL ?? savedCopiesByID[id]?.ownSavedURL
-        if !isCurrent {
-            guard !byCard else { return }
-            let currentSavedURL: URL?
-            if let currentItem {
-                currentSavedURL = currentItem.savedURL
-            } else {
-                currentSavedURL = savedCopiesByID[id]?.savedURL
-            }
-            let replacesSavedCopy = currentSavedURL.map { Self.sameFileURL(url, $0) } ?? false
-            let replacesOwnedCopy = currentOwnURL.map { Self.sameFileURL(url, $0) } ?? false
-            guard replacesSavedCopy || replacesOwnedCopy else { return }
-            let copies = SavedCopies(
-                savedURL: replacesSavedCopy ? nil : currentSavedURL,
-                ownSavedURL: replacesOwnedCopy ? nil : currentOwnURL
-            )
-            setSavedCopies(copies, for: id)
-            if let index = items.firstIndex(where: { $0.id == id }) {
-                items[index].savedURL = copies.savedURL
-                items[index].ownSavedURL = copies.ownSavedURL
-                if replacesSavedCopy { stack?.markUnsaved(id) }
-            }
-            if let index = recentlyClosed.firstIndex(where: { $0.item.id == id }) {
-                recentlyClosed[index].item.savedURL = copies.savedURL
-                recentlyClosed[index].item.ownSavedURL = copies.ownSavedURL
-            }
-            return
-        }
-        var copies = SavedCopies(savedURL: url, ownSavedURL: byCard ? url : currentOwnURL)
-        if !byCard, let ownURL = copies.ownSavedURL, Self.sameFileURL(url, ownURL) {
-            copies.ownSavedURL = nil
-        }
-        setSavedCopies(copies, for: id)
-        if let index = items.firstIndex(where: { $0.id == id }) {
-            items[index].savedURL = url
-            items[index].ownSavedURL = copies.ownSavedURL
-            stack?.markSaved(id, at: url)
-            clearFailure(for: id)
-        } else if let index = recentlyClosed.firstIndex(where: { $0.item.id == id }) {
-            recentlyClosed[index].item.savedURL = url
-            recentlyClosed[index].item.ownSavedURL = copies.ownSavedURL
-        }
     }
 
     /// Shows how a capture's upload stands on its card, if it has one; a card made later asks the actions. A card
@@ -653,7 +471,7 @@ public final class QuickAccessController {
             for item in saving {
                 await finish(item) { [self] in
                     guard let current = self.item(item.id), !isTrashing(item.id) else { return true }
-                    if current.savedURL != nil { return true }
+                    if current.validatedSavedURL != nil { return true }
                     return await save(current, .quiet).url != nil
                 }
             }
@@ -720,31 +538,6 @@ public final class QuickAccessController {
         let screenshots = liveScreenshotItems
         guard screenshots.count >= 2 else { return }
         actions.exportAsPDF?(screenshots)
-    }
-
-    /// Brings back the card moved to the Trash last while it waits to go, or else the most recently closed card
-    /// whose capture still exists (clearing a saved URL whose file was removed from disk).
-    public func restoreRecentlyClosed() {
-        if undoTrash() { return }
-        guard var item = takeRecentlyClosed() else { return }
-        if let saved = item.savedURL, !FileManager.default.fileExists(atPath: saved.path(percentEncoded: false)) {
-            item.savedURL = nil
-            if var copies = savedCopiesByID[item.id] {
-                copies.savedURL = nil
-                setSavedCopies(copies, for: item.id)
-            }
-        }
-        add(item)
-    }
-
-    func takeRecentlyClosed() -> QuickAccessItem? {
-        while let entry = recentlyClosed.popLast() {
-            if canRestore(entry.item) {
-                return entry.item
-            }
-            if entry.evicted { actions.closed(entry.item) }
-        }
-        return nil
     }
 
     /// A card that left the stack goes on as it was: to the Trash if it waited to go there, else closed.
@@ -822,6 +615,7 @@ public final class QuickAccessController {
                 if deltaY != 0 { stack.shiftCards(byY: deltaY) }
             }
         }
+        stack.select(selectedID)
         stack.updatePointerHover()
         // The display actually used, so a stack moved off a removed display stays where it now is.
         self.displayID = screen.cgDirectDisplayID ?? displayID
@@ -830,8 +624,10 @@ public final class QuickAccessController {
 
     func fitStack(to height: CGFloat, size: QuickAccessSize) {
         while items.count > 1, CardStackView.height(for: items, size: size) - CardStackView.margin * 2 > height {
-            letGo(items.removeFirst(), evicted: true)
+            let victim = items.dropLast().firstIndex { failures[$0.id]?.step != .saving } ?? 0
+            letGo(items.remove(at: victim), evicted: true)
         }
+        reselectIfNeeded()
     }
 
     private func tearDown() {
@@ -867,17 +663,8 @@ public final class QuickAccessController {
             if self.firstCaptureHint?.captureID == item.id { self.dismissFirstCaptureHint() }
             self.resolvedTranslate?(item)
         }
-        stack.fileToHandOver = { [weak self] item in
-            guard let self else { return nil }
-            switch actions.fileToHandOver(item) {
-            case .success(let file):
-                clearHandOverFailure(for: item.id)
-                return file
-            case .failure(let failure):
-                if !showFailure(failure, for: item.id) { showHandOverFailure(failure.summary) }
-                return nil
-            }
-        }
+        stack.fileToHandOver = { [weak self] item in self?.handover(item, forDrag: false) }
+        stack.fileForDrag = { [weak self] item in self?.handover(item, forDrag: true) }
         stack.findCodes = actions.codes
         let sharing = actions.sharing
         stack.uploadMenu = sharing.menu
@@ -906,6 +693,20 @@ public final class QuickAccessController {
         self.panel = panel
         self.stack = stack
         return stack
+    }
+
+    func handover(_ item: QuickAccessItem, forDrag: Bool, in folder: URL = ExportedFiles.standardFolder) -> URL? {
+        do {
+            let file = try actions.fileToHandOver(item).get()
+            let needsCopy = forDrag && file.standardizedFileURL == item.fileURL.standardizedFileURL
+            let result = needsCopy ? try ExportedFiles.stagedCopy(of: file, in: folder) : file
+            clearHandOverFailure(for: item.id)
+            return result
+        } catch {
+            let failure = (error as? ExportFailure) ?? .converting(error)
+            if !showFailure(failure, for: item.id) { showHandOverFailure(failure.summary) }
+            return nil
+        }
     }
 
     /// How a capture is saved.
@@ -947,6 +748,7 @@ public final class QuickAccessController {
             showTrashFailure(String(localized: "Close the capture’s editor first.", bundle: .module))
             return
         }
+        actions.sharing.cancel(item)
         completing[item.id] = nil
         let next = neighbor(of: item.id)
         let hadKeyboard = selectedID == item.id
@@ -1106,7 +908,7 @@ public final class QuickAccessController {
         for id in schedule.takeDue(at: now) {
             countdownVisuals[id] = nil
             guard let item = item(id) else { continue }
-            if actions.preferences().closeAction == .saveAndClose, item.savedURL == nil {
+            if actions.preferences().closeAction == .saveAndClose, item.validatedSavedURL == nil {
                 // The card goes once its copy is saved, which never asks for a name: nobody is waiting for it. A copy that
                 // could not be saved leaves the card, which may be the capture's only holder; it is not tried again. A
                 // copy being saved already (by hand) is the one waited for.
@@ -1158,7 +960,7 @@ public final class QuickAccessController {
     }
 
     /// Rings a card, holds it from closing, and lets the one before go; nil takes the ring away.
-    private func select(_ id: UUID?) {
+    func select(_ id: UUID?) {
         if let previous = selectedID { hold(.keyboard, for: previous, if: false) }
         selectedID = id
         if let id { hold(.keyboard, for: id, if: true) }
@@ -1191,6 +993,7 @@ public final class QuickAccessController {
     private func reselectIfNeeded() {
         guard let selectedID, !liveItems.contains(where: { $0.id == selectedID }) else { return }
         select(liveItems.last?.id)
+        syncPreviewAfterChange()
     }
 
     private func previewClosed() {
@@ -1299,7 +1102,7 @@ public final class QuickAccessController {
         case .save:
             if keyed { endKeyboard() }
             let current = self.item(item.id) ?? item
-            if current.savedURL != nil {
+            if current.validatedSavedURL != nil {
                 // Already saved: reveal the saved copy in Finder without dismissing the card.
                 actions.reveal(current)
                 return

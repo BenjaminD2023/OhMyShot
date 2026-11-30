@@ -69,6 +69,46 @@
         }
       }
     },
+    "%@ at %lld, %lld pixels" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ at %2$lld, %3$lld pixels"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ en %2$lld, %3$lld píxeles"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ à %2$lld, %3$lld pixels"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@（%2$lld、%3$lldピクセル）"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@，位于 %2$lld, %3$lld 像素"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@，位於 %2$lld, %3$lld 像素"
+          }
+        }
+      }
+    },
     "%@ locked" : {
       "localizations" : {
         "es" : {
@@ -212,6 +252,40 @@
         }
       }
     },
+    "%@, locked" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@, bloqueada"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@, verrouillé"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@、ロック済み"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@，已锁定"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@，已鎖定"
+          }
+        }
+      }
+    },
     "%@, suggested redaction" : {
       "localizations" : {
         "es" : {
@@ -242,6 +316,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@，建議遮蔽"
+          }
+        }
+      }
+    },
+    "%@, unlocked" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@, desbloqueada"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@, déverrouillé"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@、ロック解除済み"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@，未锁定"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@，未鎖定"
           }
         }
       }
@@ -566,6 +674,40 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "%lld suggestions to redact. Scan incomplete." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld sugerencias para ocultar. Análisis incompleto."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld suggestions de masquage. Analyse incomplète."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "墨消しの候補が%lld件あります。スキャンは未完了です。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "找到 %lld 处建议遮盖，扫描未完成。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "找到 %lld 處建議遮蔽，掃描未完成。"
           }
         }
       }
@@ -9229,6 +9371,40 @@
         }
       }
     },
+    "Press Command-Return to insert a mark, or use a tool’s key and the arrow keys to position it first." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pulsa Comando-Retorno para insertar una marca, o usa la tecla de una herramienta y las flechas para colocarla primero."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Appuyez sur Commande-Retour pour insérer une annotation, ou utilisez la touche d’un outil et les flèches pour la positionner d’abord."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Command-Returnキーで注釈を挿入するか、ツールのキーと矢印キーで先に位置を合わせてください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按 Command-Return 插入标注，或先按工具键并用方向键定位。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按下 Command-Return 插入標註，或先按工具鍵並用方向鍵定位。"
+          }
+        }
+      }
+    },
     "Press Esc again or click Cancel to discard your marks." : {
       "localizations" : {
         "es" : {
@@ -10289,6 +10465,40 @@
         }
       }
     },
+    "Retry Incomplete Scan" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reintentar análisis incompleto"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Réessayer l’analyse incomplète"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未完了のスキャンを再試行"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重试未完成扫描"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重試未完成掃描"
+          }
+        }
+      }
+    },
     "Revert to Original" : {
       "localizations" : {
         "es" : {
@@ -11341,6 +11551,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "縮放比例"
+          }
+        }
+      }
+    },
+    "Scan incomplete. No suggestions found yet." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Análisis incompleto. Aún no se encontraron sugerencias."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Analyse incomplète. Aucune suggestion trouvée pour le moment."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "スキャンは未完了です。候補はまだ見つかっていません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "扫描未完成，暂未发现建议。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "掃描未完成，暫未發現建議。"
           }
         }
       }
@@ -12877,6 +13121,40 @@
         }
       }
     },
+    "Toggle Guide Lock" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Activar o desactivar bloqueo de guía"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verrouiller ou déverrouiller le repère"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ガイドのロックを切り替え"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "切换参考线锁定"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "切換參考線鎖定"
+          }
+        }
+      }
+    },
     "Tone" : {
       "localizations" : {
         "es" : {
@@ -13656,6 +13934,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "用於新截圖"
+          }
+        }
+      }
+    },
+    "Use the arrow keys to position the mark, then press Return to insert it." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usa las flechas para colocar la marca y luego pulsa Retorno para insertarla."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Utilisez les touches fléchées pour positionner l’annotation, puis appuyez sur Retour pour l’insérer."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "矢印キーで注釈の位置を合わせてから、Returnキーで挿入します。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用方向键调整标注位置，然后按 Return 插入。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用方向鍵調整標註位置，然後按 Return 插入。"
           }
         }
       }

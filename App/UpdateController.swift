@@ -1,4 +1,5 @@
 import AppKit
+import CFNetwork
 import Foundation
 import OMSCore
 import OMSUI
@@ -177,9 +178,9 @@ final class UpdateController: NSObject {
     }
 
     func showReleaseNotesAfterUpdate(onboardingPending: Bool = false) {
-        guard feedOverride == nil else { return }
+        guard feedOverride == nil, !onboardingPending else { return }
         let previous = UserDefaults.standard.string(forKey: Self.seenBuildKey)
-        if ReleaseNotes.shouldShow(previousBuild: previous, currentBuild: currentBuild, onboardingPending: onboardingPending) {
+        if ReleaseNotes.shouldShow(previousBuild: previous, currentBuild: currentBuild) {
             showReleaseNotes()
         }
         UserDefaults.standard.set(currentBuild, forKey: Self.seenBuildKey)
@@ -293,7 +294,7 @@ extension UpdateController: SPUUpdaterDelegate {
             // Retry transport failures only, and skip switching mirrors when offline (switching hosts
             // cannot fix being disconnected and would trigger a duplicate error alert for manual checks).
             if feedOverride == nil, !usingFallback, !Self.isOfflineError(error),
-               error.domain == NSURLErrorDomain || (error.domain == SUSparkleErrorDomain && [Int(SUError.appcastError.rawValue), Int(SUError.downloadError.rawValue)].contains(error.code)) {
+               Self.isURLTransportError(error) || (error.domain == SUSparkleErrorDomain && [Int(SUError.appcastError.rawValue), Int(SUError.downloadError.rawValue)].contains(error.code)) {
                 usingFallback = true
                 fallbackTask = Task { @MainActor [weak self] in
                     defer { self?.fallbackTask = nil }
@@ -307,19 +308,22 @@ extension UpdateController: SPUUpdaterDelegate {
         }
     }
 
+    private static func isURLTransportError(_ error: NSError) -> Bool {
+        error.domain == NSURLErrorDomain || error.domain == (kCFErrorDomainCFNetwork as String)
+    }
+
     /// Walks `NSUnderlyingErrorKey` because Sparkle wraps URL transport errors inside `SUError.appcastError` / `.downloadError`.
     private static func isOfflineError(_ error: NSError) -> Bool {
         let offlineCodes: Set<Int> = [
             URLError.notConnectedToInternet.rawValue,
             URLError.networkConnectionLost.rawValue,
-            URLError.cannotFindHost.rawValue,
             URLError.dataNotAllowed.rawValue,
             URLError.internationalRoamingOff.rawValue,
         ]
         var current: NSError? = error
         var depth = 0
         while let err = current, depth < 5 {
-            if err.domain == NSURLErrorDomain, offlineCodes.contains(err.code) { return true }
+            if isURLTransportError(err), offlineCodes.contains(err.code) { return true }
             current = err.userInfo[NSUnderlyingErrorKey] as? NSError
             depth += 1
         }

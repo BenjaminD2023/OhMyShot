@@ -102,7 +102,8 @@ struct ShortcutsSettingsView: View {
     }
 
     var body: some View {
-        let groups = Self.groups(hasDestination: !destinations.destinations.isEmpty, hasFormulaPack: hasFormulaPack()) {
+        let hasDestination = destinations.defaultDestination != nil
+        let groups = Self.groups(hasDestination: hasDestination, hasFormulaPack: hasFormulaPack()) {
             KeyboardShortcuts.getShortcut(for: $0.name) != nil
         }
         SettingsPane(alignment: .leading, spacing: 8) {
@@ -131,7 +132,7 @@ struct ShortcutsSettingsView: View {
                 isNew: session.isNew,
                 settings: settings,
                 store: customShortcuts,
-                hasDestination: !destinations.destinations.isEmpty,
+                hasDestination: destinations.defaultDestination != nil,
                 backgrounds: backgrounds,
                 onSaved: { saved, cleared in
                     refreshBackgroundNames()

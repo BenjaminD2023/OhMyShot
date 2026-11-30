@@ -15,11 +15,9 @@ struct CustomCaptureShortcutEditor: View {
     let onSaved: (_ shortcut: CustomCaptureShortcut, _ cleared: [KeyboardShortcuts.Name]) -> Void
     let close: () -> Void
 
-    @State private var initialKey: KeyboardShortcuts.Shortcut?
     @State private var recordedKey: KeyboardShortcuts.Shortcut?
     @State private var backgroundPresets: [SettingsDependencies.Backgrounds.Choice] = []
     @State private var automaticBackgroundID: UUID?
-    @State private var didSave = false
 
     init(
         initial: CustomCaptureShortcut,
@@ -31,7 +29,9 @@ struct CustomCaptureShortcutEditor: View {
         onSaved: @escaping (CustomCaptureShortcut, [KeyboardShortcuts.Name]) -> Void,
         close: @escaping () -> Void
     ) {
-        _draft = State(initialValue: initial)
+        var draft = initial
+        draft.pruneInapplicableOverrides()
+        _draft = State(initialValue: draft)
         self.isNew = isNew
         self.settings = settings
         self.store = store
@@ -40,7 +40,6 @@ struct CustomCaptureShortcutEditor: View {
         self.onSaved = onSaved
         self.close = close
         let currentKey = KeyboardShortcuts.getShortcut(for: initial.keyboardShortcutName)
-        _initialKey = State(initialValue: currentKey)
         _recordedKey = State(initialValue: currentKey)
     }
 
@@ -85,11 +84,8 @@ struct CustomCaptureShortcutEditor: View {
         .onChange(of: draft.mode) { _, _ in
             draft.pruneInapplicableOverrides()
         }
-        .onChange(of: draft.afterCapture.annotate) { _, newValue in
-            if newValue == .inPlace { draft.capture.freezeScreen = nil }
-        }
-        .onDisappear {
-            if !didSave { restoreKeyOnCancel() }
+        .onChange(of: draft.afterCapture.annotate) { _, _ in
+            draft.pruneInapplicableOverrides()
         }
     }
 
@@ -103,11 +99,9 @@ struct CustomCaptureShortcutEditor: View {
         }
         EditorRow(Text("Shortcut", bundle: .module), fills: false) {
             VStack(alignment: .leading, spacing: 4) {
-                KeyboardShortcuts.Recorder(for: draft.keyboardShortcutName) { keys in
-                    recordedKey = keys
-                }
-                .keyboardShortcutsConflictPolicy(.init(menuItem: .warn))
-                .accessibilityLabel(Text("Shortcut", bundle: .module))
+                KeyboardShortcuts.Recorder(shortcut: $recordedKey)
+                    .keyboardShortcutsConflictPolicy(.init(menuItem: .warn))
+                    .accessibilityLabel(Text("Shortcut", bundle: .module))
                 if let conflictMessage = pendingConflictMessage {
                     Text(conflictMessage)
                         .font(.callout)
@@ -138,10 +132,7 @@ struct CustomCaptureShortcutEditor: View {
             }
             .disabled(!draft.hasOverrides)
             Spacer()
-            Button(role: .cancel) {
-                restoreKeyOnCancel()
-                close()
-            } label: {
+            Button(role: .cancel, action: close) {
                 Text("Cancel", bundle: .module)
             }
             .keyboardShortcut(.cancelAction)
@@ -165,22 +156,17 @@ struct CustomCaptureShortcutEditor: View {
         return String(localized: "Will replace the shortcut for \(list) when saved.", bundle: .module)
     }
 
-    private func restoreKeyOnCancel() {
-        KeyboardShortcuts.setShortcut(initialKey, for: draft.keyboardShortcutName)
-    }
-
     private func save() {
         var finalized = draft
         finalized.name = finalized.name.trimmingCharacters(in: .whitespacesAndNewlines)
         finalized.pruneInapplicableOverrides()
-        didSave = true
-        store.save(finalized)
-        let currentKey = KeyboardShortcuts.getShortcut(for: finalized.keyboardShortcutName)
         let cleared = HotkeyCenter.clearOtherAssignments(
-            of: currentKey,
+            of: recordedKey,
             keeping: finalized.keyboardShortcutName,
             among: HotkeyCenter.allShortcutNames(customShortcuts: store.shortcuts)
         )
+        KeyboardShortcuts.setShortcut(recordedKey, for: finalized.keyboardShortcutName)
+        store.save(finalized)
         onSaved(finalized, cleared)
         close()
     }
@@ -204,6 +190,7 @@ private struct CustomShortcutAfterCaptureSection: View {
     }
 
     var body: some View {
+        let options = draft.resolved(with: settings, hasUploadDestination: hasDestination)
         EditorRow(
             Text("Annotate", bundle: .module),
             info: draft.mode.supportsInPlaceAnnotation
@@ -232,7 +219,7 @@ private struct CustomShortcutAfterCaptureSection: View {
                 OptionalBoolPicker(
                     selection: $draft.afterCapture.copy,
                     label: Text("Copy", bundle: .module),
-                    defaultIsOn: suppressesDefaults ? false : settings.copyAfterCapture
+                    defaultIsOn: !suppressesDefaults && settings.copyAfterCapture && !(options.uploads && settings.copyLinkAfterUpload)
                 )
             }
             EditorRow(Text("Save", bundle: .module), fills: false) {
@@ -254,11 +241,31 @@ private struct CustomShortcutAfterCaptureSection: View {
                     OptionalBoolPicker(
                         selection: $draft.afterCapture.upload,
                         label: Text("Upload", bundle: .module),
-                        defaultIsOn: suppressesDefaults ? false : settings.uploadAfterCapture
+                        defaultIsOn: !suppressesDefaults && hasDestination && settings.uploadAfterCapture
                     )
                 }
             }
+            if let warning = outputWarning(options) {
+                Label {
+                    Text(verbatim: warning)
+                        .fixedSize(horizontal: false, vertical: true)
+                } icon: {
+                    Image(systemName: "exclamationmark.triangle")
+                }
+                .font(.callout)
+                .gridCellColumns(2)
+            }
         }
+    }
+
+    private func outputWarning(_ options: ResolvedCaptureOptions) -> String? {
+        if options.explicitlyUploads, !hasDestination {
+            return String(localized: "This shortcut requires an upload destination. Add one in Settings › Sharing or turn off Upload.", bundle: .module)
+        }
+        if !options.copies, !options.saves, !options.uploads, !options.pins, !options.showsQuickAccess, options.annotate == .none {
+            return String(localized: "This shortcut has no output. Turn on an action such as Copy or Save to keep the capture.", bundle: .module)
+        }
+        return nil
     }
 }
 

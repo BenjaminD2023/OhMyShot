@@ -106,18 +106,26 @@ public final class AnnotationSession {
     /// The selected marks, in the order they were selected.
     public private(set) var selection: [Annotation.ID] = []
     /// Whether the document changed since it was last kept, or was never kept: an editor on a picture in no file yet.
-    public internal(set) var hasUnkeptChanges = false {
-        didSet {
-            guard !isUpdatingUnkept else { return }
-            if hasUnkeptChanges {
-                if keptDocument == document { keptDocument = nil }
-            } else {
-                keptDocument = document
-            }
-        }
+    public private(set) var hasUnkeptChanges: Bool
+    @ObservationIgnored private(set) var keptDocument: AnnotationDocument?
+    @ObservationIgnored private(set) var documentRevision: UInt64 = 0
+    private final class UndoSnapshot {
+        let document: AnnotationDocument
+        init(_ document: AnnotationDocument) { self.document = document }
     }
-    @ObservationIgnored private var keptDocument: AnnotationDocument?
-    @ObservationIgnored private var isUpdatingUnkept = false
+    @ObservationIgnored private let undoSnapshots = NSHashTable<UndoSnapshot>.weakObjects()
+
+    /// Pictures a sweep must keep while this editor is open, including those Undo or Redo could restore.
+    public var retainedPictureNames: Set<String> {
+        var names = AnnotationProject.pictureNames(of: document)
+        if undoManager.canUndo || undoManager.canRedo || undoManager.groupingLevel > 0 {
+            for snapshot in undoSnapshots.allObjects { names.formUnion(AnnotationProject.pictureNames(of: snapshot.document)) }
+        }
+        if let start = liveChangeStart { names.formUnion(AnnotationProject.pictureNames(of: start.document)) }
+        if let keptDocument { names.formUnion(AnnotationProject.pictureNames(of: keptDocument)) }
+        if case .picture(let name) = lastBackdrop.fill { names.insert(name) }
+        return names
+    }
     /// What the redaction tool suggests covering, once it has been in hand: under way, in, or failed.
     private var redactionReading = ToolReading<[RedactionSuggestion]>()
     /// The lines of text the highlighter snaps to, once it has been in hand, the same way.
@@ -147,7 +155,7 @@ public final class AnnotationSession {
     @ObservationIgnored private var nextCounterOverrides: [Counter.Numbering: Int] = [:]
     @ObservationIgnored private var settings: [AnnotationTool: ToolSettings]
     @ObservationIgnored private var listeners: [(Event) -> Void] = []
-    @ObservationIgnored private var liveChangeStart: (document: AnnotationDocument, selection: [Annotation.ID], hadUnkeptChanges: Bool)?
+    @ObservationIgnored private var liveChangeStart: (document: AnnotationDocument, selection: [Annotation.ID])?
     /// The background last set, which the next one starts from.
     @ObservationIgnored public private(set) var lastBackdrop: Backdrop
     @ObservationIgnored private let defaults: UserDefaults
@@ -171,7 +179,7 @@ public final class AnnotationSession {
     ///   - tool: the tool to start with, which is then not remembered for the editor; nil starts with the
     ///     editor's last tool.
     ///   - defaults: where the editor remembers its tool, tool settings, background, and canvas lock.
-    public init(image: CGImage, scale: CGFloat, document: AnnotationDocument? = nil, tool startingTool: AnnotationTool? = nil, defaults: UserDefaults = .standard) {
+    public init(image: CGImage, scale: CGFloat, document: AnnotationDocument? = nil, tool startingTool: AnnotationTool? = nil, defaults: UserDefaults = .standard, isKept: Bool = true) {
         base = image
         self.defaults = defaults
         locksCanvas = defaults.bool(forKey: Self.lockCanvasKey)
@@ -191,7 +199,8 @@ public final class AnnotationSession {
             originalScale = safeScale
         }
         self.document = initialDocument
-        keptDocument = initialDocument
+        keptDocument = isKept ? initialDocument : nil
+        hasUnkeptChanges = !isKept
         remembersTool = startingTool == nil
         let stored = defaults.string(forKey: Self.toolKey).flatMap(AnnotationTool.init(rawValue:))
         tool = startingTool ?? stored.flatMap { $0.isPictureMode ? nil : $0 } ?? .arrow
@@ -651,13 +660,34 @@ public final class AnnotationSession {
 
     // MARK: Redaction suggestions
 
-    /// Reads the capture for redaction suggestions, once per session: the first time the redaction tool is
-    /// in hand, so nothing is read for an editor that never covers anything. The reading is the one the
-    /// highlighter's lines come from, so what both need is read once.
+    /// Reads the capture when the redaction tool first needs suggestions. A retry uses the same reading
+    /// as the first scan and the highlighter, so a successful language pass needn't run again.
     public func findRedactionsIfNeeded() {
+        let retained = redactionReading.value ?? []
         beginReading(\.redactionReading, telling: .suggestions) { text, origin in
-            try await text.redactionSuggestions().map { RedactionSuggestion(rect: $0.rect.offsetBy(dx: origin.x, dy: origin.y), label: $0.label) }
+            let scan = try await Self.scanRedactions(in: text, origin: origin, retaining: retained)
+            return (scan.suggestions, scan.isPartial)
         }
+    }
+
+    @concurrent private static func scanRedactions(
+        in text: CaptureReading, origin: CGPoint, retaining retained: [RedactionSuggestion]
+    ) async throws -> RedactionScanResult {
+        var scan = try await text.scanRedactions()
+        scan.suggestions = scan.suggestions.map { RedactionSuggestion(rect: $0.rect.offsetBy(dx: origin.x, dy: origin.y), label: $0.label) }
+        for prior in retained {
+            try Task.checkCancellation()
+            if let index = scan.suggestions.firstIndex(where: {
+                let shared = $0.rect.intersection(prior.rect)
+                let smaller = min($0.rect.width * $0.rect.height, prior.rect.width * prior.rect.height)
+                return $0.rect == prior.rect || (!shared.isNull && shared.width * shared.height > smaller * 0.5)
+            }) {
+                scan.suggestions[index].rect = scan.suggestions[index].rect.union(prior.rect)
+            } else {
+                scan.suggestions.append(prior)
+            }
+        }
+        return scan
     }
 
     /// Begins one tool's reading, unless it is under way or in already, from the reading both tools share.
@@ -666,9 +696,9 @@ public final class AnnotationSession {
     /// when it ends, found or failed.
     private func beginReading<Value>(
         _ path: ReferenceWritableKeyPath<AnnotationSession, ToolReading<Value>>, telling event: Event,
-        _ find: @escaping (CaptureReading, CGPoint) async throws -> Value
+        _ find: @escaping @MainActor (CaptureReading, CGPoint) async throws -> (value: Value, isPartial: Bool)
     ) {
-        guard !self[keyPath: path].hasBegun, let reading = sharedReading() else { return }
+        guard self[keyPath: path].canBegin, let reading = sharedReading() else { return }
         readingsTransform = document.transform
         let task = Task { [weak self] in
             let found = try? await find(reading.text, reading.origin)
@@ -684,8 +714,8 @@ public final class AnnotationSession {
     /// Drops readings still under way, for a canvas that is closing; the next time their tool is in hand
     /// reads again.
     public func cancelReading() {
-        if redactionReading.status == .finding { redactionReading.forget() }
-        if textLineReading.status == .finding { textLineReading.forget() }
+        redactionReading.cancel()
+        textLineReading.cancel()
     }
 
     /// The combined images, which reading sees as part of the capture.
@@ -784,13 +814,16 @@ public final class AnnotationSession {
     /// freely.
     public func findTextLinesIfNeeded() {
         beginReading(\.textLineReading, telling: .textLines) { text, origin in
-            try await text.textLines().filter { !$0.words.isEmpty }.map { $0.offsetBy(dx: origin.x, dy: origin.y) }
+            let lines = try await text.textLines().filter { !$0.words.isEmpty }.map { $0.offsetBy(dx: origin.x, dy: origin.y) }
+            return (lines, false)
         }
     }
 
     /// Where the reading for the tool in hand stands: for the redaction tool's suggestions, or the lines of
     /// text the highlighter snaps to. Tools that read nothing have nothing to tell.
-    var readingStatusForTool: ReadingStatus {
+    var readingStatusForTool: ReadingStatus { readingStatus(for: tool) }
+
+    func readingStatus(for tool: AnnotationTool) -> ReadingStatus {
         switch tool {
         case .redact: redactionReading.status
         case .highlighter: textLineReading.status
@@ -804,8 +837,10 @@ public final class AnnotationSession {
     /// Whether the last reading for the tool in hand failed.
     public var readingFailedForTool: Bool { readingStatusForTool == .failed }
 
-    /// Reads the capture again for the tool in hand, after a reading that failed.
-    public func retryReadingForTool() {
+    /// Reads the capture again for the tool in hand after a failed or incomplete reading.
+    public func retryReadingForTool() { retryReading(for: tool) }
+
+    func retryReading(for tool: AnnotationTool) {
         switch tool {
         case .redact: findRedactionsIfNeeded()
         case .highlighter: findTextLinesIfNeeded()
@@ -850,7 +885,7 @@ public final class AnnotationSession {
     /// Starts a change made over several events, such as a drag: updates until `endLiveChange` become
     /// one undo step.
     public func beginLiveChange() {
-        liveChangeStart = (document, selection, hasUnkeptChanges)
+        liveChangeStart = (document, selection)
     }
 
     /// Shows the document mid-change, without an undo step.
@@ -872,12 +907,6 @@ public final class AnnotationSession {
         guard let start = liveChangeStart else { return }
         liveChangeStart = nil
         set(start.document, selection: start.selection)
-        if !start.hadUnkeptChanges, hasUnkeptChanges {
-            isUpdatingUnkept = true
-            hasUnkeptChanges = false
-            isUpdatingUnkept = false
-            notify(.history)
-        }
     }
 
     /// Ends live-change tracking without reverting the document (e.g., when an inline-edited mark was removed externally).
@@ -889,11 +918,15 @@ public final class AnnotationSession {
 
     /// Marks the current document as kept: the capture file now shows it.
     public func markKept() {
-        keptDocument = document
-        guard hasUnkeptChanges else { return }
-        isUpdatingUnkept = true
-        hasUnkeptChanges = false
-        isUpdatingUnkept = false
+        markKept(document)
+    }
+
+    /// Records what actually reached disk, even if editing continued while it was rendered.
+    public func markKept(_ persistedDocument: AnnotationDocument) {
+        keptDocument = persistedDocument
+        let unkept = document != persistedDocument
+        guard unkept != hasUnkeptChanges else { return }
+        hasUnkeptChanges = unkept
         notify(.history)
     }
 
@@ -903,21 +936,19 @@ public final class AnnotationSession {
         document = newDocument
         selection = newSelection
         if documentChanged {
-            let unkept = keptDocument.map { newDocument != $0 } ?? true
-            if hasUnkeptChanges != unkept {
-                isUpdatingUnkept = true
-                hasUnkeptChanges = unkept
-                isUpdatingUnkept = false
-            }
+            documentRevision &+= 1
+            hasUnkeptChanges = keptDocument != newDocument
             notify(.document)
         }
         if selectionChanged { notify(.selection) }
     }
 
     private func registerUndo(restoring old: AnnotationDocument, selection oldSelection: [Annotation.ID], actionName: String) {
+        let snapshot = UndoSnapshot(old)
+        undoSnapshots.add(snapshot)
         undoManager.registerUndo(withTarget: self) { session in
             let current = (session.document, session.selection)
-            session.set(old, selection: oldSelection)
+            session.set(snapshot.document, selection: oldSelection)
             session.registerUndo(restoring: current.0, selection: current.1, actionName: actionName)
         }
         undoManager.setActionName(actionName)
@@ -1128,6 +1159,7 @@ enum ReadingStatus {
     case resting
     /// Under way.
     case finding
+    case partial
     /// The capture could not be read: it is read again on request, or the next time the tool is in hand.
     case failed
 }
@@ -1141,9 +1173,10 @@ private struct ToolReading<Value> {
         /// Not begun, or forgotten: begun the next time its tool is in hand.
         case idle
         /// Under way, over the combined images it saw.
-        case finding(Task<Void, Never>, over: [Annotation])
+        case finding(Task<Void, Never>, previous: Value?, over: [Annotation])
         /// What it found, over the combined images it saw.
         case found(Value, over: [Annotation])
+        case partial(Value, over: [Annotation])
         /// The capture could not be read.
         case failed
     }
@@ -1152,22 +1185,27 @@ private struct ToolReading<Value> {
 
     /// What it found, once it is in.
     var value: Value? {
-        if case .found(let value, _) = phase { value } else { nil }
+        switch phase {
+        case .finding(_, let previous, _): previous
+        case .found(let value, _), .partial(let value, _): value
+        case .idle, .failed: nil
+        }
     }
 
     var status: ReadingStatus {
         switch phase {
         case .idle, .found: .resting
         case .finding: .finding
+        case .partial: .partial
         case .failed: .failed
         }
     }
 
-    /// Whether it is under way or in, so it is not begun again; one that failed, or was forgotten, is.
-    var hasBegun: Bool {
+    /// Whether the tool needs a first reading or can retry an incomplete or failed one.
+    var canBegin: Bool {
         switch phase {
-        case .finding, .found: true
-        case .idle, .failed: false
+        case .idle, .partial, .failed: true
+        case .finding, .found: false
         }
     }
 
@@ -1175,24 +1213,34 @@ private struct ToolReading<Value> {
     /// moved, or removed describes a picture that is gone.
     var readOver: [Annotation]? {
         switch phase {
-        case .finding(_, let images), .found(_, let images): images
+        case .finding(_, _, let images), .found(_, let images), .partial(_, let images): images
         case .idle, .failed: nil
         }
     }
 
     mutating func begin(_ task: Task<Void, Never>, over images: [Annotation]) {
-        phase = .finding(task, over: images)
+        phase = .finding(task, previous: value, over: images)
     }
 
     /// Lands what the reading under way found, or nil when it failed.
-    mutating func finish(with found: Value?) {
-        guard case .finding(_, let images) = phase else { return }
-        phase = found.map { .found($0, over: images) } ?? .failed
+    mutating func finish(with found: (value: Value, isPartial: Bool)?) {
+        guard case .finding(_, let previous, let images) = phase else { return }
+        if let found {
+            phase = found.isPartial ? .partial(found.value, over: images) : .found(found.value, over: images)
+        } else {
+            phase = previous.map { .partial($0, over: images) } ?? .failed
+        }
+    }
+
+    mutating func cancel() {
+        guard case .finding(let task, let previous, let images) = phase else { return }
+        task.cancel()
+        phase = previous.map { .partial($0, over: images) } ?? .idle
     }
 
     /// Lets go of it, stopping it first when it is under way.
     mutating func forget() {
-        if case .finding(let task, _) = phase { task.cancel() }
+        cancel()
         phase = .idle
     }
 }

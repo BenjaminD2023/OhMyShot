@@ -35,6 +35,40 @@
         }
       }
     },
+    "%@" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@"
+          }
+        }
+      }
+    },
     "%@ couldn’t read it, so this Mac’s reading was copied: %@" : {
       "localizations" : {
         "en" : {
@@ -139,6 +173,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ 提供的位址會在開啟時刪除檔案。它會在你的瀏覽器中打開，且此上傳項目會從列表中移除。"
+          }
+        }
+      }
+    },
+    "%@ stopped before the end of the text. Using this Mac’s reading instead." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ se detuvo antes del final del texto. Se usará la lectura de este Mac en su lugar."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ s’est arrêté avant la fin du texte. La lecture de ce Mac est utilisée à la place."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@がテキストの途中で停止しました。代わりにこのMacの読み取り結果を使用します。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 在文本结束前停止了，已改用这台 Mac 的识别结果。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 在文字結束前停止了，已改用這台 Mac 的辨識結果。"
           }
         }
       }
@@ -2363,6 +2431,7 @@
       }
     },
     "Command: %@\n\nAllowing this lets every script and command-line tool that uses open or osascript take screenshots and open files in OhMyShot. You can remove this later in Settings › Automation." : {
+      "extractionState" : "stale",
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -2397,6 +2466,7 @@
       }
     },
     "Command: %@\n\nIt will be able to take screenshots and open files in OhMyShot. You can remove its access later in Settings › Automation." : {
+      "extractionState" : "stale",
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -2426,6 +2496,74 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "指令：%@\n\n它將能夠截圖並在 OhMyShot 中打開檔案。你之後可以在「設定」›「自動化」中移除其權限。"
+          }
+        }
+      }
+    },
+    "Command: %@\n\nIt will be able to take screenshots, open files in OhMyShot, and upload captures to your configured storage. You can remove its access later in Settings › Automation." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Comando: %@\n\nPodrá hacer capturas de pantalla, abrir archivos en OhMyShot y subir capturas a tu almacenamiento configurado. Puedes retirar su acceso más tarde en Ajustes › Automatización."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Commande : %@\n\nElle pourra prendre des captures d’écran, ouvrir des fichiers dans OhMyShot et téléverser des captures vers votre stockage configuré. Vous pourrez retirer son accès plus tard dans Réglages › Automatisation."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "コマンド：%@\n\nスクリーンショットの撮影、OhMyShotでのファイルの開封、設定済みストレージへのアップロードが可能になります。あとで「設定」›「自動化」でアクセスを取り消せます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "命令：%@\n\n它将可以截屏、在 OhMyShot 中打开文件，并将截图上传到你已配置的存储。你之后可以在“设置 › 自动化”中移除其权限。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "指令：%@\n\n它將可截圖、在 OhMyShot 中開啟檔案，並將擷取內容上傳到你已設定的儲存空間。你之後可在「設定」›「自動化」中移除其權限。"
+          }
+        }
+      }
+    },
+    "Command: %@\n\nThis approves all command-line tools and scripts, not just this request. They can take screenshots, open files in OhMyShot, and upload captures to your configured storage. You can remove this access later in Settings › Automation." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Comando: %@\n\nEsto aprueba todas las herramientas de línea de comandos y scripts, no solo esta solicitud. Podrán hacer capturas de pantalla, abrir archivos en OhMyShot y subir capturas a tu almacenamiento configurado. Puedes retirar este acceso más tarde en Ajustes › Automatización."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Commande : %@\n\nCela autorise tous les outils en ligne de commande et scripts, pas seulement cette requête. Ils pourront prendre des captures d’écran, ouvrir des fichiers dans OhMyShot et téléverser des captures vers votre stockage configuré. Vous pourrez retirer cet accès plus tard dans Réglages › Automatisation."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "コマンド：%@\n\nこのリクエストだけでなく、すべてのコマンドラインツールとスクリプトを許可します。スクリーンショットの撮影、OhMyShotでのファイルの開封、設定済みストレージへのアップロードが可能になります。あとで「設定」›「自動化」で取り消せます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "命令：%@\n\n这会授权所有命令行工具和脚本，而不仅仅是这一次请求。它们可以截屏、在 OhMyShot 中打开文件，并将截图上传到你已配置的存储。你之后可以在“设置 › 自动化”中移除此权限。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "指令：%@\n\n這會授權所有命令列工具和腳本，而不僅僅是這次請求。它們可截圖、在 OhMyShot 中開啟檔案，並將擷取內容上傳到你已設定的儲存空間。你之後可在「設定」›「自動化」中移除此權限。"
           }
         }
       }
@@ -2736,6 +2874,80 @@
         }
       }
     },
+    "Couldn’t open %lld of %lld shared pictures." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Couldn’t open %1$lld of %2$lld shared pictures."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudieron abrir %1$lld de %2$lld imágenes compartidas."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible d’ouvrir %1$lld des %2$lld images partagées."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "共有された%2$lld枚の画像のうち%1$lld枚を開けませんでした。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法打开 %2$lld 张共享图片中的 %1$lld 张。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法開啟 %2$lld 張共享圖片中的 %1$lld 張。"
+          }
+        }
+      }
+    },
+    "Couldn’t reopen OhMyShot" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo volver a abrir OhMyShot"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible de rouvrir OhMyShot"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OhMyShotを再起動できませんでした"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法重新打开 OhMyShot"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法重新開啟 OhMyShot"
+          }
+        }
+      }
+    },
     "Cover the desktop icons with the wallpaper, or show them again. Windows stay above." : {
       "localizations" : {
         "es" : {
@@ -2766,6 +2978,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "用桌面背景覆蓋桌面圖像，或重新顯示它們。視窗仍會在上方。"
+          }
+        }
+      }
+    },
+    "Custom Capture Shortcut" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Atajo de captura personalizado"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Raccourci de capture personnalisé"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "カスタムキャプチャショートカット"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自定义截图快捷键"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自訂擷取快速鍵"
           }
         }
       }
@@ -3117,6 +3363,7 @@
       }
     },
     "Drag over a formula on screen to copy it as LaTeX. The LaTeX is passed to the next action. Needs the Math Formulas model pack." : {
+      "extractionState" : "stale",
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -3248,6 +3495,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "螢幕畫筆"
+          }
+        }
+      }
+    },
+    "Draw on Screen isn’t included in single-window recordings. Record an area or display to include your drawing." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dibujar en pantalla no se incluye en las grabaciones de una sola ventana. Graba un área o una pantalla para incluir tus dibujos."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dessiner à l’écran n’est pas inclus dans les enregistrements d’une seule fenêtre. Enregistrez une zone ou un écran pour inclure votre dessin."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "単一ウインドウの録画には「画面に描画」が含まれません。描画を含めるには、範囲またはディスプレイを録画してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "单窗口录制不会包含屏幕涂鸦。请录制区域或整个屏幕以保留涂鸦内容。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "單一視窗錄影不會包含螢幕塗鴉。請錄製區域或整個螢幕以保留塗鴉內容。"
           }
         }
       }
@@ -5037,6 +5318,40 @@
         }
       }
     },
+    "More than one custom capture shortcut has that name. Use its ID instead." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hay más de un atajo de captura personalizado con ese nombre. Usa su ID en su lugar."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Plusieurs raccourcis de capture personnalisés portent ce nom. Utilisez plutôt son identifiant."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "その名前のカスタムキャプチャショートカットが複数あります。代わりにIDを指定してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "存在多个同名的自定义截图快捷键，请改用其 ID。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有多個同名的自訂擷取快速鍵，請改用其 ID。"
+          }
+        }
+      }
+    },
     "Move to Trash" : {
       "localizations" : {
         "es" : {
@@ -5648,6 +5963,74 @@
         }
       }
     },
+    "OhMyShot couldn’t identify the app or tool that sent this URL." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OhMyShot no pudo identificar la app o herramienta que envió esta URL."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OhMyShot n’a pas pu identifier l’app ou l’outil qui a envoyé cette URL."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OhMyShotはこのURLを送信したアプリまたはツールを特定できませんでした。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OhMyShot 无法识别发送此 URL 的应用或工具。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OhMyShot 無法識別傳送此 URL 的 App 或工具。"
+          }
+        }
+      }
+    },
+    "OhMyShot is still running. Quit and reopen it manually to apply the change." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OhMyShot sigue en ejecución. Sal y vuelve a abrirla manualmente para aplicar el cambio."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OhMyShot est toujours ouvert. Quittez-le et rouvrez-le manuellement pour appliquer la modification."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OhMyShotは引き続き実行中です。変更を適用するには手動で終了して開き直してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OhMyShot 仍在运行。请手动退出并重新打开以应用更改。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OhMyShot 仍在執行。請手動結束並重新開啟以套用變更。"
+          }
+        }
+      }
+    },
     "OhMyShot needs Screen Recording permission. Turn it on in System Settings › Privacy & Security, then try again." : {
       "localizations" : {
         "es" : {
@@ -5712,6 +6095,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "打開"
+          }
+        }
+      }
+    },
+    "Open All-In-One to choose what to capture and what to do with it." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abre Todo en uno para elegir qué capturar y qué hacer con ello."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ouvrez Tout-en-un pour choisir quoi capturer et quoi en faire."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "オールインワンを開いて、キャプチャ対象とその後の操作を選択します。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开多合一以选择要截取的内容和后续操作。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開啟多合一以選擇要擷取的內容與後續操作。"
           }
         }
       }
@@ -6500,6 +6917,74 @@
         }
       }
     },
+    "Read a formula in an image on this Mac and return raw LaTeX. Nothing is copied. Needs the Math Formulas model pack." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lee una fórmula en una imagen en este Mac y devuelve LaTeX sin formato. No copia nada. Requiere el paquete de modelos de Fórmulas matemáticas."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lit une formule dans une image sur ce Mac et renvoie du LaTeX brut. Rien n’est copié. Nécessite le pack de modèles Formules mathématiques."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このMac上で画像内の数式を読み取り、生のLaTeXを返します。クリップボードにはコピーしません。数式モデルパックが必要です。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在这台 Mac 上识别图片中的公式并返回原始 LaTeX，不会复制到剪贴板。需要“数学公式”模型包。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在這台 Mac 上辨識圖片中的公式並回傳原始 LaTeX，不會複製到剪貼簿。需要「數學公式」模型包。"
+          }
+        }
+      }
+    },
+    "Read a formula on screen. The next action receives raw LaTeX; the clipboard uses the formula delimiters in Settings. Needs the Math Formulas model pack." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lee una fórmula en la pantalla. La siguiente acción recibe LaTeX sin formato; el portapapeles usa los delimitadores de fórmula de Ajustes. Requiere el paquete de modelos de Fórmulas matemáticas."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lit une formule à l’écran. L’action suivante reçoit du LaTeX brut ; le presse-papiers utilise les délimiteurs de formule des Réglages. Nécessite le pack de modèles Formules mathématiques."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "画面上の数式を読み取ります。次のアクションには生のLaTeXが渡され、クリップボードには「設定」の数式区切り記号が使われます。数式モデルパックが必要です。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "识别屏幕上的公式。下一步操作会收到原始 LaTeX，剪贴板则使用“设置”中的公式定界符。需要“数学公式”模型包。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "辨識螢幕上的公式。下一步動作會收到原始 LaTeX，剪貼簿則使用「設定」中的公式定界符。需要「數學公式」模型包。"
+          }
+        }
+      }
+    },
     "Read by %@" : {
       "localizations" : {
         "es" : {
@@ -6535,6 +7020,7 @@
       }
     },
     "Read the formula in an image on this Mac as LaTeX, as Capture Formula reads the screen. Nothing is copied. Needs the Math Formulas model pack." : {
+      "extractionState" : "stale",
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -7439,6 +7925,40 @@
         }
       }
     },
+    "Recording stopped before the first frame. No recording was saved." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La grabación se detuvo antes del primer fotograma. No se guardó ninguna grabación."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’enregistrement s’est arrêté avant la première image. Aucun enregistrement n’a été enregistré."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最初のフレームの前に録画が停止しました。録画は保存されていません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "录制在捕获第一帧前就停止了，未保存任何录制文件。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "錄影在擷取第一影格前即停止，未儲存任何錄影檔案。"
+          }
+        }
+      }
+    },
     "Recording stopped." : {
       "localizations" : {
         "es" : {
@@ -8052,6 +8572,108 @@
         }
       }
     },
+    "Run ${shortcut}" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ejecutar ${shortcut}"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exécuter ${shortcut}"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "${shortcut}を実行"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "运行 ${shortcut}"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "執行 ${shortcut}"
+          }
+        }
+      }
+    },
+    "Run Custom Capture Shortcut" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ejecutar atajo de captura personalizado"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exécuter un raccourci de capture personnalisé"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "カスタムキャプチャショートカットを実行"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "运行自定义截图快捷键"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "執行自訂擷取快速鍵"
+          }
+        }
+      }
+    },
+    "Run a capture preset saved in OhMyShot’s Settings › Shortcuts." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ejecuta un ajuste preestablecido de captura guardado en Ajustes › Atajos de OhMyShot."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exécute un préréglage de capture enregistré dans Réglages › Raccourcis d’OhMyShot."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OhMyShotの「設定」›「ショートカット」に保存されたキャプチャプリセットを実行します。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "运行保存在 OhMyShot“设置 › 快捷键”中的截图预设。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "執行儲存在 OhMyShot「設定」›「快速鍵」中的擷取預設。"
+          }
+        }
+      }
+    },
     "Save" : {
       "localizations" : {
         "es" : {
@@ -8354,6 +8976,120 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "螢幕區域"
+          }
+        }
+      }
+    },
+    "Screen sharing stopped at %@. OhMyShot kept the unfinished recording and will try again next time it starts.\n\n%@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Screen sharing stopped at %1$@. OhMyShot kept the unfinished recording and will try again next time it starts.\n\n%2$@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La compartición de pantalla se detuvo en %1$@. OhMyShot conservó la grabación sin terminar y volverá a intentarlo la próxima vez que se inicie.\n\n%2$@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le partage d’écran s’est arrêté à %1$@. OhMyShot a conservé l’enregistrement inachevé et réessaiera au prochain démarrage.\n\n%2$@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "画面共有が%1$@で停止しました。OhMyShotは未完了の録画を保持しており、次回起動時に再試行します。\n\n%2$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "屏幕共享在 %1$@ 停止了。OhMyShot 已保留未完成的录制，并将在下次启动时重试。\n\n%2$@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "螢幕共享在 %1$@ 停止了。OhMyShot 已保留未完成的錄影，並將在下次啟動時重試。\n\n%2$@"
+          }
+        }
+      }
+    },
+    "Screen sharing stopped at %@. The recording up to %@ was kept.\n\n%@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Screen sharing stopped at %1$@. The recording up to %2$@ was kept.\n\n%3$@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La compartición de pantalla se detuvo en %1$@. Se conservó la grabación hasta %2$@.\n\n%3$@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le partage d’écran s’est arrêté à %1$@. L’enregistrement jusqu’à %2$@ a été conservé.\n\n%3$@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "画面共有が%1$@で停止しました。%2$@までの録画が保持されました。\n\n%3$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "屏幕共享在 %1$@ 停止了，已保留截至 %2$@ 的录制内容。\n\n%3$@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "螢幕共享在 %1$@ 停止了，已保留截至 %2$@ 的錄影內容。\n\n%3$@"
+          }
+        }
+      }
+    },
+    "Screen sharing stopped before the first frame. No recording was saved.\n\n%@" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La compartición de pantalla se detuvo antes del primer fotograma. No se guardó ninguna grabación.\n\n%@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le partage d’écran s’est arrêté avant la première image. Aucun enregistrement n’a été enregistré.\n\n%@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最初のフレームの前に画面共有が停止しました。録画は保存されていません。\n\n%@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "屏幕共享在捕获第一帧前就停止了，未保存任何录制文件。\n\n%@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "螢幕共享在擷取第一影格前即停止，未儲存任何錄影檔案。\n\n%@"
           }
         }
       }
@@ -9277,6 +10013,74 @@
         }
       }
     },
+    "That custom capture shortcut wasn’t found." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se encontró ese atajo de captura personalizado."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce raccourci de capture personnalisé est introuvable."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "そのカスタムキャプチャショートカットは見つかりませんでした。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未找到该自定义截图快捷键。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "找不到該自訂擷取快速鍵。"
+          }
+        }
+      }
+    },
+    "That destination was removed or changed. Choose Upload again to pick another." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ese destino se eliminó o cambió. Elige Subir de nuevo para seleccionar otro."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cette destination a été supprimée ou modifiée. Choisissez à nouveau Téléverser pour en sélectionner une autre."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "そのアップロード先は削除または変更されました。もう一度「アップロード」を選んで別の先を指定してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "该上传目标已被移除或更改。请再次选择“上传”以挑选其他目标。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "該上傳目的地已被移除或變更。請再次選擇「上傳」以挑選其他目的地。"
+          }
+        }
+      }
+    },
     "That destination was removed, so the file can’t be deleted from here." : {
       "localizations" : {
         "es" : {
@@ -9312,6 +10116,7 @@
       }
     },
     "That destination was removed. Choose Upload again to pick another." : {
+      "extractionState" : "stale",
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -9481,6 +10286,40 @@
         }
       }
     },
+    "The capture’s export settings couldn’t be saved for the next launch." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudieron guardar los ajustes de exportación de la captura para el próximo inicio."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les réglages d’exportation de la capture n’ont pas pu être enregistrés pour le prochain lancement."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "次回起動時用にこのキャプチャの書き出し設定を保存できませんでした。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法保存此截图的导出设置以供下次启动使用。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法儲存此擷取項目的輸出設定以供下次啟動使用。"
+          }
+        }
+      }
+    },
     "The current recording will be permanently discarded." : {
       "localizations" : {
         "es" : {
@@ -9511,6 +10350,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "目前的錄製內容將被永久捨棄。"
+          }
+        }
+      }
+    },
+    "The deletion link couldn’t be opened. The upload is still in the list." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo abrir el enlace de eliminación. La subida sigue en la lista."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible d’ouvrir le lien de suppression. Le téléversement reste dans la liste."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "削除リンクを開けませんでした。アップロードは一覧に残っています。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法打开删除链接，该上传记录仍保留在列表中。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法開啟刪除連結，該上傳記錄仍保留在列表中。"
           }
         }
       }
@@ -9787,6 +10660,40 @@
         }
       }
     },
+    "The saved deletion link isn’t a valid web address. No link was opened." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El enlace de eliminación guardado no es una dirección web válida. No se abrió ningún enlace."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le lien de suppression enregistré n’est pas une adresse web valide. Aucun lien n’a été ouvert."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保存されている削除リンクは有効なWebアドレスではありません。リンクは開きませんでした。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保存的删除链接不是有效的网址，未打开任何链接。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "儲存的刪除連結不是有效的網址，未開啟任何連結。"
+          }
+        }
+      }
+    },
     "The saved marks couldn’t be opened." : {
       "localizations" : {
         "es" : {
@@ -9855,6 +10762,108 @@
         }
       }
     },
+    "This custom capture shortcut no longer exists. Choose another one in Shortcuts." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este atajo de captura personalizado ya no existe. Elige otro en Atajos."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce raccourci de capture personnalisé n’existe plus. Choisissez-en un autre dans Raccourcis."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このカスタムキャプチャショートカットは存在しません。ショートカットAppで別のものを選択してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此自定义截图快捷键已不存在，请在“快捷指令”中重新选择。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此自訂擷取快速鍵已不存在，請在「捷徑」中重新選擇。"
+          }
+        }
+      }
+    },
+    "This destination now points to different storage. No file was deleted." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este destino ahora apunta a otro almacenamiento. No se eliminó ningún archivo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cette destination pointe désormais vers un autre stockage. Aucun fichier n’a été supprimé."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このアップロード先は現在別のストレージを指しています。ファイルは削除されませんでした。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此目标当前指向不同的存储位置，未删除任何文件。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此目的地目前已指向不同的儲存空間，未刪除任何檔案。"
+          }
+        }
+      }
+    },
+    "This older upload didn’t record its storage location. Delete the file directly from the original storage." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta subida anterior no registró su ubicación de almacenamiento. Elimina el archivo directamente desde el almacenamiento original."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cet ancien téléversement n’a pas enregistré son emplacement de stockage. Supprimez le fichier directement depuis le stockage d’origine."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この以前のアップロードには保存先の場所が記録されていません。元のストレージからファイルを直接削除してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此较早的上传未记录存储位置，请直接前往原存储删除该文件。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此較早的上傳未記錄儲存位置，請直接前往原儲存空間刪除該檔案。"
+          }
+        }
+      }
+    },
     "This update includes improvements and fixes." : {
       "localizations" : {
         "es" : {
@@ -9885,6 +10894,74 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "此更新包含體驗改進與問題修正。"
+          }
+        }
+      }
+    },
+    "This upload has no deletion link. Delete the file directly from the original storage." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta subida no tiene enlace de eliminación. Elimina el archivo directamente desde el almacenamiento original."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce téléversement ne dispose d’aucun lien de suppression. Supprimez le fichier directement depuis le stockage d’origine."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このアップロードには削除リンクがありません。元のストレージからファイルを直接削除してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此上传没有删除链接，请直接前往原存储删除该文件。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此上傳沒有刪除連結，請直接前往原儲存空間刪除該檔案。"
+          }
+        }
+      }
+    },
+    "This upload is no longer in the list." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta subida ya no está en la lista."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce téléversement ne figure plus dans la liste."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このアップロードは一覧にありません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "该上传已不在列表中。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "該上傳已不在列表中。"
           }
         }
       }

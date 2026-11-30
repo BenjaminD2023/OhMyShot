@@ -9,7 +9,7 @@ import ScreenCaptureKit
 ///
 /// What is recorded comes ready-made as a content filter (the app's composition root knows the displays,
 /// the windows to leave out, and the ones to keep in); this only runs the stream. Frames arrive only when
-/// something on screen changed, in 4:2:0 (what the encoder takes without converting), on one serial queue
+/// something on screen changed, in 4:2:0 or, for native click circles, BGRA, on one serial queue
 /// that the writer runs on as well.
 @MainActor
 public final class ScreenRecorder {
@@ -97,6 +97,7 @@ public final class ScreenRecorder {
     private var pausedFor: Duration = .zero
     private var pausedSince: ContinuousClock.Instant?
     private var pendingWriterFailure: RecordingWriter.Failure?
+    private(set) var pendingStreamInterruption: (any Error)?
 
     public init(_ request: Request) throws {
         self.target = .request(request)
@@ -120,6 +121,11 @@ public final class ScreenRecorder {
         return pendingWriterFailure
     }
 
+    public func takePendingStreamInterruption() -> (any Error)? {
+        defer { pendingStreamInterruption = nil }
+        return pendingStreamInterruption
+    }
+
     /// The stream's settings for a request.
     static func configuration(for request: Request) -> SCStreamConfiguration {
         let configuration = SCStreamConfiguration()
@@ -127,7 +133,7 @@ public final class ScreenRecorder {
         configuration.height = request.format.height
         if let rect = request.sourceRect { configuration.sourceRect = rect }
         configuration.minimumFrameInterval = request.format.frameInterval
-        configuration.pixelFormat = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+        configuration.pixelFormat = request.showsClicks ? kCVPixelFormatType_32BGRA : kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
         configuration.colorSpaceName = CGColorSpace.sRGB
         configuration.captureDynamicRange = .SDR
         // Room for a few frames while the encoder catches up; more only holds more of the screen in memory.
@@ -151,8 +157,8 @@ public final class ScreenRecorder {
     /// Starts recording. Throws when the stream cannot start; nothing is left behind then.
     public func start() async throws {
         let request = self.request
-        try await start {
-            let stream = SCStream(filter: request.filter, configuration: Self.configuration(for: request), delegate: self.output)
+        try await start { delegate in
+            let stream = SCStream(filter: request.filter, configuration: Self.configuration(for: request), delegate: delegate)
             try stream.addStreamOutput(self.output, type: .screen, sampleHandlerQueue: self.queue)
             if request.audio.system { try stream.addStreamOutput(self.output, type: .audio, sampleHandlerQueue: self.queue) }
             if request.audio.microphone != nil { try stream.addStreamOutput(self.output, type: .microphone, sampleHandlerQueue: self.queue) }
@@ -161,7 +167,7 @@ public final class ScreenRecorder {
         }
     }
 
-    func start(beginCapture: () async throws -> Void) async throws {
+    func start(beginCapture: (any SCStreamDelegate) async throws -> Void) async throws {
         guard state == .idle else { return }
         output.onStop = { [weak self] error in
             Task { @MainActor in self?.streamStopped(error) }
@@ -175,9 +181,10 @@ public final class ScreenRecorder {
             }
         )
         do {
-            try await beginCapture()
+            try await beginCapture(output)
         } catch {
             pendingWriterFailure = nil
+            pendingStreamInterruption = nil
             await writer.cancel()
             throw error
         }
@@ -269,6 +276,10 @@ public final class ScreenRecorder {
     // MARK: Private
 
     private func streamStopped(_ error: any Error) {
+        if state == .idle {
+            pendingStreamInterruption = error
+            return
+        }
         guard state == .recording || state == .paused else { return }
         Log.recording.error("The recording stream stopped: \(String(describing: error), privacy: .public)")
         stream = nil
@@ -289,6 +300,7 @@ public final class ScreenRecorder {
 
     private func release() {
         pendingWriterFailure = nil
+        pendingStreamInterruption = nil
         leases.removeAll()
         if let activity { ProcessInfo.processInfo.endActivity(activity) }
         activity = nil

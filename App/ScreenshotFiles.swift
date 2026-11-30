@@ -15,14 +15,16 @@ import UniformTypeIdentifiers
 final class ScreenshotFiles {
     private let settings: SettingsStore
     private let history: HistoryStore
+    private let captureProfile: (HistoryItem) -> OutputProfile?
     /// When converted copies too old to want were last cleared: at launch, then about hourly while copies are made.
     private var lastSweep = Date.now
     /// A recording's file in the history was just put on the clipboard, which refers to the file and holds nothing else.
     var recordingCopied: ((UUID) -> Void)?
 
-    init(settings: SettingsStore, history: HistoryStore) {
+    init(settings: SettingsStore, history: HistoryStore, captureProfile: @escaping (HistoryItem) -> OutputProfile? = { _ in nil }) {
         self.settings = settings
         self.history = history
+        self.captureProfile = captureProfile
     }
 
     /// Clears converted copies nobody can still want, off the main actor, at most once an hour: the app may run for weeks.
@@ -51,15 +53,18 @@ final class ScreenshotFiles {
     /// for a full-screen capture (Docs/perf.md › Main-thread work after a capture). Nothing to do while Settings leave
     /// captures as they are.
     func prepareHandOver(_ url: URL, scale: Double?, output overrideOutput: ScreenshotOutput? = nil) {
-        let output = overrideOutput ?? output
-        guard !output.isUnchanged, ExportedFiles.isPicture(url) else { return }
-        // A copy is made for every capture now, dragged or not: the old ones go as they do after a drag.
+        let output = overrideOutput ?? history.item(forFileAt: url).flatMap(captureProfile)?.output ?? output
+        let converts = !output.isUnchanged && ExportedFiles.isPicture(url)
         sweepConvertedCopies()
         Task(priority: .utility) {
             do {
-                _ = try await ExportedFiles.fileOffMain(for: url, pixelsPerPoint: scale, output: output)
+                if converts {
+                    _ = try await ExportedFiles.fileOffMain(for: url, pixelsPerPoint: scale, output: output)
+                } else {
+                    _ = try await ExportedFiles.stagedCopyOffMain(of: url)
+                }
             } catch {
-                Log.capture.notice("Converting \(url.lastPathComponent, privacy: .private) ahead of a drag failed: \(Log.kind(of: error), privacy: .public), \(error.localizedDescription, privacy: .private)")
+                Log.capture.notice("Staging \(url.lastPathComponent, privacy: .private) ahead of a drag failed: \(Log.kind(of: error), privacy: .public), \(error.localizedDescription, privacy: .private)")
             }
         }
     }
@@ -67,10 +72,26 @@ final class ScreenshotFiles {
     /// `fileToHandOver` for several captures at once (History's Copy), converted off the main actor: every file, or why
     /// one of them could not be made, and then none.
     func filesToHandOver(_ captures: [(url: URL, scale: Double?)]) async -> Result<[URL], ExportFailure> {
-        let output = output
-        guard !output.isUnchanged else { return .success(captures.map(\.url)) }
         defer { sweepConvertedCopies() }
-        return Self.logged(await ExportedFiles.handOver(captures.map { ($0.url, $0.scale) }, output: output, in: ExportedFiles.standardFolder), "Converting captures", captures.map(\.url.lastPathComponent).joined(separator: ", "))
+        let inputs = captures.map { capture in
+            (capture.url, capture.scale, history.item(forFileAt: capture.url).flatMap(captureProfile)?.output ?? output)
+        }
+        let result = await Self.stagedHandovers(inputs)
+        return Self.logged(result, "Converting captures", captures.map(\.url.lastPathComponent).joined(separator: ", "))
+    }
+
+    @concurrent private nonisolated static func stagedHandovers(_ captures: [(URL, Double?, ScreenshotOutput)]) async -> Result<[URL], ExportFailure> {
+        Result {
+            try captures.map { url, scale, output in
+                try Task.checkCancellation()
+                return try stagedHandover(url, scale: scale, output: output)
+            }
+        }.mapError { .converting($0) }
+    }
+
+    private nonisolated static func stagedHandover(_ url: URL, scale: Double?, output: ScreenshotOutput) throws -> URL {
+        let export = try ExportedFiles.file(for: url, pixelsPerPoint: scale, output: output)
+        return export == url ? try ExportedFiles.stagedCopy(of: export) : export
     }
 
     /// A picture in memory, and the extended-range copy of it when the capture has one.
@@ -190,7 +211,8 @@ final class ScreenshotFiles {
         output overrideOutput: ScreenshotOutput? = nil
     ) async -> SaveOutcome {
         let entry = entry ?? history.item(forFileAt: url)
-        return await save(.file(url, picture), entry: entry, scale: scale ?? entry?.pixelsPerPoint, asks: asks, output: overrideOutput)
+        return await save(.file(url, picture), entry: entry, scale: scale ?? entry?.pixelsPerPoint, asks: asks,
+                          output: overrideOutput ?? entry.flatMap(captureProfile)?.output)
     }
 
     /// The same for a picture that has no file of its own.
@@ -201,44 +223,52 @@ final class ScreenshotFiles {
     private func save(
         _ source: Source, entry: HistoryItem?, scale: Double?, asks: Bool, output overrideOutput: ScreenshotOutput? = nil
     ) async -> SaveOutcome {
+        guard !Task.isCancelled else { return .cancelled }
         let output = overrideOutput ?? output
         // A capture left as it is, a PNG, is copied: what the history holds is what is saved.
         let copied: URL? = if case .file(let url, _) = source, output.isUnchanged { url } else { nil }
         let fileExtension = copied?.pathExtension ?? output.format.fileExtension
         let directory = settings.exportDirectory
         let offered = offeredName(for: entry, fileURL: source.fileURL)
-        var name = offered.text
-        if asks && settings.asksForFileName {
-            guard let typed = await FileNamePrompt.ask(offering: name, fileExtension: fileExtension, folder: Self.folderName(directory)) else {
-                gaveUp(offered)
-                return Self.logged(.cancelled, "Saving")
-            }
-            name = typed
+        guard let name = await saveName(offering: offered.text, asks: asks, fileExtension: fileExtension, directory: directory) else {
+            gaveUp(offered)
+            return Self.logged(.cancelled, "Saving")
         }
-        didName(name, offered: offered)
+        guard !Task.isCancelled else { gaveUp(offered); return .cancelled }
         let encodedData: Data?
-        if copied == nil {
-            do {
-                encodedData = try await Self.encoded(source, scale: scale, output: output).data
-            } catch {
-                gaveUp(offered)
-                return Self.logged(.failed(.converting(error)), "Saving")
-            }
-        } else {
-            encodedData = nil
+        do {
+            encodedData = copied == nil ? try await Self.encoded(source, scale: scale, output: output).data : nil
+        } catch {
+            gaveUp(offered)
+            if Task.isCancelled { return .cancelled }
+            return Self.logged(.failed(.converting(error)), "Saving")
         }
         let outcome = await SaveOutcome.saving(into: directory) {
-            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            let destination = ImageExporter.availableURL(in: directory, name: name, fileExtension: fileExtension)
-            if let copied {
-                try FileManager.default.copyItem(at: copied, to: destination)
-            } else if let encodedData {
-                try ImageExporter.write(encodedData, to: destination)
-            }
-            return destination
+            try Self.writeScreenshot(copied: copied, encodedData: encodedData, directory: directory, name: name, fileExtension: fileExtension)
         }
-        if outcome.url == nil { gaveUp(offered) }
+        if outcome.url == nil { gaveUp(offered) } else { didName(name, offered: offered) }
         return Self.logged(outcome, "Saving")
+    }
+
+    private func saveName(offering name: String, asks: Bool, fileExtension: String, directory: URL) async -> String? {
+        guard asks && settings.asksForFileName else { return name }
+        return await FileNamePrompt.ask(offering: name, fileExtension: fileExtension, folder: Self.folderName(directory))
+    }
+
+    private static func writeScreenshot(copied: URL?, encodedData: Data?, directory: URL, name: String, fileExtension: String) throws -> URL {
+        try Task.checkCancellation()
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let staging = directory.appending(path: ".ohmyshot-save-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: staging) }
+        if let copied {
+            try FileManager.default.copyItem(at: copied, to: staging)
+        } else if let encodedData {
+            try ImageExporter.write(encodedData, to: staging)
+        }
+        let destination = ImageExporter.availableURL(in: directory, name: name, fileExtension: fileExtension)
+        try Task.checkCancellation()
+        try FileManager.default.moveItem(at: staging, to: destination)
+        return destination
     }
 
     private static func encoded(_ source: Source, scale: Double?, output: ScreenshotOutput) async throws -> PictureExport.Encoded {
@@ -256,15 +286,15 @@ final class ScreenshotFiles {
     func saveScreenshotAs(fileAt url: URL, entry: HistoryItem? = nil, scale: Double? = nil, output overrideOutput: ScreenshotOutput? = nil) async -> SaveOutcome {
         let entry = entry ?? history.item(forFileAt: url)
         let sourceFormat = ImageExporter.Format(fileExtension: url.pathExtension)
-        var offeredOutput = overrideOutput ?? output
+        var offeredOutput = overrideOutput ?? entry.flatMap(captureProfile)?.output ?? output
         // A capture left as it is is offered as the kind of file it is.
         if offeredOutput.isUnchanged { offeredOutput.format = sourceFormat ?? .png }
         return await saveAs(.file(url, nil), entry: entry, scale: scale ?? entry?.pixelsPerPoint, offering: offeredOutput, sourceFormat: sourceFormat)
     }
 
     /// Save As for a picture that has no file of its own (a pin from the clipboard).
-    func saveScreenshotAs(_ picture: Picture, scale: Double?) async -> SaveOutcome {
-        await saveAs(.picture(picture), entry: nil, scale: scale, offering: output, sourceFormat: nil)
+    func saveScreenshotAs(_ picture: Picture, scale: Double?, output overrideOutput: ScreenshotOutput? = nil) async -> SaveOutcome {
+        await saveAs(.picture(picture), entry: nil, scale: scale, offering: overrideOutput ?? output, sourceFormat: nil)
     }
 
     private func saveAs(_ source: Source, entry: HistoryItem?, scale: Double?, offering: ScreenshotOutput, sourceFormat: ImageExporter.Format?) async -> SaveOutcome {
@@ -273,7 +303,7 @@ final class ScreenshotFiles {
             text: settings.watermarkText, tone: settings.watermarkTone,
             opacity: settings.watermarkOpacity, size: settings.watermarkSize
         )
-        let availableWatermark = configuredWatermark.isBlank ? nil : configuredWatermark
+        let availableWatermark = offering.watermark ?? (configuredWatermark.isBlank ? nil : configuredWatermark)
         guard let (chosen, output) = await SavePanel.askForPicture(
             name: offered.text, output: offering, directory: settings.exportDirectory, availableWatermark: availableWatermark
         ) else {
@@ -313,24 +343,25 @@ final class ScreenshotFiles {
     // MARK: Handing over
 
     /// The file to hand to another app when a capture is dragged out of a card, History, the editor, or a pin, or shared:
-    /// the capture's own when Settings leave it as it is, else a copy in the chosen format, made now (and kept, so a
-    /// second drag is quick), or why that copy could not be made, and then nothing goes. A recording is its own file.
+    /// independently staged when unchanged, otherwise converted to the chosen format. A deferred drop never needs
+    /// the original to survive the card's close or a change to Never retention.
     func fileToHandOver(_ url: URL, scale: Double? = nil, output overrideOutput: ScreenshotOutput? = nil) -> Result<URL, ExportFailure> {
-        let output = overrideOutput ?? output
-        guard !output.isUnchanged, ExportedFiles.isPicture(url) else { return .success(url) }
         defer { sweepConvertedCopies() }
-        let scale = scale ?? history.item(forFileAt: url)?.pixelsPerPoint
-        return Self.logged(ExportedFiles.handOver(url, pixelsPerPoint: scale, output: output), "Converting", url.lastPathComponent)
+        let entry = history.item(forFileAt: url)
+        let output = overrideOutput ?? entry.flatMap(captureProfile)?.output ?? output
+        let result = Result { try Self.stagedHandover(url, scale: scale ?? entry?.pixelsPerPoint, output: output) }
+        return Self.logged(result.mapError { .converting($0) }, "Converting", url.lastPathComponent)
     }
 
     /// The same for a capture's pin whose capture's file no longer holds its picture (gone from the history, or changed
     /// since it was pinned): `picture`, the pin's own as it leaves the app, written as Settings say and named from the
     /// file name pattern. The pin's copy for the way Settings write it is kept, so a second drag is quick, and `picture`
     /// is drawn only when there is none; why it could not be made, and then nothing goes.
-    func fileToHandOver(pin id: UUID, revision: UInt64 = 0, scale: Double, picture: () throws -> CGImage) -> Result<URL, ExportFailure> {
+    func fileToHandOver(pin id: UUID, revision: UInt64 = 0, scale: Double, output overrideOutput: ScreenshotOutput? = nil,
+                        picture: () throws -> CGImage) -> Result<URL, ExportFailure> {
         defer { sweepConvertedCopies() }
         let name = settings.nextFileName(date: .now, appName: nil, windowTitle: nil)
-        let result = Result { try ExportedFiles.file(forPin: id, revision: revision, named: name, pixelsPerPoint: scale, output: output, picture: picture) }
+        let result = Result { try ExportedFiles.file(forPin: id, revision: revision, named: name, pixelsPerPoint: scale, output: overrideOutput ?? output, picture: picture) }
         return Self.logged(result.mapError { .converting($0) }, "Converting", name)
     }
 
@@ -355,7 +386,7 @@ final class ScreenshotFiles {
     /// What a shortcut is handed for a capture: the picture as Settings write it, read now.
     func shortcutFile(for entry: HistoryItem) async throws -> (data: Data, name: String, type: UTType) {
         let url = history.fileURL(for: entry)
-        let output = output
+        let output = captureProfile(entry)?.output ?? output
         let stem = (entry.fileName as NSString).deletingPathExtension
         guard !output.isUnchanged, ExportedFiles.isPicture(url) else {
             let data = try Data(contentsOf: url)
@@ -371,13 +402,15 @@ final class ScreenshotFiles {
     /// a file reference instead of the picture when both are offered. A recording, a movie or a GIF, goes as its
     /// file, as Finder's Copy does: a GIF's picture alone would paste as its first frame.
     func copy(fileAt url: URL) {
-        if copyImmediately(fileAt: url) != nil { return }
-        Task { await copyToClipboard(fileAt: url) }
+        let profile = history.item(forFileAt: url).flatMap(captureProfile) ?? defaultProfile
+        if copyImmediately(fileAt: url, profile: profile) != nil { return }
+        Task { await copyToClipboard(fileAt: url, profile: profile) }
     }
 
     /// The fast paths retain their synchronous behavior for capture and automation callers.
     /// Nil means the picture needs asynchronous conversion.
     private func copyImmediately(fileAt url: URL, profile overrideProfile: OutputProfile? = nil) -> Bool? {
+        guard !Task.isCancelled else { return false }
         guard !HistoryStore.isRecording(url) else {
             PasteboardWriter.write(fileURL: url)
             // After the write, which the clipboard's change count then tells apart from a later copy.
@@ -397,14 +430,16 @@ final class ScreenshotFiles {
                 Log.capture.error("Could not read \(url.lastPathComponent, privacy: .private) to copy it")
                 return false
             }
-            return PasteboardWriter.write(png: data, image: image)
+            return !Task.isCancelled && PasteboardWriter.write(png: data, image: image)
         }
         return nil
     }
 
     /// Returns only once the clipboard owns the capture, so its card can safely close.
     func copyToClipboard(fileAt url: URL, profile overrideProfile: OutputProfile? = nil) async -> Bool {
-        if let copied = copyImmediately(fileAt: url, profile: overrideProfile) { return copied }
+        let entry = history.item(forFileAt: url)
+        let profile = overrideProfile ?? entry.flatMap(captureProfile) ?? defaultProfile
+        if let copied = copyImmediately(fileAt: url, profile: profile) { return copied }
         guard let loaded = await Self.load(url) else {
             Log.capture.error("Could not read \(url.lastPathComponent, privacy: .private) to copy it")
             return false
@@ -412,7 +447,7 @@ final class ScreenshotFiles {
         let png = url.pathExtension.lowercased() == "png" ? loaded.data : nil
         return await copy(
             Picture(loaded.image), png: png, name: url.deletingPathExtension().lastPathComponent,
-            scale: history.item(forFileAt: url)?.pixelsPerPoint, historyFile: url, profile: overrideProfile
+            scale: entry?.pixelsPerPoint, historyFile: url, profile: profile
         )
     }
 
@@ -429,6 +464,7 @@ final class ScreenshotFiles {
         _ picture: Picture, png: Data?, name: String, scale: Double?, historyFile: URL? = nil, withFile: Bool = true,
         profile overrideProfile: OutputProfile? = nil
     ) async -> Bool {
+        guard !Task.isCancelled else { return false }
         let profile = overrideProfile ?? defaultProfile
         let output = profile.output
         var shown = picture.image
@@ -453,7 +489,7 @@ final class ScreenshotFiles {
                 sweepConvertedCopies()
             }
         }
-        return PasteboardWriter.write(png: data, image: shown, fileURL: file)
+        return !Task.isCancelled && PasteboardWriter.write(png: data, image: shown, fileURL: file)
     }
 
     /// Reads a picture file with its bytes, off the main actor.

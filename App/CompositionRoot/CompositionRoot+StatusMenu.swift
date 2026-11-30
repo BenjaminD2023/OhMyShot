@@ -308,7 +308,12 @@ extension CompositionRoot {
                 StatusItemController.Entry(
                     title: preset.displayTitle,
                     systemImage: preset.mode.symbolName,
-                    shortcutName: preset.keyboardShortcutName
+                    shortcutName: preset.keyboardShortcutName,
+                    isEnabled: { [weak self] in
+                        guard let self else { return false }
+                        let canUpload = uploads.canUpload
+                        return canUpload || !preset.resolved(with: settings, hasUploadDestination: canUpload).explicitlyUploads
+                    }
                 ) { [weak self] in
                     self?.handleCustomShortcut(id: preset.id, from: .menu)
                 }

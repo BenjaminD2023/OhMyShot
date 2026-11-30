@@ -25,6 +25,7 @@ final class CaptureCardView: NSView, NSDraggingSource, NSMenuDelegate, NSSharing
     /// The file a drag, Share, or Send by Email hands over: the capture's own, or a copy in the format Settings choose;
     /// nil when that copy could not be made, which the card then shows, and nothing goes. Left out, the capture's own.
     var fileToHandOver: (() -> URL?)?
+    var fileForDrag: (() -> URL?)?
     var uploadMenu: () -> UploadMenu = { .hidden }
     var hasLink: () -> Bool = { false }
     var canDeleteFromStorage: () -> Bool = { false }
@@ -516,61 +517,25 @@ final class CaptureCardView: NSView, NSDraggingSource, NSMenuDelegate, NSSharing
     /// The card's actions for VoiceOver, made when asked: what uploading offers depends on the destinations
     /// at that moment, and with none it offers nothing.
     override func accessibilityCustomActions() -> [NSAccessibilityCustomAction]? {
-        func action(_ title: String, _ run: @escaping () -> Void) -> NSAccessibilityCustomAction {
-            NSAccessibilityCustomAction(name: title) { run(); return true }
+        if isTrashing {
+            return [NSAccessibilityCustomAction(name: String(localized: "Undo", bundle: .module)) { [weak self] in
+                self?.onCommand?(.undoTrash)
+                return true
+            }]
         }
-        if isTrashing { return [action(String(localized: "Undo", bundle: .module)) { [weak self] in self?.onCommand?(.undoTrash) }] }
-        // A recording is played, saved, or sent on; marking up, reading text, and pinning are for pictures.
-        let isPicture = item.kind == .screenshot
-        var actions = [
-            action(String(localized: "Copy", bundle: .module)) { [weak self] in self?.onCommand?(.copy) },
-            action(String(localized: "Save", bundle: .module)) { [weak self] in self?.onCommand?(.save) },
-        ]
-        if isPicture { actions.append(action(String(localized: "Annotate", bundle: .module)) { [weak self] in self?.onCommand?(.annotate) }) }
-        actions.append(action(String(localized: "Open", bundle: .module)) { [weak self] in self?.onCommand?(.open) })
-        actions.append(action(String(localized: "Quick Look", bundle: .module)) { [weak self] in self?.onCommand?(.quickLook) })
-        if isPicture {
-            actions.append(action(String(localized: "Recognize Text", bundle: .module)) { [weak self] in self?.onCommand?(.recognizeText) })
-            actions.append(action(String(localized: "Copy Text", bundle: .module)) { [weak self] in self?.onCommand?(.copyText) })
-            if canTranslate {
-                actions.append(action(String(localized: "Translate", bundle: .module)) { [weak self] in self?.onTranslate?() })
-            }
-            actions.append(action(String(localized: "Pin to Screen", bundle: .module)) { [weak self] in self?.onCommand?(.pin) })
-            let offer = pictureOffer()
-            if offer.availability == .available {
-                for (title, change) in pictureChanges(for: offer) {
-                    actions.append(action(title) { [weak self] in self?.onCommand?(.picture(change)) })
-                }
+        func actions(in menu: NSMenu) -> [NSAccessibilityCustomAction] {
+            menu.items.flatMap { entry -> [NSAccessibilityCustomAction] in
+                guard entry.isEnabled, !entry.isHidden else { return [] }
+                if let submenu = entry.submenu { return actions(in: submenu) }
+                guard let selector = entry.action, !entry.isSeparatorItem else { return [] }
+                let title = (entry.representedObject as? SharingEntry)?.actionTitle ?? entry.accessibilityLabel() ?? entry.title
+                return [NSAccessibilityCustomAction(name: title) { [weak self] in
+                    guard let self, !self.isTrashing else { return false }
+                    return NSApplication.shared.sendAction(selector, to: self, from: entry)
+                }]
             }
         }
-        actions.append(action(String(localized: "Share", bundle: .module)) { [weak self] in self?.shareClicked() })
-        if EmailSharing.canSend(item.fileURL) {
-            actions.append(action(String(localized: "Send by Email", bundle: .module)) { [weak self] in self?.emailClicked() })
-        }
-        for entry in sharingEntries() {
-            if case .uploadTo(let targets) = entry {
-                for target in targets {
-                    actions.append(action(SharingEntry.uploadTitle(to: target)) { [weak self] in self?.onCommand?(.uploadTo(target.id)) })
-                }
-            } else {
-                actions.append(action(entry.actionTitle) { [weak self] in self?.run(entry) })
-            }
-        }
-        actions.append(action(String(localized: "Move to Trash", bundle: .module)) { [weak self] in self?.onCommand?(.moveToTrash) })
-        actions.append(action(String(localized: "Close", bundle: .module)) { [weak self] in self?.onCommand?(.close) })
-        if cardCount() > 1 {
-            if resolvedScreenshotCount >= 2 {
-                if let combine = resolvedCombineAll {
-                    actions.append(action(String(localized: "Combine All into Collage", bundle: .module), combine))
-                }
-                if let exportPDF = resolvedExportAllPDF {
-                    actions.append(action(String(localized: "Export All as PDF", bundle: .module), exportPDF))
-                }
-            }
-            actions.append(action(String(localized: "Save All", bundle: .module)) { [weak self] in self?.onCommand?(.saveAll) })
-            actions.append(action(String(localized: "Close All", bundle: .module)) { [weak self] in self?.onCommand?(.closeAll) })
-        }
-        return actions
+        return actions(in: makeMenu())
     }
 
     private var canTranslate: Bool {
@@ -787,7 +752,7 @@ final class CaptureCardView: NSView, NSDraggingSource, NSMenuDelegate, NSSharing
         guard hypot(point.x - start.x, point.y - start.y) > 3 else { return }
         mouseDownPoint = nil
         // The file in the format Settings choose, made now when it is not the capture itself.
-        guard let file = handedOverFile() else { return }
+        guard let file = fileForDrag?() else { return }
         let draggingItem = NSDraggingItem(pasteboardWriter: file as NSURL)
         draggingItem.setDraggingFrame(bounds, contents: NSImage(cgImage: item.thumbnail, size: bounds.size))
         onHold?(.drag, true)
@@ -1167,6 +1132,7 @@ final class CaptureCardView: NSView, NSDraggingSource, NSMenuDelegate, NSSharing
                 let entry = NSMenuItem(title: target.name, action: #selector(uploadToClicked(_:)), keyEquivalent: "")
                 entry.target = self
                 entry.representedObject = target.id
+                entry.setAccessibilityLabel(SharingEntry.uploadTitle(to: target))
                 entry.state = target.isDefault ? .on : .off
                 submenu.addItem(entry)
             }

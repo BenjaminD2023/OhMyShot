@@ -27,10 +27,14 @@ public final class PinController {
         public let requiresBackground: Bool
         /// Incremented whenever the pin's own pixels are replaced in place (edited or transformed).
         public let imageRevision: UInt64
+        /// Optional custom capture shortcut output profile captured at pin time.
+        public let output: ScreenshotOutput?
+        /// Optional custom capture shortcut clipboard format captured at pin time.
+        public let clipboardFormat: ClipboardFormat?
 
         init(
             id: UUID, content: Content, origin: Origin, pinnedAt: Date = .now, onBackground: Data? = nil, requiresBackground: Bool? = nil,
-            imageRevision: UInt64 = 0
+            imageRevision: UInt64 = 0, output: ScreenshotOutput? = nil, clipboardFormat: ClipboardFormat? = nil
         ) {
             self.id = id
             self.content = content
@@ -39,6 +43,8 @@ public final class PinController {
             self.onBackground = onBackground
             self.requiresBackground = requiresBackground ?? (onBackground != nil)
             self.imageRevision = imageRevision
+            self.output = output
+            self.clipboardFormat = clipboardFormat
         }
 
         /// Whether a capture's file last written at `date` still holds the pin's picture: it was not written since.
@@ -97,7 +103,9 @@ public final class PinController {
     /// What a picture pin's menu does beyond the window itself; the composition root has the history,
     /// the editor, and the OCR panel. Text and color pins copy their own text and values.
     public struct Actions {
+        /// Legacy notification with no completion; only `copyAsync` confirms a clipboard write.
         public var copy: (Pin) -> Void
+        public var copyAsync: ((Pin) async -> Bool)?
         public var save: (Pin) -> Void
         public var saveAs: (Pin) -> Void
         public var annotate: (Pin) -> Void
@@ -114,9 +122,11 @@ public final class PinController {
             annotate: @escaping (Pin) -> Void,
             recognizeText: @escaping (Pin) -> Void,
             translate: ((Pin) -> Void)? = nil,
-            fileForDrag: ((Pin) -> URL?)? = nil
+            fileForDrag: ((Pin) -> URL?)? = nil,
+            copyAsync: ((Pin) async -> Bool)? = nil
         ) {
             self.copy = copy
+            self.copyAsync = copyAsync
             self.save = save
             self.saveAs = saveAs
             self.annotate = annotate
@@ -128,23 +138,22 @@ public final class PinController {
 
     /// Snapshot of a recently closed pin for bounded undo restoration.
     struct ClosedSnapshot {
-        let content: Content
-        let origin: Origin
-        let pinnedAt: Date
+        let record: PinArchive.Record
         let onBackground: Data?
-        let requiresBackground: Bool
-        let frame: CGRect
-        let zoom: CGFloat
-        let opacity: CGFloat
-        let shadowOverride: Bool?
-        let borderOverride: Bool?
         let rotationSteps: Int
         let flippedHorizontal: Bool
         let flippedVertical: Bool
-        let isTransformed: Bool
+        var png: Data?
+        var encoding: Task<Data?, Never>?
+
+        var byteCount: Int {
+            let textBytes = if case .text(let text) = record.content { text.utf8.count } else { 0 }
+            return textBytes + (png?.count ?? 0) + (onBackground?.count ?? 0)
+        }
     }
 
     static let maxClosedPins = 5
+    static let closedByteLimit = 24 * 1024 * 1024
 
     /// Pins opened, closed, hidden, shown, locked, or unlocked: what captures include and the menu bar's
     /// entries follow.
@@ -157,6 +166,7 @@ public final class PinController {
     /// Back to front, as they are stacked: a pin opened or clicked goes last.
     private var windows: [PinWindow] = []
     private var closedPins: [ClosedSnapshot] = []
+    var closedBytes: Int { closedPins.reduce(0) { $0 + $1.byteCount } }
     private let textReader = PinTextReader()
     private var windowLease: ActiveResources.Lease?
     public private(set) var areHidden = false
@@ -193,8 +203,11 @@ public final class PinController {
     /// no scale at all is taken as 1. `onBackground` is its capture as kept, for a pin over the area without its background
     /// (`Pin.onBackground`).
     @discardableResult
-    public func pin(_ image: CGImage, scale: CGFloat, origin: Origin, over area: CGRect? = nil, onBackground: Data? = nil) -> UUID {
-        open(.image(image, scale: scale.isFinite && scale > 0 ? scale : 1), origin: origin, over: area, onBackground: onBackground)
+    public func pin(
+        _ image: CGImage, scale: CGFloat, origin: Origin, over area: CGRect? = nil, onBackground: Data? = nil,
+        output: ScreenshotOutput? = nil, clipboardFormat: ClipboardFormat? = nil
+    ) -> UUID {
+        open(.image(image, scale: scale.isFinite && scale > 0 ? scale : 1), origin: origin, over: area, onBackground: onBackground, output: output, clipboardFormat: clipboardFormat)
     }
 
     /// Pins text on a card, centered on the pointer's display.
@@ -209,7 +222,10 @@ public final class PinController {
         open(.color(color), origin: .clipboard, over: nil)
     }
 
-    private func open(_ content: Content, origin: Origin, over area: CGRect?, onBackground: Data? = nil) -> UUID {
+    private func open(
+        _ content: Content, origin: Origin, over area: CGRect?, onBackground: Data? = nil,
+        output: ScreenshotOutput? = nil, clipboardFormat: ClipboardFormat? = nil
+    ) -> UUID {
         if areHidden { setHidden(false) }
         let size = PinWindow.baseSize(of: content)
         let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
@@ -219,7 +235,7 @@ public final class PinController {
         if area == nil {
             placed.frame = PinGeometry.cascaded(placed.frame, avoiding: windows.map(\.frame), in: visible)
         }
-        let pin = Pin(id: UUID(), content: content, origin: origin, onBackground: onBackground)
+        let pin = Pin(id: UUID(), content: content, origin: origin, onBackground: onBackground, output: output, clipboardFormat: clipboardFormat)
         let window = add(pin, frame: placed.frame, zoom: placed.zoom)
         window.show()
         if isKeeping, case .image(let image, _) = content { archive.keepPicture(image, onBackground: onBackground, id: pin.id) }
@@ -238,7 +254,7 @@ public final class PinController {
         window.onImageUpdated = { [weak self] updated in
             guard let self else { return }
             if self.isKeeping, case .image(let image, _) = updated.pin.content {
-                self.archive.keepPicture(image, onBackground: updated.pin.onBackground, id: updated.pin.id)
+                self.archive.keepPicture(image, onBackground: updated.pin.onBackground, id: updated.pin.id, revision: updated.pin.imageRevision)
                 self.scheduleSave()
             }
         }
@@ -255,17 +271,29 @@ public final class PinController {
     @discardableResult
     public func restoreLastClosedPin() -> Bool {
         guard let snapshot = closedPins.popLast() else { return false }
+        if let encoding = snapshot.encoding {
+            Task { [weak self] in
+                if let png = await encoding.value { _ = self?.restore(snapshot, png: png) }
+                else { NSSound.beep() }
+            }
+            return true
+        }
+        return restore(snapshot, png: snapshot.png)
+    }
+
+    private func restore(_ snapshot: ClosedSnapshot, png: Data?) -> Bool {
+        let record = snapshot.record
+        let picture = png.flatMap { CGImageSourceCreateWithData($0 as CFData, nil) }
+            .flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) }
+        guard let pin = record.pin(picture: picture, onBackground: snapshot.onBackground) else { return false }
         if areHidden { setHidden(false) }
-        let restoredFrame = PinGeometry.recovered(snapshot.frame, on: Self.screens) ?? snapshot.frame
-        let pin = Pin(
-            id: UUID(), content: snapshot.content, origin: snapshot.origin, pinnedAt: snapshot.pinnedAt,
-            onBackground: snapshot.onBackground, requiresBackground: snapshot.requiresBackground
-        )
-        let window = add(pin, frame: restoredFrame, zoom: snapshot.zoom, opacity: snapshot.opacity)
+        let restoredFrame = PinGeometry.recovered(record.frame, on: Self.screens) ?? record.frame
+        let window = add(pin, frame: restoredFrame, zoom: record.zoom, opacity: record.opacity)
         window.restoreState(from: snapshot)
+        if record.locked { window.setLocked(true) }
         window.show()
-        if isKeeping, case .image(let image, _) = snapshot.content {
-            archive.keepPicture(image, onBackground: snapshot.onBackground, id: pin.id)
+        if isKeeping, let picture {
+            archive.keepPicture(picture, onBackground: snapshot.onBackground, id: pin.id, revision: pin.imageRevision)
         }
         VoiceOver.announce(String(localized: "Restored closed pin.", bundle: .module), from: window, priority: .medium)
         changed()
@@ -313,7 +341,9 @@ public final class PinController {
             return archive.removeAll()
         }
         for window in windows {
-            if case .image(let image, _) = window.pin.content { archive.keepPicture(image, onBackground: window.pin.onBackground, id: window.pin.id) }
+            if case .image(let image, _) = window.pin.content {
+                archive.keepPicture(image, onBackground: window.pin.onBackground, id: window.pin.id, revision: window.pin.imageRevision)
+            }
         }
         saveNow()
     }
@@ -374,6 +404,14 @@ public final class PinController {
         }
     }
 
+    /// Refreshes a specific open picture pin by its own ID after editing, detaching stale file/capture origin for drag.
+    public func update(pinID: UUID, image: CGImage, scale: CGFloat) {
+        let safeScale = scale.isFinite && scale > 0 ? scale : 1
+        for window in windows where window.pin.id == pinID && window.isPicture {
+            window.updateImage(image, scale: safeScale, options: .init(detachOrigin: true))
+        }
+    }
+
     /// Settings changed how pins look.
     public func appearanceChanged() {
         let appearance = appearance
@@ -381,9 +419,35 @@ public final class PinController {
     }
 
     private func recordClosed(_ window: PinWindow) {
-        closedPins.append(window.closedSnapshot())
-        if closedPins.count > Self.maxClosedPins {
-            closedPins.removeFirst(closedPins.count - Self.maxClosedPins)
+        guard var snapshot = window.closedSnapshot(), snapshot.byteCount <= Self.closedByteLimit else { return }
+        if case .image(let image, _) = window.pin.content {
+            let id = snapshot.record.id
+            let encoding = Task {
+                guard !Task.isCancelled else { return nil as Data? }
+                return try? await ImageExporter.encode(image, as: .png)
+            }
+            snapshot.encoding = encoding
+            Task { [weak self] in
+                let bytes = await encoding.value
+                guard let self, let index = closedPins.firstIndex(where: { $0.record.id == id }),
+                      closedPins[index].encoding == encoding else { return }
+                closedPins[index].encoding = nil
+                if let bytes, closedPins[index].byteCount + bytes.count <= Self.closedByteLimit {
+                    closedPins[index].png = bytes
+                } else {
+                    closedPins.remove(at: index)
+                }
+                trimClosedPins()
+                onChange?()
+            }
+        }
+        closedPins.append(snapshot)
+        trimClosedPins()
+    }
+
+    private func trimClosedPins() {
+        while closedPins.count > Self.maxClosedPins || closedBytes > Self.closedByteLimit {
+            closedPins.removeFirst().encoding?.cancel()
         }
     }
 

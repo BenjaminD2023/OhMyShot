@@ -18,6 +18,7 @@ struct StudioView: View {
                 PlayerArea(view: player)
                     // The chosen zoom is aimed over the movie itself.
                     .overlay { StudioZoomAim(document: document) { model.isAimingFocused = $0 } }
+                    .overlay { StudioRedactionCanvas(document: document, model: model) }
                     .padding(20)
                     .overlay { previewState }
                     .background(Color(nsColor: .underPageBackgroundColor))
@@ -26,10 +27,14 @@ struct StudioView: View {
                 // Saving is told under the window's title; only a save that failed takes a row, for Retry.
                 if case .failed = document.saveState { saveFailure }
                 StudioTimeline(document: document, model: model)
-                    .frame(height: document.canChangeLayoutAlongTheTimeline ? StudioTimeline.heightWithLayouts : StudioTimeline.height)
+                    .frame(height: (document.canChangeLayoutAlongTheTimeline ? StudioTimeline.heightWithLayouts : StudioTimeline.height)
+                        + StudioRedactionLane.height(for: document.project.redactions))
             }
             Divider()
-            StudioInspector(document: document, swatches: swatches) { model.controller?.chooseBackgroundPicture() }
+            StudioInspector(document: document, swatches: swatches, choosePicture: { model.controller?.chooseBackgroundPicture() }) { time in
+                model.controller?.pausePlayback()
+                model.controller?.seek(toRecordingTime: time)
+            }
                 .frame(width: 290)
         }
         .overlay {
@@ -63,7 +68,6 @@ struct StudioView: View {
             }
         }
         .toolbar { toolbar }
-        .onDeleteCommand { document.deleteSelection() }
         .onChange(of: document.saveState, initial: true) { _, state in
             model.controller?.window?.subtitle = Self.subtitle(for: state)
         }
@@ -391,6 +395,7 @@ struct StudioInspector: View {
     let swatches: [StudioWindowController.Swatch]
     /// Asks for a picture for the background, in a sheet over the window.
     let choosePicture: () -> Void
+    let seekToMask: (Double) -> Void
     @Environment(\.colorSchemeContrast) private var contrast
     /// The Blurred recording tile's picture: a frame of the recording, blurred, once it is read.
     @State private var blurredFrame: CGImage?
@@ -402,6 +407,9 @@ struct StudioInspector: View {
                 .onChange(of: document.selectedZoom) { _, chosen in
                     guard chosen != nil else { return }
                     proxy.scrollTo(Self.chosenZoomID, anchor: .top)
+                }
+                .onChange(of: document.selectedRedaction) { _, chosen in
+                    if chosen != nil { proxy.scrollTo("redaction-controls", anchor: .top) }
                 }
                 .onChange(of: document.selectedCut) { _, chosen in
                     guard chosen != nil else { return }
@@ -462,6 +470,7 @@ struct StudioInspector: View {
                 }
                 .id(Self.chosenZoomID)
             }
+            redactionControls
             if let cutStart = document.selectedCut,
                let cutIndex = document.project.cuts.firstIndex(where: { $0.lowerBound == cutStart }) {
                 let cut = document.project.cuts[cutIndex]
@@ -666,6 +675,7 @@ struct StudioInspector: View {
             }
 
             Section {
+                Toggle(isOn: $document.project.showsCursor) { Text("Show the pointer", bundle: .module) }
                 Picker(selection: $document.project.cursor.style) {
                     Text("As recorded", bundle: .module).tag(StudioProject.Cursor.Style.recorded)
                     Text("Arrow", bundle: .module).tag(StudioProject.Cursor.Style.arrow)
@@ -772,6 +782,11 @@ struct StudioInspector: View {
                             Text("Background", bundle: .module)
                         }
                         .accessibilityLabel(Text("Camera background", bundle: .module))
+                        if document.hadCameraMatteFallback, document.project.camera.background != .original {
+                            Text("Some camera frames could not be separated. Studio fully blurs or hides those frames to protect the background.", bundle: .module)
+                                .font(.callout)
+                                .foregroundStyle(.secondary)
+                        }
                         Toggle(isOn: $document.project.camera.mirrored) { Text("Mirror", bundle: .module) }
                     }
                     // Other layouts for stretches of the movie: not side by side, which widens all of it.
@@ -1000,6 +1015,58 @@ struct StudioInspector: View {
         case none
         case ring
         case ripple
+    }
+
+    private var redactionControls: some View {
+        Section {
+            Button {
+                if let id = document.addRedaction(at: document.shownTime),
+                   let mask = document.project.redactions.first(where: { $0.id == id }) { seekToMask(mask.start) }
+            } label: {
+                Label { Text("Add Redaction", bundle: .module) } icon: { Image(systemName: "eye.slash") }
+            }
+            .disabled(document.duration <= 0)
+            .accessibilityIdentifier("studio-add-redaction")
+            if let mask = document.project.redactions.first(where: { $0.id == document.selectedRedaction }) {
+                StudioTimeRangeFields(start: mask.start, end: mask.end) { value, start in
+                    let edited = StudioRedactionLane.edited(mask, edge: start ? .start : .end, shift: value - (start ? mask.start : mask.end), duration: document.duration)
+                    document.updateRedaction(edited)
+                    return edited.start...edited.end
+                }
+                .id(mask.id)
+                Picker(selection: maskBinding(mask, \.style)) {
+                    Text("Blur", bundle: .module).tag(StudioProject.RedactionMask.Style.blur)
+                    Text("Pixelate", bundle: .module).tag(StudioProject.RedactionMask.Style.pixelate)
+                    Text("Solid", bundle: .module).tag(StudioProject.RedactionMask.Style.solid)
+                } label: { Text("Style", bundle: .module) }
+                .accessibilityLabel(Text("Redaction style", bundle: .module))
+                if mask.style == .solid {
+                    ColorPicker(selection: Binding(get: {
+                        Color(.sRGB, red: mask.color.red, green: mask.color.green, blue: mask.color.blue)
+                    }, set: { new in
+                        guard let rgb = NSColor(new).usingColorSpace(.sRGB) else { return }
+                        maskBinding(mask, \.color).wrappedValue = .init(red: rgb.redComponent, green: rgb.greenComponent, blue: rgb.blueComponent)
+                    }), supportsOpacity: false) { Text("Color", bundle: .module) }
+                    .accessibilityLabel(Text("Redaction color", bundle: .module))
+                } else {
+                    LabeledSlider(title: Text("Strength", bundle: .module), accessibilityTitle: Text("Redaction strength", bundle: .module),
+                                  value: maskBinding(mask, \.strength), range: 0...1, reading: Self.percent, document: document)
+                }
+                Text("Drag the mask on the preview to move it. Drag a corner to resize it.", bundle: .module)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                Button(role: .destructive) { document.deleteRedaction(mask.id) } label: { Text("Delete Redaction", bundle: .module) }
+            }
+        } header: { Text("Redactions", bundle: .module) }
+        .id("redaction-controls")
+    }
+
+    private func maskBinding<T>(_ mask: StudioProject.RedactionMask, _ key: WritableKeyPath<StudioProject.RedactionMask, T>) -> Binding<T> {
+        Binding(get: { (document.project.redactions.first { $0.id == mask.id } ?? mask)[keyPath: key] }, set: { value in
+            guard var current = document.project.redactions.first(where: { $0.id == mask.id }) else { return }
+            current[keyPath: key] = value
+            document.updateRedaction(current)
+        })
     }
 
     private var clickChoice: Binding<ClickChoice> {

@@ -15,7 +15,7 @@ public final class ScreenCapturer {
     private let content: ShareableContentCache
 
     /// This app's windows that captures take in anyway, as they are on screen: the pins, when Settings
-    /// says so. Everything else of this app (the overlay, cards, the countdown) stays out.
+    /// says so. A display, region or area request can include additional IDs for that request alone.
     public var includedWindowIDs: (() -> Set<CGWindowID>)?
 
     public init(content: ShareableContentCache) {
@@ -66,11 +66,13 @@ public final class ScreenCapturer {
         dynamicRange: DynamicRange = .sdr,
         showsCursor: Bool = false,
         includingOwnWindows: Bool = false,
-        includingOwnWindowID: CGWindowID? = nil
+        includingOwnWindowID: CGWindowID? = nil,
+        includedWindowIDs: Set<CGWindowID> = []
     ) async throws -> CapturedFrame {
         try await capture(
             display: display, region: nil, dynamicRange: dynamicRange, showsCursor: showsCursor,
-            includingOwnWindows: includingOwnWindows, includingOwnWindowID: includingOwnWindowID
+            includingOwnWindows: includingOwnWindows, includingOwnWindowID: includingOwnWindowID,
+            includedWindowIDs: resolvedIncludedWindowIDs(includedWindowIDs, includingOwnWindows: includingOwnWindows)
         )
     }
 
@@ -79,11 +81,12 @@ public final class ScreenCapturer {
         _ rect: CGRect,
         on display: DisplayInfo,
         dynamicRange: DynamicRange = .sdr,
-        showsCursor: Bool = false
+        showsCursor: Bool = false,
+        includedWindowIDs: Set<CGWindowID> = []
     ) async throws -> CapturedFrame {
         try await capture(
             display: display, region: rect, dynamicRange: dynamicRange, showsCursor: showsCursor,
-            includingOwnWindows: false, includingOwnWindowID: nil
+            includingOwnWindows: false, includingOwnWindowID: nil, includedWindowIDs: resolvedIncludedWindowIDs(includedWindowIDs)
         )
     }
 
@@ -98,19 +101,21 @@ public final class ScreenCapturer {
     /// `wantsHDR` and the display has one to give. With `showsCursor` the pointer is in the picture where it is, on
     /// whichever display's part it falls.
     public func captureArea(
-        _ rect: CGRect, in layout: DisplayLayout, wantsHDR: Bool = false, showsCursor: Bool = false
+        _ rect: CGRect, in layout: DisplayLayout, wantsHDR: Bool = false, showsCursor: Bool = false,
+        includedWindowIDs: Set<CGWindowID> = []
     ) async throws -> CapturedFrame {
         let displays = layout.displays.filter { !$0.frame.intersection(rect).isEmpty }
         guard let first = displays.first else { throw CaptureError.emptyResult }
-        guard displays.count > 1 else {
-            return try await captureRegion(
-                rect, on: first, dynamicRange: Self.dynamicRange(wantsHDR: wantsHDR, on: first),
-                showsCursor: showsCursor
-            )
-        }
+        let included = resolvedIncludedWindowIDs(includedWindowIDs)
         var parts: [CapturedFrame] = []
         for display in displays {
-            parts.append(try await captureRegion(rect, on: display, showsCursor: showsCursor))
+            let frame = try await capture(
+                display: display, region: rect,
+                dynamicRange: displays.count == 1 ? Self.dynamicRange(wantsHDR: wantsHDR, on: display) : .sdr,
+                showsCursor: showsCursor, includingOwnWindows: false, includingOwnWindowID: nil, includedWindowIDs: included
+            )
+            if displays.count == 1 { return frame }
+            parts.append(frame)
         }
         let scale = displays.map(\.pixelsPerPoint).max() ?? first.pixelsPerPoint
         guard let stitched = CapturedFrame.stitched(parts, covering: rect, pixelsPerPoint: scale) else { throw CaptureError.emptyResult }
@@ -296,9 +301,9 @@ public final class ScreenCapturer {
                 frame: window.frame, displayID: display.id
             )
         case .area, .display:
+            let included = resolvedIncludedWindowIDs(including)
             let scDisplay = try await content.display(id: display.id)
             let excluded = try await content.ownApplication().map { [$0] } ?? []
-            let included = (includedWindowIDs?() ?? []).union(including)
             let excepted = included.isEmpty ? [] : try await content.windows(withIDs: included)
             let filter = SCContentFilter(display: scDisplay, excludingApplications: excluded, exceptingWindows: excepted)
             let scale = display.pixelsPerPoint
@@ -319,7 +324,7 @@ public final class ScreenCapturer {
 
     /// What scrolling capture streams for `area` (global points) on `display`: the screen as it shows it,
     /// with none of this app's windows, pins included, which would stay put over what scrolls.
-    public func scrollingSource(for area: CGRect, on display: DisplayInfo) async throws -> ScrollingCapture.Source {
+    public func scrollingSource(for area: CGRect, on display: DisplayInfo, windowID: CGWindowID? = nil) async throws -> ScrollingCapture.Source {
         let scDisplay = try await content.display(id: display.id)
         let excluded = try await content.ownApplication().map { [$0] } ?? []
         let filter = SCContentFilter(display: scDisplay, excludingApplications: excluded, exceptingWindows: [])
@@ -329,7 +334,7 @@ public final class ScreenCapturer {
         guard !rect.isNull, width >= 8, height >= 8 else { throw CaptureError.emptyResult }
         return ScrollingCapture.Source(
             filter: filter, sourceRect: AreaFrame.local(rect, on: display), pixelWidth: width, pixelHeight: height,
-            pixelsPerPoint: scale, frame: rect, displayID: display.id
+            pixelsPerPoint: scale, frame: rect, displayID: display.id, windowID: windowID
         )
     }
 
@@ -366,17 +371,21 @@ public final class ScreenCapturer {
         return corners
     }
 
+    func resolvedIncludedWindowIDs(_ requested: Set<CGWindowID>, includingOwnWindows: Bool = false) -> Set<CGWindowID> {
+        includingOwnWindows ? [] : (includedWindowIDs?() ?? []).union(requested)
+    }
+
     private func capture(
         display: DisplayInfo,
         region: CGRect?,
         dynamicRange: DynamicRange,
         showsCursor: Bool,
         includingOwnWindows: Bool,
-        includingOwnWindowID: CGWindowID?
+        includingOwnWindowID: CGWindowID?,
+        includedWindowIDs: Set<CGWindowID>
     ) async throws -> CapturedFrame {
         let scDisplay = try await content.display(id: display.id)
         let excluded = includingOwnWindows ? [] : try await content.ownApplication().map { [$0] } ?? []
-        let included = includingOwnWindows ? [] : includedWindowIDs?() ?? []
         let explicit: [SCWindow] = if !includingOwnWindows, let includingOwnWindowID {
             Self.scopedOwnWindows(
                 try? await content.windows(withIDs: [includingOwnWindowID]),
@@ -385,7 +394,7 @@ public final class ScreenCapturer {
         } else {
             []
         }
-        let exceptedIDs = Set(included).union(explicit.map(\.windowID))
+        let exceptedIDs = includedWindowIDs.union(explicit.map(\.windowID))
         let excepted = exceptedIDs.isEmpty ? [] : try await content.windows(withIDs: exceptedIDs)
         let filter = SCContentFilter(display: scDisplay, excludingApplications: excluded, exceptingWindows: excepted)
 

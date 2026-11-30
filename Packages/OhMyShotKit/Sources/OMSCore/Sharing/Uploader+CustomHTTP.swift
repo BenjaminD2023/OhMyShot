@@ -4,88 +4,101 @@ import OSLog
 extension Uploader {
     func uploadWithCustomHTTP(
         _ fileURL: URL,
-        size: Int64,
         name: String,
         destination: UploadDestination,
         settings: CustomHTTPSettings,
-        transport: Transport
+        transport: Transport, isProbe: Bool
     ) async throws -> UploadResult {
-        let request: URLRequest
-        func invalid(_ error: ShareXTemplateError) -> UploadError {
-            .invalidConfiguration(error.localizedDescription)
-        }
-        let plain = ShareXTemplate.Context(fileName: name)
-        do {
-            // The address with its file name encoded, then the query parameters after it.
-            let address = try ShareXTemplate(settings.requestURL, scope: .request)
-                .evaluate(ShareXTemplate.Context(fileName: name, encodesFileName: true))
-            var text = address.trimmingCharacters(in: .whitespaces)
-            if !text.contains("://") { text = "https://" + text }
-            var query: [String] = []
-            for parameter in settings.parameterNames {
-                let value = try ShareXTemplate(try secret(SecretField.parameter(parameter), of: destination), scope: .request).evaluate(plain)
-                query.append("\(SigV4Signer.encode(parameter))=\(SigV4Signer.encode(value))")
-            }
-            if !query.isEmpty { text += (text.contains("?") ? "&" : "?") + query.joined(separator: "&") }
-            guard let url = URL(string: text), let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https", url.host() != nil else {
-                throw UploadError.invalidConfiguration(String(localized: "the request URL isn’t an http or https address", bundle: .module))
-            }
-            var built = URLRequest(url: url)
-            built.httpMethod = settings.method.rawValue
-            for header in settings.headerNames {
-                let value = try ShareXTemplate(try secret(SecretField.header(header), of: destination), scope: .request).evaluate(plain)
-                built.setValue(value, forHTTPHeaderField: header)
-            }
-            request = built
-        } catch let error as ShareXTemplateError {
-            throw invalid(error)
-        }
-
-        var sending = request
-        var bodyFile = fileURL
-        var temporary: URL?
+        let context = ShareXTemplate.Context(fileName: name)
+        var prepared = try customRequest(settings, destination: destination, context: context, isProbe: isProbe)
+        let temporary = try await prepareBody(for: &prepared, file: fileURL, settings: settings, destination: destination, context: context)
         defer { if let temporary { try? FileManager.default.removeItem(at: temporary) } }
+        let response = try await transport.send(prepared.request, body: temporary ?? fileURL)
+        return try Self.customResult(response, settings: settings, name: name, requestValues: prepared.values)
+    }
 
+    private struct CustomRequest {
+        var request: URLRequest
+        var values: Set<String>
+    }
+
+    private func customRequest(
+        _ settings: CustomHTTPSettings, destination: UploadDestination, context: ShareXTemplate.Context, isProbe: Bool
+    ) throws -> CustomRequest {
+        let url = try customRequestURL(settings, destination: destination, context: context)
+        var values = Set(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.compactMap(\.value) ?? [])
+        var request = URLRequest(url: url)
+        request.httpMethod = settings.method.rawValue
+        for header in settings.headerNames {
+            let value = try Self.evaluateRequest(secret(SecretField.header(header), of: destination), in: context)
+            request.setValue(value, forHTTPHeaderField: header)
+            values.insert(value)
+            if header.caseInsensitiveCompare("Authorization") == .orderedSame, let space = value.firstIndex(of: " ") {
+                values.insert(String(value[value.index(after: space)...]))
+            }
+        }
+        if isProbe { request.setValue("*", forHTTPHeaderField: "If-None-Match") }
+        return CustomRequest(request: request, values: values)
+    }
+
+    private func customRequestURL(
+        _ settings: CustomHTTPSettings, destination: UploadDestination, context: ShareXTemplate.Context
+    ) throws -> URL {
+        // The address with its file name encoded, then the query parameters after it.
+        let address = try Self.evaluateRequest(settings.requestURL, in: .init(fileName: context.fileName, encodesFileName: true))
+        var text = address.trimmingCharacters(in: .whitespaces)
+        if !text.contains("://") { text = "https://" + text }
+        let query = try settings.parameterNames.map { parameter in
+            let value = try Self.evaluateRequest(secret(SecretField.parameter(parameter), of: destination), in: context)
+            return "\(SigV4Signer.encode(parameter))=\(SigV4Signer.encode(value))"
+        }
+        if !query.isEmpty { text += (text.contains("?") ? "&" : "?") + query.joined(separator: "&") }
+        guard let url = UploadAddress.http(text), url.fragment == nil else {
+            throw UploadError.invalidConfiguration(String(localized: "the request URL isn’t an http or https address", bundle: .module))
+        }
+        return url
+    }
+
+    private static func evaluateRequest(_ source: String, in context: ShareXTemplate.Context) throws -> String {
+        do { return try ShareXTemplate(source, scope: .request).evaluate(context) }
+        catch let error as ShareXTemplateError { throw UploadError.invalidConfiguration(error.localizedDescription) }
+    }
+
+    private func prepareBody(
+        for prepared: inout CustomRequest, file: URL, settings: CustomHTTPSettings,
+        destination: UploadDestination, context: ShareXTemplate.Context
+    ) async throws -> URL? {
         switch settings.bodyType {
         case .binary:
-            if sending.value(forHTTPHeaderField: "Content-Type") == nil {
-                sending.setValue(Self.mimeType(of: fileURL), forHTTPHeaderField: "Content-Type")
+            if prepared.request.value(forHTTPHeaderField: "Content-Type") == nil {
+                prepared.request.setValue(Self.mimeType(of: file), forHTTPHeaderField: "Content-Type")
             }
+            return nil
         case .multipartFormData:
             guard !settings.fileFormName.isEmpty else {
                 throw UploadError.invalidConfiguration(String(localized: "the form field for the file has no name", bundle: .module))
             }
-            var fields: [(name: String, value: String)] = []
-            do {
-                for argument in settings.argumentNames {
-                    let template = try ShareXTemplate(try secret(SecretField.argument(argument), of: destination), scope: .request)
-                    fields.append((argument, try template.evaluate(ShareXTemplate.Context(fileName: name))))
-                }
-            } catch let error as ShareXTemplateError {
-                throw invalid(error)
+            let fields = try settings.argumentNames.map { argument in
+                let value = try Self.evaluateRequest(secret(SecretField.argument(argument), of: destination), in: context)
+                prepared.values.insert(value)
+                return (name: argument, value: value)
             }
             let written = try await MultipartBody.write(
-                fields: fields, file: fileURL, formName: settings.fileFormName, fileName: name,
-                contentType: Self.mimeType(of: fileURL), in: temporaryDirectory
+                fields: fields, file: file, formName: settings.fileFormName, fileName: context.fileName,
+                contentType: Self.mimeType(of: file), in: temporaryDirectory
             )
-            temporary = written.url
-            bodyFile = written.url
-            sending.setValue(written.contentType, forHTTPHeaderField: "Content-Type")
+            prepared.request.setValue(written.contentType, forHTTPHeaderField: "Content-Type")
+            return written.url
         }
+    }
 
-        let response = try await transport.send(sending, body: bodyFile)
+    private static func customResult(
+        _ response: UploadResponse, settings: CustomHTTPSettings, name: String, requestValues: Set<String>
+    ) throws -> UploadResult {
         let context = ShareXTemplate.Context(fileName: name, encodesFileName: true, response: response)
-
         guard (200..<300).contains(response.status) else {
-            var message: String?
-            if !settings.errorMessageTemplate.isEmpty,
-               let template = try? ShareXTemplate(settings.errorMessageTemplate, scope: .response),
-               let text = try? template.evaluate(context), !text.isEmpty {
-                message = text
-            }
-            throw Self.failure(status: response.status, message: message)
+            throw failure(status: response.status, message: errorMessage(from: settings.errorMessageTemplate, in: context))
         }
-
         func evaluated(_ source: String) throws -> String {
             guard !source.isEmpty else { return "" }
             do { return try ShareXTemplate(source, scope: .response).evaluate(context).trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -97,20 +110,27 @@ extension Uploader {
         }
         // An empty URL template means the whole answer is the link, as in ShareX.
         let linkText = settings.urlTemplate.isEmpty ? response.text.trimmingCharacters(in: .whitespacesAndNewlines) : try evaluated(settings.urlTemplate)
-        guard let link = Self.webURL(linkText) else { throw UploadError.linkMissing }
+        let excluded = requestValues.subtracting(["", name])
+        guard let link = shareURL(linkText, excluding: excluded) else { throw UploadError.linkMissing }
         return UploadResult(
             link: link,
-            deletionURL: Self.webURL((try? evaluated(settings.deletionURLTemplate)) ?? ""),
-            thumbnailURL: Self.webURL((try? evaluated(settings.thumbnailURLTemplate)) ?? ""),
+            deletionURL: shareURL((try? evaluated(settings.deletionURLTemplate)) ?? "", excluding: excluded),
+            thumbnailURL: shareURL((try? evaluated(settings.thumbnailURLTemplate)) ?? "", excluding: excluded),
             fileName: name
         )
     }
 
-    /// An address with an http or https scheme, or nil.
-    static func webURL(_ text: String) -> URL? {
-        guard !text.isEmpty, let url = URL(string: text), let scheme = url.scheme?.lowercased(),
-              scheme == "http" || scheme == "https", url.host() != nil
-        else { return nil }
+    private static func errorMessage(from source: String, in context: ShareXTemplate.Context) -> String? {
+        guard !source.isEmpty, let template = try? ShareXTemplate(source, scope: .response),
+              let text = try? template.evaluate(context), !text.isEmpty else { return nil }
+        return text
+    }
+
+    private static func shareURL(_ text: String, excluding values: Set<String>) -> URL? {
+        guard let url = UploadAddress.http(text), let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              !(parts.queryItems ?? []).contains(where: { $0.value.map(values.contains) == true }),
+              !url.pathComponents.contains(where: values.contains),
+              !(parts.fragment ?? "").split(whereSeparator: { "=&/?".contains($0) }).contains(where: { values.contains(String($0)) }) else { return nil }
         return url
     }
 }

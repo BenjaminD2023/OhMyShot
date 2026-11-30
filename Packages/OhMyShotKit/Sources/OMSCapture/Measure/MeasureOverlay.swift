@@ -58,6 +58,10 @@ final class MeasureOverlay {
     private var pointer: CGPoint?
     /// Where the drag began, while it goes on.
     private var boxStart: CGPoint?
+    private var keyboardCorner: CGPoint?
+    var isDrawingBox: Bool { boxStart != nil }
+    var isKeyboardFraming: Bool { keyboardCorner != nil }
+    var hasBoxArea: Bool { box.map { !$0.isEmpty } ?? false }
     /// The box in points: as dragged, or snapped to its content once the drag ends.
     private var box: CGRect?
     /// Keep the original selection so a lower tolerance can recover edges trimmed at a higher one.
@@ -145,6 +149,7 @@ final class MeasureOverlay {
         grid = nil
         pointer = nil
         boxStart = nil
+        keyboardCorner = nil
         box = nil
         originalBox = nil
         boxPixels = nil
@@ -202,13 +207,28 @@ final class MeasureOverlay {
         redraw()
     }
 
-    func beginBox(at point: CGPoint) {
+    func beginBox(at point: CGPoint, usingKeyboard: Bool = false) {
         cancelAreaSnap()
-        boxStart = point
+        keyboardCorner = usingKeyboard ? CGPoint(
+            x: (point.x * scale).rounded() / scale,
+            y: size.height - ((size.height - point.y) * scale).rounded() / scale
+        ) : nil
+        boxStart = keyboardCorner ?? point
         box = nil
         originalBox = nil
         boxPixels = nil
         redraw()
+    }
+
+    func nudgeKeyboardBox(by pixels: CGVector) -> CGPoint? {
+        guard let corner = keyboardCorner else { return nil }
+        let next = CGPoint(
+            x: min(max(corner.x + pixels.dx / scale, 0), size.width),
+            y: min(max(corner.y - pixels.dy / scale, 0), size.height)
+        )
+        keyboardCorner = next
+        dragBox(to: next)
+        return CGPoint(x: min(next.x, size.width - 0.5 / scale), y: min(next.y, size.height - 0.5 / scale))
     }
 
     func dragBox(to point: CGPoint) {
@@ -223,6 +243,7 @@ final class MeasureOverlay {
     func cancelBox() {
         cancelAreaSnap()
         boxStart = nil
+        keyboardCorner = nil
         box = nil
         originalBox = nil
         boxPixels = nil
@@ -234,9 +255,11 @@ final class MeasureOverlay {
     func endBox(snapping: Bool = true) {
         defer {
             boxStart = nil
+            keyboardCorner = nil
             redraw()
         }
-        guard boxStart != nil, let drawn = box, drawn.width * scale >= 2, drawn.height * scale >= 2 else {
+        let minimum = isKeyboardFraming ? 1 : 2
+        guard boxStart != nil, let drawn = box, let boxPixels, min(boxPixels.width, boxPixels.height) >= minimum else {
             box = nil
             originalBox = nil
             boxPixels = nil

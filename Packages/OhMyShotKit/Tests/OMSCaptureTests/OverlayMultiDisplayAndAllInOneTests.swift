@@ -33,14 +33,135 @@ struct OverlayMultiDisplayAndAllInOneTests {
         return CapturedFrame(image: try #require(context.makeImage()), hdrImage: nil, displayID: display.id, frame: display.frame)
     }
 
-    private func makeController() throws -> OverlayController {
-        let controller = OverlayController(layoutProvider: { Self.layout }, capturer: ScreenCapturer(content: ShareableContentCache()))
+    private func makeController(spaceNotifications: NotificationCenter = NotificationCenter()) throws -> OverlayController {
+        let controller = OverlayController(layoutProvider: { Self.layout }, capturer: ScreenCapturer(content: ShareableContentCache()), spaceNotifications: spaceNotifications)
         controller.presentsPanels = false
         controller.injectedFrames = [
             Self.displayA.id: try Self.solidFrame(on: Self.displayA, red: 1, green: 0, blue: 0),
             Self.displayB.id: try Self.solidFrame(on: Self.displayB, red: 0, green: 0, blue: 1),
         ]
         return controller
+    }
+
+    @Test(arguments: [false, true])
+    func switchingSpacesCancelsOnlyTheLiveOverlay(frozen: Bool) throws {
+        let notifications = NotificationCenter()
+        let controller = try makeController(spaceNotifications: notifications)
+        defer { controller.cancel() }
+        controller.freezesScreen = frozen
+        var cancelled = false
+        controller.begin(options: .init(allInOne: .init())) { if case .cancelled = $0 { cancelled = true } }
+        notifications.post(name: NSWorkspace.activeSpaceDidChangeNotification, object: NSWorkspace.shared)
+        #expect(controller.isActive == frozen)
+        #expect(cancelled == !frozen)
+    }
+
+    @Test(arguments: [false, true])
+    func aWindowNoLongerVisibleCannotBeFramedOrCaptured(alreadyFramed: Bool) throws {
+        let controller = try makeController()
+        defer { controller.cancel() }
+        var cancelled = false
+        controller.begin(options: .init(allInOne: .init())) { if case .cancelled = $0 { cancelled = true } }
+        let view = try #require(controller.overlayView(for: Self.displayA.id))
+        let target = WindowTarget(id: 42, frame: Self.displayA.frame.insetBy(dx: 100, dy: 100), ownerName: "Quick Look", title: nil)
+        controller.injectHoverWindows([target])
+        controller.overlayView(view, didMovePointerTo: CGPoint(x: target.frame.midX, y: target.frame.midY))
+        if alreadyFramed {
+            try #require(controller.overlayView(view, confirmAutomaticWindowWith: []))
+            let setup = try #require(controller.allInOneSetup)
+            controller.injectHoverWindows([])
+            _ = setup.debugAct("return")
+        } else {
+            controller.injectHoverWindows([])
+            #expect(controller.overlayView(view, confirmAutomaticWindowWith: []))
+        }
+        #expect(cancelled && !controller.isActive)
+    }
+
+    @Test(arguments: [false, true])
+    func aCrossDisplaySetupGetsTheHostedDisplaysFrozenPixels(choosesAhead: Bool) async throws {
+        let controller = try makeController()
+        defer { controller.cancel() }
+        controller.freezesScreen = true
+        let area = Self.displayB.frame.insetBy(dx: 330, dy: 260)
+        var outcome: OverlayController.Outcome?
+        controller.begin(options: .init(allInOne: .init()), choosing: choosesAhead ? area : nil) { outcome = $0 }
+        if !choosesAhead { controller.simulateSelection(area) }
+        let view = try #require(controller.overlayView(for: Self.displayB.id))
+        let deadline = ContinuousClock.now + .seconds(2)
+        while !view.isFrozen {
+            guard controller.isActive, ContinuousClock.now < deadline else { break }
+            await Task.yield()
+        }
+        try #require(view.isFrozen)
+        let setup = try #require(controller.allInOneSetup)
+        #expect(setup.display.id == Self.displayB.id)
+        _ = setup.debugAct("return")
+        guard case .allInOne(.screenshot(nil), let selected, let display, let frozen) = outcome else {
+            Issue.record("Expected a frozen All-In-One capture")
+            return
+        }
+        #expect(selected == area && display == Self.displayB)
+        #expect(frozen?.displayID == Self.displayB.id)
+        #expect(frozen?.image.width == Int(area.width * Self.displayB.pixelsPerPoint))
+    }
+
+    @Test(arguments: [false, true])
+    func scrollingWindowSelectionCarriesItsIdentityThroughStart(startsAtOnce: Bool) throws {
+        let controller = try makeController()
+        defer { controller.cancel() }
+        let target = WindowTarget(id: 54, frame: Self.displayB.frame.insetBy(dx: 200, dy: 150), ownerName: "QuickLookUIService", title: nil)
+        controller.injectHoverWindows([target])
+        var outcome: OverlayController.Outcome?
+        var windowID: CGWindowID?
+        controller.begin(mode: .window, purpose: .scroll, options: .init(startsScrollingAtOnce: startsAtOnce)) {
+            outcome = $0
+            windowID = $1
+        }
+        let view = try #require(controller.overlayView(for: Self.displayB.id))
+        controller.overlayView(view, didSelectWindow: target, modifiers: [])
+        if !startsAtOnce {
+            let setup = try #require(controller.scrollingSetup)
+            #expect(setup.windowID == target.id)
+            setup.debugStart(autoScrolls: true)
+        }
+        guard case .scroll(let area, let display, let auto) = outcome else {
+            Issue.record("Expected scrolling capture")
+            return
+        }
+        #expect(area == target.frame && display.id == Self.displayB.id)
+        #expect(auto == !startsAtOnce && windowID == target.id)
+    }
+
+    @Test func restoringAnAllInOneAreaCropsItToTheLockedRatioBeforeReturn() throws {
+        let controller = try makeController()
+        defer { controller.cancel() }
+        var overrides = OverlayController.SessionOverrides()
+        overrides.lockedAspectRatio = .square
+        let remembered = CGRect(x: Self.displayA.frame.minX + 100, y: 180, width: 300, height: 160)
+        var outcome: OverlayController.Outcome?
+        controller.begin(options: .init(allInOne: .init(), overrides: overrides), choosing: remembered) { outcome = $0 }
+        let setup = try #require(controller.allInOneSetup)
+        #expect(setup.area.size == CGSize(width: 160, height: 160))
+        #expect(setup.area.midX == remembered.midX && setup.area.midY == remembered.midY)
+        _ = setup.debugAct("return")
+        #expect(outcome?.takenArea == setup.area)
+    }
+
+    @Test func aTinyRetinaPresetCanBePositionedAndCapturedAtItsExactSize() throws {
+        let controller = try makeController()
+        defer { controller.cancel() }
+        var overrides = OverlayController.SessionOverrides()
+        overrides.fixedPixelSize = CGSize(width: 16, height: 17)
+        var outcome: OverlayController.Outcome?
+        controller.begin(options: .init(overrides: overrides)) { outcome = $0 }
+        let setup = try #require(controller.allInOneSetup)
+        let before = setup.area
+        let key = before.maxX < Self.displayA.frame.maxX ? "right" : "left"
+        _ = setup.debugAct(key)
+        #expect(setup.area.origin != before.origin)
+        _ = setup.debugAct("return")
+        #expect(outcome?.takenArea?.size == CGSize(width: 8, height: 8.5))
     }
 
     private func key(
@@ -59,7 +180,8 @@ struct OverlayMultiDisplayAndAllInOneTests {
         defer { controller.cancel() }
         controller.freezesScreen = false
         var result: OverlayController.Outcome?
-        controller.begin(options: .init(allInOne: .init())) { result = $0 }
+        var windowID: CGWindowID?
+        controller.begin(options: .init(allInOne: .init())) { result = $0; windowID = $1 }
         let view = try #require(controller.overlayView(for: Self.displayA.id))
         let isText = character == "o"
         view.keyDown(with: try key(character, code: isText ? 31 : 1))
@@ -73,14 +195,34 @@ struct OverlayMultiDisplayAndAllInOneTests {
         try #require(view.mode == .window)
 
         let frame = Self.displayA.frame.insetBy(dx: 100, dy: 100)
-        view.setHoveredWindow(WindowTarget(id: 81, frame: frame, ownerName: "Example", title: nil))
+        let target = WindowTarget(id: 81, frame: frame, ownerName: "Example", title: nil)
+        controller.injectHoverWindows([target])
+        view.setHoveredWindow(target)
         view.keyDown(with: try key("\r", code: 36))
-        guard case .allInOne(let choice, let area, let display, _) = result else {
-            Issue.record("Expected a visible-region All-In-One outcome")
+        if isText { expectIsolatedText(result, window: target, windowID: windowID) }
+        else { expectVisibleScrolling(result, window: target, windowID: windowID) }
+    }
+
+    private func expectIsolatedText(_ result: OverlayController.Outcome?, window target: WindowTarget, windowID: CGWindowID?) {
+        guard case .allInOneWindows(let choice, let windows, let area, let display, _) = result else {
+            Issue.record("Expected window-isolated All-In-One outcome for Text")
             return
         }
-        #expect(choice == (isText ? .text : .scroll))
-        #expect(area == frame)
+        #expect(choice == .text)
+        #expect(windows == [target])
+        #expect(windowID == nil)
+        #expect(area == target.frame)
+        #expect(display.id == Self.displayA.id)
+    }
+
+    private func expectVisibleScrolling(_ result: OverlayController.Outcome?, window target: WindowTarget, windowID: CGWindowID?) {
+        guard case .allInOne(let choice, let area, let display, _) = result else {
+            Issue.record("Expected a visible-region All-In-One outcome for Scrolling")
+            return
+        }
+        #expect(choice == .scroll)
+        #expect(windowID == target.id)
+        #expect(area == target.frame)
         #expect(display.id == Self.displayA.id)
     }
 
@@ -118,7 +260,7 @@ struct OverlayMultiDisplayAndAllInOneTests {
         )
         let controller = OverlayController(
             layoutProvider: { DisplayLayout(displays: [display]) },
-            capturer: ScreenCapturer(content: ShareableContentCache())
+            capturer: ScreenCapturer(content: ShareableContentCache()), spaceNotifications: NotificationCenter()
         )
         defer { controller.cancel() }
         controller.presentsPanels = false
@@ -132,7 +274,8 @@ struct OverlayMultiDisplayAndAllInOneTests {
         view.keyDown(with: try key("\t", code: 48))
         #expect(view.highlightedWindow?.window == back)
 
-        controller.overlayView(view, didPressAt: point)
+        let initialPointer = try #require(controller.debugPointer)
+        controller.overlayView(view, didPressAt: initialPointer)
         controller.overlayView(view, didReleaseWith: [])
         #expect(controller.allInOneSetup?.area == back.frame)
     }
@@ -382,6 +525,7 @@ struct OverlayMultiDisplayAndAllInOneTests {
         let first = WindowTarget(id: 1, frame: CGRect(x: 100_100, y: 100, width: 200, height: 150), ownerName: "AppA", title: "One")
         let second = WindowTarget(id: 2, frame: CGRect(x: 100_250, y: 200, width: 200, height: 150), ownerName: "AppB", title: "Two")
         let expectedUnion = first.frame.union(second.frame)
+        controller.injectHoverWindows([first, second])
 
         controller.overlayView(viewA, didSelectWindows: [first, second], modifiers: [])
 
@@ -610,6 +754,7 @@ struct OverlayMultiDisplayAndAllInOneTests {
 
         let winA = WindowTarget(id: 11, frame: CGRect(x: 100_100, y: 100, width: 300, height: 240), ownerName: "AppA", title: "Left")
         let winB = WindowTarget(id: 22, frame: CGRect(x: 100_950, y: 120, width: 300, height: 240), ownerName: "AppB", title: "Right")
+        controller.injectHoverWindows([winA, winB])
         let viewA = try #require(controller.overlayView(for: Self.displayA.id))
         let viewB = try #require(controller.overlayView(for: Self.displayB.id))
         viewA.switchMode(to: .window, windows: [winA, winB])

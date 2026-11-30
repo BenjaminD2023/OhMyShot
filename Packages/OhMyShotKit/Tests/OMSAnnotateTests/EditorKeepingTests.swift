@@ -24,6 +24,22 @@ struct EditorKeepingTests {
         session.undoManager.endUndoGrouping()
     }
 
+    @Test func thumbnailWorkIsSharedByDocumentAndHistoryNotificationsOfOneRevision() async throws {
+        let controller = makeEditor()
+        defer { controller.window?.delegate = nil; controller.close() }
+        var documentTask: Task<Void, Never>?, historyTask: Task<Void, Never>?
+        controller.session.observe { [weak controller] event in
+            if event == .document { documentTask = controller?.thumbnailTask }
+            if event == .history { historyTask = controller?.thumbnailTask }
+        }
+        step(controller.session) { controller.session.crop(to: CGRect(x: 2, y: 4, width: 160, height: 80)) }
+        let render = try #require(documentTask)
+        #expect(render == historyTask)
+        await render.value
+        let thumbnail = try #require(controller.currentThumbnail)
+        #expect(thumbnail.width == 128 && thumbnail.height == 64)
+    }
+
     @Test(arguments: [false, true])
     func successfulCopyKeepsTheRenderedEditsAndClosesOnlyWhenRequested(thenClose: Bool) async throws {
         let pasteboard = NSPasteboard.withUniqueName()
@@ -118,6 +134,128 @@ struct EditorKeepingTests {
         #expect(keptPNG == copiedPNG && copiedPNG != nil)
         #expect(controller.session.document.items.count == 2)
         #expect(controller.session.hasUnkeptChanges)
+        controller.session.undo()
+        #expect(controller.session.document == copiedDocument && !controller.session.hasUnkeptChanges)
+        controller.session.undo()
+        #expect(controller.session.document.items.isEmpty && controller.session.hasUnkeptChanges)
+        #expect(await controller.closeBeforeQuitting())
+        #expect(keptDocument?.items.isEmpty == true)
+    }
+
+    @Test func overlappingKeepsPersistTheirSnapshotsInRequestOrder() async {
+        let (entered, signal) = AsyncStream<Void>.makeStream()
+        var release: CheckedContinuation<Void, Never>?
+        var writes: [AnnotationDocument] = []
+        var actions = AnnotationEditorWindowController.Actions(keep: { document, _, _ in
+            writes.append(document)
+            return URL.temporaryDirectory.appending(path: "kept.png")
+        }, save: { _ in nil })
+        actions.copy = { _, _, _ in
+            await withCheckedContinuation { release = $0; signal.yield(()) }
+            return true
+        }
+        actions.pin = { _, _, kept in #expect(kept) }
+        let controller = makeEditor(actions: actions)
+        defer { controller.window?.delegate = nil; controller.close() }
+        let session = controller.session
+        step(session) { session.crop(to: CGRect(x: 5, y: 5, width: 140, height: 80)) }
+        let a = session.document
+        let copy = controller.copy(thenClose: false)
+        var started = entered.makeAsyncIterator()
+        _ = await started.next()
+        step(session) { session.crop(to: CGRect(x: 10, y: 10, width: 120, height: 70)) }
+        let b = session.document
+        let pin = controller.pin()
+        session.undo()
+        release?.resume()
+        await copy.value
+        await pin.value
+        #expect(writes == [a, b])
+        #expect(session.document == a && session.hasUnkeptChanges)
+    }
+
+    @Test func synchronousDragSupersedesAnEarlierCopyStillInFlight() async {
+        let file = URL.temporaryDirectory.appending(path: "kept.png")
+        var writes: [AnnotationDocument] = []
+        weak var editor: AnnotationEditorWindowController?
+        var actions = AnnotationEditorWindowController.Actions(keep: { document, _, _ in
+            writes.append(document)
+            return file
+        }, save: { _ in nil })
+        actions.copy = { _, _, _ in
+            guard let editor else { return false }
+            self.step(editor.session) { editor.session.crop(to: CGRect(x: 10, y: 10, width: 120, height: 70)) }
+            #expect(editor.fileForDragging() == file)
+            return true
+        }
+        let controller = makeEditor(actions: actions)
+        editor = controller
+        defer { controller.window?.delegate = nil; controller.close() }
+        step(controller.session) { controller.session.crop(to: CGRect(x: 5, y: 5, width: 140, height: 80)) }
+        await controller.copy(thenClose: false).value
+        #expect(writes == [controller.session.document])
+        #expect(!controller.session.hasUnkeptChanges)
+    }
+
+    enum Handoff: CaseIterable {
+        case drag, share, upload
+    }
+
+    @Test(arguments: Handoff.allCases)
+    func undoRestoresRedactionInImmutableProjectHandoffs(destination: Handoff) async throws {
+        let directory = URL.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let preview = directory.appending(path: "Review.png")
+        let base = makeBase()
+        let cover = Annotation(shape: .redaction(Redaction(rect: CGRect(x: 10, y: 10, width: 20, height: 20), method: .solid)),
+                               style: Style(color: .black))
+        let original = AnnotationDocument(pixelSize: CGSize(width: base.width, height: base.height), scale: 1, items: [cover])
+        let flat = try #require(AnnotationRenderer.flatten(original, base: base))
+        try ImageExporter.encoded(flat, as: .png).write(to: preview)
+        var uploaded: URL?
+        var actions = AnnotationEditorWindowController.Actions(keep: { _, _, _ in Issue.record("Unexpected project write"); return nil }, save: { _ in nil })
+        actions.upload = { file, _ in uploaded = file }
+        let controller = AnnotationEditorWindowController(image: base, scale: 1, document: original, title: "Review", fileURL: preview, actions: actions)
+        defer { controller.window?.delegate = nil; controller.close() }
+        controller.confirmsSaveOnClose = true
+        let session = controller.session
+        session.undoManager.groupsByEvent = false
+        step(session) {
+            var uncovered = original
+            uncovered.items = []
+            session.commit(uncovered, actionName: "Delete Redaction")
+        }
+        func handoff() async throws -> URL {
+            switch destination {
+            case .drag: return try #require(controller.fileForDragging())
+            case .share: return try #require(await controller.fileForSharing())
+            case .upload:
+                uploaded = nil
+                await controller.upload().value
+                return try #require(uploaded)
+            }
+        }
+        func red(at url: URL) throws -> Int {
+            let source = try #require(CGImageSourceCreateWithURL(url as CFURL, nil))
+            let image = try #require(CGImageSourceCreateImageAtIndex(source, 0, nil))
+            return Pixels(image)[20, 20].r
+        }
+        let unredacted = try await handoff()
+        #expect(try red(at: unredacted) == 255)
+        session.undo()
+        #expect(!session.hasUnkeptChanges)
+        let redacted = try await handoff()
+        #expect(try red(at: redacted) == 0)
+        #expect(try red(at: preview) == 0)
+        #expect(redacted != unredacted && redacted != preview)
+        let recipientCopy = try await handoff()
+        try Data(contentsOf: unredacted).write(to: recipientCopy, options: .atomic)
+        #expect(try red(at: try await handoff()) == 0)
+        session.redo()
+        _ = try await handoff()
+        #expect(try red(at: redacted) == 0)
+        #expect(try red(at: unredacted) == 255)
     }
 
     /// A copy the app could not make in the format Settings choose leaves nothing to drag, not the file without it.

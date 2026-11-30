@@ -28,7 +28,8 @@ public enum ReleaseNotes {
     public static func shouldShow(previousBuild: String?, currentBuild: String, onboardingPending: Bool = false) -> Bool {
         // Fresh installs show Getting Started instead of stacking What's New on top; existing users upgrading from a
         // release before `seenBuild` existed (where onboarding isn't pending) still see What's New once.
-        guard let previousBuild else { return !onboardingPending }
+        guard !onboardingPending else { return false }
+        guard let previousBuild else { return true }
         return currentBuild.compare(previousBuild, options: .numeric) == .orderedDescending
     }
 }

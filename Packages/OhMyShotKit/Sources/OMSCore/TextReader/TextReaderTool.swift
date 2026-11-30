@@ -1,8 +1,5 @@
 import CoreGraphics
-import Darwin
 import Foundation
-import OSLog
-import Synchronization
 
 /// A PP-OCR model pack the text reader reads with beside Vision (L2 beside L1, Docs/ocr.md › L2 beside L1).
 public struct TextReaderPack: Sendable, Equatable {
@@ -37,6 +34,41 @@ public enum TextReaderTool {
         case noAnswer(status: Int32)
         /// The complete run, including model loading and process exit, exceeded its deadline.
         case timedOut
+        case packUnavailable
+        case invalidPack(URL)
+        case memoryPressure
+    }
+
+    /// Call at application termination. Queued and running helpers cannot launch again after shutdown.
+    public static func terminateAllActiveProcesses() {
+        TextReaderProcesses.shared.terminateAll()
+    }
+
+    public struct Handwriting: Sendable, Equatable {
+        public let text: String
+        public let ended: TextReaderWire.Ending
+        public var isComplete: Bool { ended == .end }
+
+        public init(text: String, ended: TextReaderWire.Ending) {
+            self.text = text
+            self.ended = ended
+        }
+    }
+
+    /// Reads an explicitly selected picture or crop; incomplete readings are returned with their stop reason.
+    @concurrent
+    public static func readHandwriting(
+        ofPictureAt url: URL, pack: URL?, helper: URL, priority: QualityOfService = .userInitiated,
+        resources: ActiveResources = .shared, timeout: Duration = .seconds(35), ownsTemporaryInput: Bool = false
+    ) async throws -> Handwriting {
+        guard let pack else {
+            if ownsTemporaryInput { try? FileManager.default.removeItem(at: url) }
+            throw Failure.packUnavailable
+        }
+        let job = Job(id: UUID().uuidString, path: url.path(percentEncoded: false), vlm: pack.path(percentEncoded: false), task: "ocr")
+        let answer = try await run(job, helper: helper, priority: priority, resources: resources, timeout: min(timeout, .seconds(35)), temporaryInput: ownsTemporaryInput ? url : nil)
+        guard let text = answer.text, let ended = answer.ending else { throw Failure.unreadable(answer.error ?? "") }
+        return Handwriting(text: text, ended: ended)
     }
 
     /// A line a model pack read, in the picture's pixels with a top-left origin.
@@ -66,7 +98,8 @@ public enum TextReaderTool {
     public static func text(
         ofPictureAt url: URL, joinsWrappedLines: Bool, pack: URL? = nil, formulas: URL? = nil, vlm: URL? = nil, seconds: Double? = nil,
         languages: [String]? = nil,
-        helper: URL, priority: QualityOfService = .userInitiated, resources: ActiveResources = .shared, timeout: Duration = .seconds(120)
+        helper: URL, priority: QualityOfService = .userInitiated, resources: ActiveResources = .shared, timeout: Duration = .seconds(120),
+        ownsTemporaryInput: Bool = false, onInvalidPack: (@Sendable (URL) -> Void)? = nil
     ) async throws -> String {
         let configuredLanguages = languages?.isEmpty == false ? languages : nil
         let job = Job(
@@ -74,7 +107,10 @@ public enum TextReaderTool {
             formulas: formulas?.path(percentEncoded: false), vlm: vlm?.path(percentEncoded: false), seconds: seconds,
             languages: configuredLanguages
         )
-        let answer = try await run(job, helper: helper, priority: priority, resources: resources, timeout: timeout)
+        let answer = try await run(job, helper: helper, priority: priority, resources: resources, timeout: timeout, temporaryInput: ownsTemporaryInput ? url : nil)
+        if let path = answer.invalidPack, [job.pack, job.formulas, job.vlm].contains(path) {
+            onInvalidPack?(URL(filePath: path, directoryHint: .isDirectory))
+        }
         if let text = answer.text { return text }
         throw Failure.unreadable(answer.error ?? "")
     }
@@ -128,10 +164,10 @@ public enum TextReaderTool {
     @concurrent
     public static func formulas(
         ofPictureAt url: URL, pack: URL, helper: URL, found: (@Sendable (Int) -> Void)? = nil, priority: QualityOfService = .userInitiated,
-        resources: ActiveResources = .shared, timeout: Duration = .seconds(120)
+        resources: ActiveResources = .shared, timeout: Duration = .seconds(120), ownsTemporaryInput: Bool = false
     ) async throws -> [FoundFormula] {
         let counted: (@Sendable (Found) -> Void)? = found.map { found in { @Sendable counts in found(counts.formulas) } }
-        return try await elements(ofPictureAt: url, formulas: pack, helper: helper, found: counted, priority: priority, resources: resources, timeout: timeout).formulas
+        return try await elements(ofPictureAt: url, formulas: pack, helper: helper, found: counted, priority: priority, resources: resources, timeout: timeout, ownsTemporaryInput: ownsTemporaryInput).formulas
     }
 
     /// How many formulas, and how many tables and charts, the reader found to read.
@@ -158,7 +194,8 @@ public enum TextReaderTool {
     @concurrent
     public static func elements(
         ofPictureAt url: URL, formulas: URL? = nil, vlm: URL? = nil, seconds: Double? = nil, pressure: MemoryPressure? = nil, helper: URL,
-        found: (@Sendable (Found) -> Void)? = nil, priority: QualityOfService = .userInitiated, resources: ActiveResources = .shared, timeout: Duration? = nil
+        found: (@Sendable (Found) -> Void)? = nil, priority: QualityOfService = .userInitiated, resources: ActiveResources = .shared, timeout: Duration? = nil,
+        ownsTemporaryInput: Bool = false
     ) async throws -> (formulas: [FoundFormula], tables: [FoundTable], tablesLeft: Int) {
         let vlmSeconds = vlm != nil ? seconds : nil
         let timeout = elementsTimeout(formulas: formulas, vlm: vlm, seconds: vlmSeconds, override: timeout)
@@ -166,7 +203,7 @@ public enum TextReaderTool {
             id: UUID().uuidString, path: url.path(percentEncoded: false), formulas: formulas?.path(percentEncoded: false),
             vlm: vlm?.path(percentEncoded: false), seconds: vlmSeconds, pressure: pressure
         )
-        let answer = try await run(job, helper: helper, priority: priority, resources: resources, timeout: timeout, progress: found)
+        let answer = try await run(job, helper: helper, priority: priority, resources: resources, timeout: timeout, temporaryInput: ownsTemporaryInput ? url : nil, progress: found)
         if let formulas = answer.formulas { return (formulas, answer.tables ?? [], answer.tablesLeft ?? 0) }
         throw Failure.unreadable(answer.error ?? "")
     }
@@ -186,10 +223,11 @@ public enum TextReaderTool {
     /// The lines the pack in `pack` reads in the picture at `url`, alone, for the app to put beside its own reading.
     @concurrent
     public static func lines(
-        ofPictureAt url: URL, pack: URL, helper: URL, priority: QualityOfService = .userInitiated, resources: ActiveResources = .shared, timeout: Duration = .seconds(120)
+        ofPictureAt url: URL, pack: URL, helper: URL, priority: QualityOfService = .userInitiated, resources: ActiveResources = .shared, timeout: Duration = .seconds(120),
+        ownsTemporaryInput: Bool = false
     ) async throws -> [Line] {
         let job = Job(id: UUID().uuidString, path: url.path(percentEncoded: false), pack: pack.path(percentEncoded: false), lines: true)
-        let answer = try await run(job, helper: helper, priority: priority, resources: resources, timeout: timeout)
+        let answer = try await run(job, helper: helper, priority: priority, resources: resources, timeout: timeout, temporaryInput: ownsTemporaryInput ? url : nil)
         if let lines = answer.lines { return lines }
         throw Failure.unreadable(answer.error ?? "")
     }
@@ -225,10 +263,11 @@ public enum TextReaderTool {
     /// The formula pack). Without the spaces at its ends that upstream's tidying leaves where it unwraps `\text{}`.
     @concurrent
     public static func formula(
-        ofPictureAt url: URL, pack: URL, helper: URL, priority: QualityOfService = .userInitiated, resources: ActiveResources = .shared, timeout: Duration = .seconds(120)
+        ofPictureAt url: URL, pack: URL, helper: URL, priority: QualityOfService = .userInitiated, resources: ActiveResources = .shared, timeout: Duration = .seconds(120),
+        ownsTemporaryInput: Bool = false
     ) async throws -> Formula {
         let job = Job(id: UUID().uuidString, path: url.path(percentEncoded: false), formula: pack.path(percentEncoded: false))
-        let answer = try await run(job, helper: helper, priority: priority, resources: resources, timeout: timeout)
+        let answer = try await run(job, helper: helper, priority: priority, resources: resources, timeout: timeout, temporaryInput: ownsTemporaryInput ? url : nil)
         if let latex = answer.latex, let ending = answer.ending {
             return Formula(latex: latex.trimmingCharacters(in: .whitespacesAndNewlines), ended: ending)
         }
@@ -255,140 +294,5 @@ public enum TextReaderTool {
         throw Failure.unreadable(answer.error ?? "")
     }
 
-    /// Runs the reader on `job`. A line telling how far it got (`Answer.progress`) goes to `progress`; the answer is the
-    /// last other line for the job.
-    private static func run(
-        _ job: Job, helper: URL, priority: QualityOfService, resources: ActiveResources, timeout: Duration,
-        progress: (@Sendable (Found) -> Void)? = nil
-    ) async throws -> Answer {
-        try Task.checkCancellation()
-        var jobLine = try JSONEncoder().encode(job)
-        jobLine.append(0x0A)
-        let process = Process()
-        process.executableURL = helper
-        process.qualityOfService = priority
-        let input = Pipe(), output = Pipe()
-        process.standardInput = input
-        process.standardOutput = output
-        process.standardError = FileHandle.nullDevice
-        let (events, event) = AsyncStream.makeStream(of: RunEvent.self)
-        let lease = resources.acquire(.helperProcess)
-        process.terminationHandler = { process in
-            // Keep counting the actual helper, even after its caller stopped waiting.
-            lease.end()
-            event.yield(.exited(process.terminationStatus))
-        }
-        do {
-            try process.run()
-        } catch {
-            lease.end()
-            throw Failure.unavailable(error.localizedDescription)
-        }
-        let reader = output.fileHandleForReading
-        let descriptor = reader.fileDescriptor
-        _ = fcntl(descriptor, F_SETFL, fcntl(descriptor, F_GETFL) | O_NONBLOCK)
-        let closed = Mutex(false)
-        reader.readabilityHandler = { handle in
-            // Cancellation can close the handle while a dispatched callback is still queued. Guard
-            // the descriptor and use a nonblocking read: neither a closed handle nor a stale readiness
-            // notification can trap in Foundation or delay the caller's cleanup.
-            let next = closed.withLock { closed -> RunEvent? in
-                guard !closed else { return nil }
-                var bytes = [UInt8](repeating: 0, count: 64 * 1024)
-                let count = Darwin.read(descriptor, &bytes, bytes.count)
-                if count > 0 { return .bytes(Data(bytes.prefix(count))) }
-                if count == 0 || (errno != EAGAIN && errno != EINTR) { return .eof }
-                return nil
-            }
-            if let next {
-                event.yield(next)
-                if case .eof = next { handle.readabilityHandler = nil }
-            }
-        }
-        // A hung native prediction may ignore SIGTERM. A separate, short grace period then ends this
-        // one-shot helper for good; its caller never waits for the helper or its stdout descendants.
-        func stop() {
-            guard process.isRunning else { return }
-            process.terminate()
-            Task.detached {
-                try? await Task.sleep(for: .milliseconds(250))
-                if process.isRunning { _ = kill(process.processIdentifier, SIGKILL) }
-            }
-        }
-        let timer = Task {
-            do {
-                try await Task.sleep(for: timeout)
-                event.yield(.timedOut)
-            } catch {}
-        }
-        defer {
-            timer.cancel()
-            reader.readabilityHandler = nil
-            closed.withLock { closed in
-                closed = true
-                try? reader.close()
-            }
-            event.finish()
-        }
-        let writer = input.fileHandleForWriting
-        // Job paths can exceed the pipe's capacity; writing must not hold up the deadline either.
-        _ = fcntl(writer.fileDescriptor, F_SETNOSIGPIPE, 1)
-        let bytes = jobLine
-        Task.detached(priority: .utility) {
-            try? writer.write(contentsOf: bytes)
-            try? writer.close()
-        }
-
-        return try await withTaskCancellationHandler {
-            var buffered = Data()
-            var answer: Answer?
-            var ended = false
-            var status: Int32?
-            func receive(_ data: Data) {
-                guard let decoded = try? JSONDecoder().decode(Answer.self, from: data), decoded.id == job.id else { return }
-                if let found = decoded.progress { progress?(found) } else { answer = decoded }
-            }
-            for await next in events {
-                switch next {
-                case .bytes(let bytes):
-                    buffered.append(bytes)
-                    while let newline = buffered.firstIndex(of: 0x0A) {
-                        receive(Data(buffered[..<newline]))
-                        buffered.removeSubrange(...newline)
-                    }
-                case .eof:
-                    if !buffered.isEmpty { receive(buffered); buffered.removeAll() }
-                    ended = true
-                case .exited(let code): status = code
-                case .timedOut:
-                    stop()
-                    throw Failure.timedOut
-                case .cancelled:
-                    stop()
-                    throw CancellationError()
-                }
-                if ended, let status {
-                    try Task.checkCancellation()
-                    guard let answer else { throw Failure.noAnswer(status: status) }
-                    return answer
-                }
-            }
-            // A cancelled iterator may end before its queued cancellation event is delivered.
-            stop()
-            throw CancellationError()
-        } onCancel: {
-            event.yield(.cancelled)
-        }
-    }
-
-    private enum RunEvent: Sendable {
-        case bytes(Data)
-        case eof
-        case exited(Int32)
-        case timedOut
-        case cancelled
-    }
-
     private typealias Job = TextReaderWire.Job
-    private typealias Answer = TextReaderWire.Answer
 }

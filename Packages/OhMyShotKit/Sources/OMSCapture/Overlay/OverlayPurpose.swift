@@ -109,4 +109,12 @@ extension OverlayController.Purpose {
     func opensSizeControl(allInOne: Bool) -> Bool {
         takesPicture && !allInOne
     }
+
+    func supportsKeyboardFraming(allInOneAreaOnly: Bool) -> Bool {
+        switch self {
+        case .text, .scroll, .measure: true
+        case .screenshot: allInOneAreaOnly
+        case .annotate, .color, .record: false
+        }
+    }
 }
