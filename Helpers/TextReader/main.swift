@@ -147,9 +147,10 @@ struct VLMLayout: Decodable {
     let computeUnits: String
 }
 
-/// The layout models, loaded the first time a job asks them to find what its packs read: one model, from the formula pack
-/// when there is one, finding the formula pack's kinds and the VLM pack's both.
-var layoutFinders: [String: LayoutFinder] = [:]
+/// The layout models, keyed by pack folder + model file + compute units so toggling table/chart classes on or off
+/// (e.g. terminal vs non-terminal captures, or `warmFormula` followed by `elements`) reuses the already-loaded Core ML
+/// model instead of loading a second 145 MB copy.
+var layoutModels: [String: LayoutFinder] = [:]
 
 private struct LayoutSource {
     let folder: String
@@ -184,13 +185,15 @@ private struct LayoutSource {
 }
 
 func layoutFinder(formulas: String?, vlm: String?) async throws -> LayoutFinder {
-    let key = "\(formulas ?? "")\n\(vlm ?? "")"
-    if let finder = layoutFinders[key] { return finder }
     let source = try LayoutSource.resolve(formulas: formulas, vlm: vlm)
+    let key = "\(source.folder)\n\(source.layout.file)\n\(source.units)"
+    if let existing = layoutModels[key] {
+        return existing.withConfiguration(source.layout)
+    }
     let finder: LayoutFinder
     do { finder = try await LayoutFinder.load(from: URL(filePath: source.folder, directoryHint: .isDirectory), layout: source.layout, units: source.units) }
     catch { throw UnloadablePack(path: source.folder) }
-    layoutFinders[key] = finder
+    layoutModels[key] = finder
     return finder
 }
 
@@ -202,7 +205,7 @@ func layoutFinder(formulas: String?, vlm: String?) async throws -> LayoutFinder 
 func elements(
     inPictureAt file: URL, formulas formulaPack: String?, vlm vlmPack: String?, seconds: Double?, pressure: MemoryPressure,
     found: @escaping @Sendable (Int, Int) -> Void
-) async throws -> (image: CGImage, formulas: [FormulaMerge.Formula], tables: [TableMerge.Table], left: Int)? {
+) async throws -> (image: CGImage, formulas: [FormulaMerge.Formula], tables: [TableMerge.Table], left: Int, vlmUsed: Bool)? {
     let started = ContinuousClock.now
     guard let source = CGImageSourceCreateWithURL(file as CFURL, nil),
           let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
@@ -227,12 +230,16 @@ func elements(
         formulas = try await formulaReader(for: formulaPack).formulas(in: image, regions: formulaRegions)
     }
     var tables: [TableMerge.Table] = []
+    var vlmUsed = false
     if let vlmPack, !tableRegions.isEmpty {
-        guard MemoryPressure.current() == .normal else { return (image, formulas, [], tableRegions.count) }
+        guard MemoryPressure.current() == .normal else { return (image, formulas, [], tableRegions.count, false) }
         let deadline = seconds.map { started + .milliseconds(Int($0 * 1000)) }
-        tables = try readTables(in: image, regions: tableRegions, pack: vlmPack, deadline: deadline)
+        if deadline.map({ ContinuousClock.now < $0 }) ?? true {
+            vlmUsed = true
+            tables = try readTables(in: image, regions: tableRegions, pack: vlmPack, deadline: deadline)
+        }
     }
-    return (image, formulas, tables, left)
+    return (image, formulas, tables, left, vlmUsed)
 }
 
 private func readTables(
@@ -305,6 +312,16 @@ func send(_ answer: Answer) {
     output.write(line)
 }
 
+func sendFinal(_ answer: Answer, for job: Job, vlmUsed: Bool = false, allowKeepAlive: Bool = true) {
+    var answer = answer
+    if allowKeepAlive, job.keepAlive == true, job.mode != .tidy {
+        answer.keepAlive = true
+        if !vlmReaders.isEmpty { answer.vlmLoaded = true }
+        if vlmUsed { answer.vlmUsed = true }
+    }
+    send(answer)
+}
+
 for try await line in FileHandle.standardInput.bytes.lines {
     guard let job = try? JSONDecoder().decode(Job.self, from: Data(line.utf8)) else { continue }
     do {
@@ -312,39 +329,39 @@ for try await line in FileHandle.standardInput.bytes.lines {
         case .tidy:
             // Core ML keeps its cache under the process's bundle identifier, which the Info.plist in this binary names.
             let removed = Bundle.main.bundleIdentifier.map { CompiledModelCache.removeStale(in: CompiledModelCache.folder(forBundleIdentifier: $0)) }
-            send(Answer(id: job.id, removed: removed?.count ?? 0))
+            sendFinal(Answer(id: job.id, removed: removed?.count ?? 0), for: job, allowKeepAlive: false)
         case .warmVLM(let pack):
             guard pressure(for: job) == .normal else {
-                send(Answer(id: job.id, memoryPressure: true))
+                sendFinal(Answer(id: job.id, memoryPressure: true), for: job, allowKeepAlive: false)
                 continue
             }
             _ = try vlmReader(for: pack)
-            send(Answer(id: job.id, text: ""))
+            sendFinal(Answer(id: job.id, text: ""), for: job, vlmUsed: true)
         case .vlm(let pack, let task):
             guard pressure(for: job) == .normal else {
-                send(Answer(id: job.id, memoryPressure: true))
+                sendFinal(Answer(id: job.id, memoryPressure: true), for: job, allowKeepAlive: false)
                 continue
             }
             let file = try picture(of: job)
             guard let task = PaddleOCRVLReader.Task(rawValue: task) else { throw OCRError.unreadableImage }
             let deadline = task == .ocr ? ContinuousClock.now + PaddleOCRVLReader.handwritingTimeLimit : nil
             let reading = try vlmReader(for: pack).read(fileAt: file, task: task, deadline: deadline)
-            send(Answer(id: job.id, text: reading.text, ending: .init(reading.ending)))
+            sendFinal(Answer(id: job.id, text: reading.text, ending: .init(reading.ending)), for: job, vlmUsed: true)
         case .warmFormula(let pack):
             _ = try await formulaReader(for: pack)
             _ = try await layoutFinder(formulas: pack, vlm: nil)
-            send(Answer(id: job.id, text: ""))
+            sendFinal(Answer(id: job.id, text: ""), for: job)
         case .formula(let pack):
             let reader = try await formulaReader(for: pack)
             let reading = try await reader.read(fileAt: picture(of: job))
-            send(Answer(id: job.id, latex: reading.latex, ending: .init(reading.ending)))
+            sendFinal(Answer(id: job.id, latex: reading.latex, ending: .init(reading.ending)), for: job)
         case .warmPack(let pack):
             _ = try await reader(for: pack)
-            send(Answer(id: job.id, text: ""))
+            sendFinal(Answer(id: job.id, text: ""), for: job)
         case .lines(let pack):
             let file = try picture(of: job)
             let lines = try await reader(for: pack).recognize(fileAt: file).lines
-            send(Answer(id: job.id, lines: lines.map { TextReaderTool.Line(text: $0.text, box: $0.box, confidence: $0.confidence) }))
+            sendFinal(Answer(id: job.id, lines: lines.map { TextReaderTool.Line(text: $0.text, box: $0.box, confidence: $0.confidence) }), for: job)
         case .elements:
             let id = job.id
             let found = try await elements(
@@ -352,24 +369,26 @@ for try await line in FileHandle.standardInput.bytes.lines {
             ) { formulas, tables in
                 sendNow(.found(id: id, formulas: formulas, tables: tables))
             }
-            send(Answer(
+            sendFinal(Answer(
                 id: job.id,
                 formulas: (found?.formulas ?? []).map { TextReaderTool.FoundFormula(kind: .init($0.kind), box: $0.box, latex: $0.latex) },
                 tables: (found?.tables ?? []).map { TextReaderTool.FoundTable(kind: .init($0.kind), box: $0.box, rows: $0.rows, whole: $0.isWhole) },
                 tablesLeft: found.map { $0.left > 0 ? $0.left : nil } ?? nil
-            ))
+            ), for: job, vlmUsed: found?.vlmUsed == true)
         case .text:
             let file = try picture(of: job)
             let vision = pipeline(for: job.languages)
             let primary = await reading(with: job.pack, languages: job.languages)
             var result = try await primary.engine.recognize(fileAt: file)
             var invalidPack = primary.invalidPack
+            var vlmUsed = false
             // Formulas and tables only add to the text: when finding them fails, the text goes as Vision read it.
             if job.formulas != nil || job.vlm != nil {
                 do {
                     if let found = try await elements(
                         inPictureAt: file, formulas: job.formulas, vlm: job.vlm, seconds: job.seconds, pressure: pressure(for: job), found: { _, _ in }
                     ) {
+                        vlmUsed = found.vlmUsed
                         if !found.formulas.isEmpty { result.lines = await vision.lines(result.lines, with: found.formulas, in: found.image) }
                         if !found.tables.isEmpty {
                             let picture = CGRect(x: 0, y: 0, width: found.image.width, height: found.image.height)
@@ -381,11 +400,11 @@ for try await line in FileHandle.standardInput.bytes.lines {
                 } catch {}
             }
             let text = job.joinsWrappedLines.map { TextAssembler.assemble(result.lines, options: .init(joinsWrappedLines: $0)) } ?? result.text
-            send(Answer(id: job.id, text: text, invalidPack: invalidPack))
+            sendFinal(Answer(id: job.id, text: text, invalidPack: invalidPack), for: job, vlmUsed: vlmUsed, allowKeepAlive: invalidPack == nil)
         }
     } catch let failure as UnloadablePack {
-        send(Answer(id: job.id, error: "invalidModelPack", invalidPack: failure.path))
+        sendFinal(Answer(id: job.id, error: "invalidModelPack", invalidPack: failure.path), for: job, allowKeepAlive: false)
     } catch {
-        send(Answer(id: job.id, error: String(describing: error)))
+        sendFinal(Answer(id: job.id, error: String(describing: error)), for: job)
     }
 }

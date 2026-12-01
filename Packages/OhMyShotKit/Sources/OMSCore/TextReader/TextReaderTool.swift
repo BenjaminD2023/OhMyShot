@@ -39,9 +39,36 @@ public enum TextReaderTool {
         case memoryPressure
     }
 
-    /// Call at application termination. Queued and running helpers cannot launch again after shutdown.
+    /// Call at application termination. Queued, active, and warm idle helpers cannot launch again after shutdown.
     public static func terminateAllActiveProcesses() {
         TextReaderProcesses.shared.terminateAll()
+    }
+
+    /// Gracefully closes any idle warm helper processes (e.g. on system sleep, pack changes, or manual memory relief).
+    public static func evictIdleProcesses() {
+        TextReaderProcesses.shared.evictIdleWorkers()
+    }
+
+    /// Whether an idle warm helper already has the formula pack loaded for `helper`.
+    public static func hasWarmWorker(
+        forFormula pack: URL, helper: URL, priority: QualityOfService = .userInitiated, resources: ActiveResources = .shared
+    ) -> Bool {
+        TextReaderProcesses.shared.hasWarmWorker(
+            loadedKey: "formula:\(pack.path(percentEncoded: false))",
+            helper: helper, priority: priority, resources: resources
+        )
+    }
+
+    /// Pre-loads the formula pack into a warm resident helper while the user selects, hiding model load latency.
+    @concurrent
+    public static func prewarm(
+        formula pack: URL, helper: URL, priority: QualityOfService = .userInitiated,
+        resources: ActiveResources = .shared, timeout: Duration = .seconds(30)
+    ) async throws {
+        guard !hasWarmWorker(forFormula: pack, helper: helper, priority: priority, resources: resources) else { return }
+        let job = Job(id: UUID().uuidString, warm: true, formula: pack.path(percentEncoded: false), keepAlive: true)
+        let answer = try await run(job, helper: helper, priority: priority, resources: resources, timeout: timeout)
+        if let error = answer.error { throw Failure.unreadable(error) }
     }
 
     public struct Handwriting: Sendable, Equatable {
@@ -59,13 +86,14 @@ public enum TextReaderTool {
     @concurrent
     public static func readHandwriting(
         ofPictureAt url: URL, pack: URL?, helper: URL, priority: QualityOfService = .userInitiated,
-        resources: ActiveResources = .shared, timeout: Duration = .seconds(35), ownsTemporaryInput: Bool = false
+        resources: ActiveResources = .shared, timeout: Duration = .seconds(35), ownsTemporaryInput: Bool = false,
+        keepAlive: Bool = true
     ) async throws -> Handwriting {
         guard let pack else {
             if ownsTemporaryInput { try? FileManager.default.removeItem(at: url) }
             throw Failure.packUnavailable
         }
-        let job = Job(id: UUID().uuidString, path: url.path(percentEncoded: false), vlm: pack.path(percentEncoded: false), task: "ocr")
+        let job = Job(id: UUID().uuidString, path: url.path(percentEncoded: false), vlm: pack.path(percentEncoded: false), task: "ocr", keepAlive: keepAlive ? true : nil)
         let answer = try await run(job, helper: helper, priority: priority, resources: resources, timeout: min(timeout, .seconds(35)), temporaryInput: ownsTemporaryInput ? url : nil)
         guard let text = answer.text, let ended = answer.ending else { throw Failure.unreadable(answer.error ?? "") }
         return Handwriting(text: text, ended: ended)
@@ -99,13 +127,13 @@ public enum TextReaderTool {
         ofPictureAt url: URL, joinsWrappedLines: Bool, pack: URL? = nil, formulas: URL? = nil, vlm: URL? = nil, seconds: Double? = nil,
         languages: [String]? = nil,
         helper: URL, priority: QualityOfService = .userInitiated, resources: ActiveResources = .shared, timeout: Duration = .seconds(120),
-        ownsTemporaryInput: Bool = false, onInvalidPack: (@Sendable (URL) -> Void)? = nil
+        ownsTemporaryInput: Bool = false, keepAlive: Bool = true, onInvalidPack: (@Sendable (URL) -> Void)? = nil
     ) async throws -> String {
         let configuredLanguages = languages?.isEmpty == false ? languages : nil
         let job = Job(
             id: UUID().uuidString, path: url.path(percentEncoded: false), joinsWrappedLines: joinsWrappedLines, pack: pack?.path(percentEncoded: false),
             formulas: formulas?.path(percentEncoded: false), vlm: vlm?.path(percentEncoded: false), seconds: seconds,
-            languages: configuredLanguages
+            languages: configuredLanguages, keepAlive: keepAlive ? true : nil
         )
         let answer = try await run(job, helper: helper, priority: priority, resources: resources, timeout: timeout, temporaryInput: ownsTemporaryInput ? url : nil)
         if let path = answer.invalidPack, [job.pack, job.formulas, job.vlm].contains(path) {
@@ -195,13 +223,13 @@ public enum TextReaderTool {
     public static func elements(
         ofPictureAt url: URL, formulas: URL? = nil, vlm: URL? = nil, seconds: Double? = nil, pressure: MemoryPressure? = nil, helper: URL,
         found: (@Sendable (Found) -> Void)? = nil, priority: QualityOfService = .userInitiated, resources: ActiveResources = .shared, timeout: Duration? = nil,
-        ownsTemporaryInput: Bool = false
+        ownsTemporaryInput: Bool = false, keepAlive: Bool = true
     ) async throws -> (formulas: [FoundFormula], tables: [FoundTable], tablesLeft: Int) {
         let vlmSeconds = vlm != nil ? seconds : nil
         let timeout = elementsTimeout(formulas: formulas, vlm: vlm, seconds: vlmSeconds, override: timeout)
         let job = Job(
             id: UUID().uuidString, path: url.path(percentEncoded: false), formulas: formulas?.path(percentEncoded: false),
-            vlm: vlm?.path(percentEncoded: false), seconds: vlmSeconds, pressure: pressure
+            vlm: vlm?.path(percentEncoded: false), seconds: vlmSeconds, pressure: pressure, keepAlive: keepAlive ? true : nil
         )
         let answer = try await run(job, helper: helper, priority: priority, resources: resources, timeout: timeout, temporaryInput: ownsTemporaryInput ? url : nil, progress: found)
         if let formulas = answer.formulas { return (formulas, answer.tables ?? [], answer.tablesLeft ?? 0) }
@@ -224,9 +252,9 @@ public enum TextReaderTool {
     @concurrent
     public static func lines(
         ofPictureAt url: URL, pack: URL, helper: URL, priority: QualityOfService = .userInitiated, resources: ActiveResources = .shared, timeout: Duration = .seconds(120),
-        ownsTemporaryInput: Bool = false
+        ownsTemporaryInput: Bool = false, keepAlive: Bool = true
     ) async throws -> [Line] {
-        let job = Job(id: UUID().uuidString, path: url.path(percentEncoded: false), pack: pack.path(percentEncoded: false), lines: true)
+        let job = Job(id: UUID().uuidString, path: url.path(percentEncoded: false), pack: pack.path(percentEncoded: false), lines: true, keepAlive: keepAlive ? true : nil)
         let answer = try await run(job, helper: helper, priority: priority, resources: resources, timeout: timeout, temporaryInput: ownsTemporaryInput ? url : nil)
         if let lines = answer.lines { return lines }
         throw Failure.unreadable(answer.error ?? "")
@@ -264,9 +292,9 @@ public enum TextReaderTool {
     @concurrent
     public static func formula(
         ofPictureAt url: URL, pack: URL, helper: URL, priority: QualityOfService = .userInitiated, resources: ActiveResources = .shared, timeout: Duration = .seconds(120),
-        ownsTemporaryInput: Bool = false
+        ownsTemporaryInput: Bool = false, keepAlive: Bool = true
     ) async throws -> Formula {
-        let job = Job(id: UUID().uuidString, path: url.path(percentEncoded: false), formula: pack.path(percentEncoded: false))
+        let job = Job(id: UUID().uuidString, path: url.path(percentEncoded: false), formula: pack.path(percentEncoded: false), keepAlive: keepAlive ? true : nil)
         let answer = try await run(job, helper: helper, priority: priority, resources: resources, timeout: timeout, temporaryInput: ownsTemporaryInput ? url : nil)
         if let latex = answer.latex, let ending = answer.ending {
             return Formula(latex: latex.trimmingCharacters(in: .whitespacesAndNewlines), ended: ending)
@@ -288,6 +316,7 @@ public enum TextReaderTool {
     @concurrent
     @discardableResult
     public static func tidy(helper: URL, priority: QualityOfService = .utility, resources: ActiveResources = .shared, timeout: Duration = .seconds(120)) async throws -> Int {
+        TextReaderProcesses.shared.evictIdleWorkers()
         let job = Job(id: UUID().uuidString, tidy: true)
         let answer = try await run(job, helper: helper, priority: priority, resources: resources, timeout: timeout)
         if let removed = answer.removed { return removed }

@@ -327,6 +327,7 @@ public struct VisionPipeline: OCREngine {
         let observations = try await withTimeout(timeout) {
             try await slots.run { try await configured.perform(on: image) }
         }
+        await RecognitionWarmup.shared.markCompleted(for: languages.map(\.minimalIdentifier))
         let read = ContinuousClock.now
         defer {
             if let trace = options.trace {

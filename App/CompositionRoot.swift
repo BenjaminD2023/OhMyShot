@@ -376,6 +376,22 @@ final class CompositionRoot {
                 TextRecognition.setDefaultLanguages(languages)
             }
         })
+        observations.append(Task {
+            var initial = true
+            for await _ in Observations({ settings.disabledModelPacks }) {
+                if initial {
+                    initial = false
+                    continue
+                }
+                TextReaderTool.evictIdleProcesses()
+            }
+        })
+        observations.append(Task { [weak self] in
+            for await _ in NSWorkspace.shared.notificationCenter.notifications(named: NSWorkspace.willSleepNotification) {
+                TextReaderTool.evictIdleProcesses()
+                self?.textCapture.releaseIdleModels()
+            }
+        })
         observations.append(Task { [weak self] in
             for await format in Observations({ settings.colorFormat }) {
                 // Every overlay's magnifier reads in it, not only Pick Color's: C copies it while capturing.
@@ -728,6 +744,7 @@ final class CompositionRoot {
         pins.finishKeeping()
         if guidesStorage?.isActive == true { guidesStorage?.stop() }
         textReader.stop()
+        textCapture.releaseIdleModels(force: true)
         TextReaderTool.terminateAllActiveProcesses()
     }
 

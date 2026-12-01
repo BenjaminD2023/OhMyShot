@@ -503,6 +503,7 @@ extension TextCaptureCoordinator {
         _ snapshot: CapturedSnapshot, translating: Bool = false, newWindow: Bool = false,
         in target: TextRecognitionWindowController? = nil
     ) {
+        cancelTranslatorRelease()
         let controller: TextRecognitionWindowController
         if let target {
             controller = target
@@ -635,8 +636,9 @@ extension TextCaptureCoordinator {
                 self.panel = nil
             }
             if self.panel == nil && self.extraPanels.isEmpty {
-                // Nothing translates until the next panel: the system's models need not stay loaded.
-                await self.translator.releaseSessions()
+                // Keep translation sessions warm briefly so consecutive panels or Translate Area calls skip reloading
+                // the on-device model (~0.8 s), then release them once idle.
+                self.scheduleTranslatorRelease()
             }
         }
         return controller

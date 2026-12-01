@@ -401,4 +401,212 @@ struct TextReaderToolTests {
         #expect(read.formulas.map(\.latex) == ["x^2"])
         #expect(resources.isIdle)
     }
+
+    /// A stand-in persistent helper that loops over stdin JSON lines and confirms `keepAlive: true` with its PID.
+    private func persistentHelper(_ body: String? = nil) throws -> (script: URL, starts: URL) {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "OMSTextReaderPoolTests-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let starts = folder.appending(path: "starts")
+        let script = folder.appending(path: "reader")
+        let loopBody = body ?? """
+        id=$(printf '%s' "$line" | sed -E 's/.*"id":"([^"]+)".*/\\1/')
+        printf '{"id":"%s","text":"pid=%s","keepAlive":true}\\n' "$id" "$$"
+        """
+        let content = """
+        #!/bin/sh
+        echo "$$" >> '\(starts.path(percentEncoded: false))'
+        while IFS= read -r line; do
+        \(loopBody)
+        done
+        """
+        try content.write(to: script, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path(percentEncoded: false))
+        return (script, starts)
+    }
+
+    @Test func persistentHelperIsReusedAcrossJobsAndRetiresAfterIdleTimeout() async throws {
+        let (reader, starts) = try persistentHelper()
+        defer { try? FileManager.default.removeItem(at: reader.deletingLastPathComponent()) }
+        let resources = ActiveResources()
+        let pool = TextReaderProcesses(
+            idleTimeout: .milliseconds(250), vlmIdleTimeout: .milliseconds(150), maxIdleWorkers: 2, monitorsSystemPressure: false
+        )
+        let firstJob = TextReaderWire.Job(id: UUID().uuidString, path: "/tmp/1.png", joinsWrappedLines: false, keepAlive: true)
+        let secondJob = TextReaderWire.Job(id: UUID().uuidString, path: "/tmp/2.png", joinsWrappedLines: false, keepAlive: true)
+
+        let first = try await TextReaderTool.run(firstJob, helper: reader, priority: .userInitiated, resources: resources, timeout: .seconds(5), processes: pool)
+        #expect(pool.idleWorkerCount == 1)
+        let second = try await TextReaderTool.run(secondJob, helper: reader, priority: .userInitiated, resources: resources, timeout: .seconds(5), processes: pool)
+        #expect(first.text == second.text)
+        let pids = try String(contentsOf: starts, encoding: .utf8).split(separator: "\n")
+        #expect(pids.count == 1)
+        let pid = try #require(Int32(pids[0]))
+
+        try await eventually { pool.idleWorkerCount == 0 && resources.isIdle && kill(pid, 0) != 0 }
+    }
+
+    @Test func nonVLMJobDoesNotBorrowVLMLoadedWorkerAndVLMRetiresOnItsOwnBudget() async throws {
+        let (reader, starts) = try persistentHelper("""
+        id=$(printf '%s' "$line" | sed -E 's/.*"id":"([^"]+)".*/\\1/')
+        case "$line" in
+            *'"task":"ocr"'*)
+                vlm_loaded=1
+                printf '{"id":"%s","text":"pid=%s","ending":"end","keepAlive":true,"vlmLoaded":true,"vlmUsed":true}\\n' "$id" "$$"
+                ;;
+            *'"vlm":'*)
+                if [ "${vlm_loaded:-0}" = "1" ]; then
+                    printf '{"id":"%s","formulas":[],"tables":[],"keepAlive":true,"vlmLoaded":true}\\n' "$id"
+                else
+                    printf '{"id":"%s","formulas":[],"tables":[],"keepAlive":true}\\n' "$id"
+                fi
+                ;;
+            *'"formula":'*)
+                printf '{"id":"%s","latex":"pid=%s","ending":"end","keepAlive":true}\\n' "$id" "$$"
+                ;;
+        esac
+        """)
+        defer { try? FileManager.default.removeItem(at: reader.deletingLastPathComponent()) }
+        let resources = ActiveResources()
+        let pool = TextReaderProcesses(
+            idleTimeout: .seconds(5), vlmIdleTimeout: .milliseconds(300), maxIdleWorkers: 2, monitorsSystemPressure: false
+        )
+        defer { pool.evictIdleWorkers() }
+
+        let vlmPack = reader.deletingLastPathComponent()
+        for name in ["model.safetensors", "config.json", "vocabulary.json", "prompts.json"] {
+            try Data("{}".utf8).write(to: vlmPack.appending(path: name))
+        }
+
+        // Job 1 loads the VLM in PID A.
+        let job1 = TextReaderWire.Job(id: UUID().uuidString, path: "/tmp/h.tiff", vlm: vlmPack.path(percentEncoded: false), task: "ocr", keepAlive: true)
+        let ans1 = try await TextReaderTool.run(job1, helper: reader, priority: .userInitiated, resources: resources, timeout: .seconds(5), processes: pool)
+
+        // Job 2 is a pure formula read: must not borrow the VLM-loaded worker (spawns lightweight PID B).
+        let job2 = TextReaderWire.Job(id: UUID().uuidString, path: "/tmp/f.tiff", formula: "/packs/formula", keepAlive: true)
+        let ans2 = try await TextReaderTool.run(job2, helper: reader, priority: .userInitiated, resources: resources, timeout: .seconds(5), processes: pool)
+        #expect(ans1.text != ans2.latex)
+        #expect(pool.idleWorkerCount == 2)
+
+        // Job 3 is an elements read with VLM enabled but no tables found (vlmUsed nil): reuses PID A without resetting VLM TTL.
+        try await Task.sleep(for: .milliseconds(120))
+        let job3 = TextReaderWire.Job(id: UUID().uuidString, path: "/tmp/e.tiff", vlm: vlmPack.path(percentEncoded: false), keepAlive: true)
+        _ = try await TextReaderTool.run(job3, helper: reader, priority: .userInitiated, resources: resources, timeout: .seconds(5), processes: pool)
+        let pids = try String(contentsOf: starts, encoding: .utf8).split(separator: "\n")
+        #expect(pids.count == 2)
+
+        // PID A expires on its VLM budget while lightweight PID B stays warm.
+        let vlmPID = try #require(Int32(pids[0]))
+        let lightPID = try #require(Int32(pids[1]))
+        try await eventually { kill(vlmPID, 0) != 0 && pool.idleWorkerCount == 1 }
+        #expect(kill(lightPID, 0) == 0)
+
+        pool.evictIdleWorkers()
+        try await eventually { pool.idleWorkerCount == 0 && resources.isIdle && kill(lightPID, 0) != 0 }
+    }
+
+    @Test func deadPooledWorkerIsTransparentlyRetriedOnAFreshHelper() async throws {
+        let (reader, starts) = try persistentHelper()
+        defer { try? FileManager.default.removeItem(at: reader.deletingLastPathComponent()) }
+        let resources = ActiveResources()
+        let pool = TextReaderProcesses(
+            idleTimeout: .seconds(10), vlmIdleTimeout: .seconds(10), maxIdleWorkers: 2, monitorsSystemPressure: false
+        )
+        defer { pool.evictIdleWorkers() }
+
+        let first = try await TextReaderTool.run(
+            TextReaderWire.Job(id: UUID().uuidString, path: "/tmp/1.png", joinsWrappedLines: false, keepAlive: true),
+            helper: reader, priority: .userInitiated, resources: resources, timeout: .seconds(5), processes: pool
+        )
+        let pid1 = try #require(Int32(try String(contentsOf: starts, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)))
+        _ = kill(pid1, SIGKILL)
+        // Fire immediately (racing with terminationHandler) to verify transparent retry on a stale worker.
+        let second = try await TextReaderTool.run(
+            TextReaderWire.Job(id: UUID().uuidString, path: "/tmp/2.png", joinsWrappedLines: false, keepAlive: true),
+            helper: reader, priority: .userInitiated, resources: resources, timeout: .seconds(5), processes: pool
+        )
+        #expect(second.text != nil && second.text != first.text)
+        let pids = try String(contentsOf: starts, encoding: .utf8).split(separator: "\n")
+        #expect(pids.count == 2)
+        pool.evictIdleWorkers()
+        try await eventually { resources.isIdle }
+    }
+
+    @Test func elevatedMemoryPressurePreventsParkingAndEvictsIdleWorkers() async throws {
+        let (reader, _) = try persistentHelper()
+        defer { try? FileManager.default.removeItem(at: reader.deletingLastPathComponent()) }
+        let resources = ActiveResources()
+        let pressure = Mutex(MemoryPressure.normal)
+        let pool = TextReaderProcesses(
+            currentPressure: { pressure.withLock { $0 } },
+            idleTimeout: .seconds(10), vlmIdleTimeout: .seconds(10), maxIdleWorkers: 2, monitorsSystemPressure: false
+        )
+
+        _ = try await TextReaderTool.run(
+            TextReaderWire.Job(id: UUID().uuidString, path: "/tmp/1.png", joinsWrappedLines: false, keepAlive: true),
+            helper: reader, priority: .userInitiated, resources: resources, timeout: .seconds(5), processes: pool
+        )
+        #expect(pool.idleWorkerCount == 1)
+
+        pressure.withLock { $0 = .warning }
+        _ = try await TextReaderTool.run(
+            TextReaderWire.Job(id: UUID().uuidString, path: "/tmp/2.png", joinsWrappedLines: false, keepAlive: true),
+            helper: reader, priority: .userInitiated, resources: resources, timeout: .seconds(5), processes: pool
+        )
+        try await eventually { pool.idleWorkerCount == 0 && resources.isIdle }
+    }
+
+    @Test func formulaPrewarmReusesWarmWorkerOnNextFormulaRead() async throws {
+        let (reader, starts) = try persistentHelper("""
+        id=$(printf '%s' "$line" | sed -E 's/.*"id":"([^"]+)".*/\\1/')
+        case "$line" in
+            *'"warm":true'*)
+                printf '{"id":"%s","text":"","keepAlive":true}\\n' "$id"
+                ;;
+            *)
+                printf '{"id":"%s","latex":"x^2","ending":"end","keepAlive":true}\\n' "$id"
+                ;;
+        esac
+        """)
+        defer { try? FileManager.default.removeItem(at: reader.deletingLastPathComponent()) }
+        let resources = ActiveResources()
+        let pool = TextReaderProcesses(
+            idleTimeout: .seconds(10), vlmIdleTimeout: .seconds(10), maxIdleWorkers: 2, monitorsSystemPressure: false
+        )
+        defer { pool.evictIdleWorkers() }
+
+        let pack = URL(filePath: "/packs/formula", directoryHint: .isDirectory)
+        #expect(!pool.hasWarmWorker(loadedKey: "formula:\(pack.path(percentEncoded: false))", helper: reader, priority: .userInitiated, resources: resources))
+        _ = try await TextReaderTool.run(
+            TextReaderWire.Job(id: UUID().uuidString, warm: true, formula: pack.path(percentEncoded: false), keepAlive: true),
+            helper: reader, priority: .userInitiated, resources: resources, timeout: .seconds(5), processes: pool
+        )
+        #expect(pool.hasWarmWorker(loadedKey: "formula:\(pack.path(percentEncoded: false))", helper: reader, priority: .userInitiated, resources: resources))
+
+        let answer = try await TextReaderTool.run(
+            TextReaderWire.Job(id: UUID().uuidString, path: "/tmp/f.tiff", formula: pack.path(percentEncoded: false), keepAlive: true),
+            helper: reader, priority: .userInitiated, resources: resources, timeout: .seconds(5), processes: pool
+        )
+        #expect(answer.latex == "x^2")
+        let pids = try String(contentsOf: starts, encoding: .utf8).split(separator: "\n")
+        #expect(pids.count == 1)
+        pool.evictIdleWorkers()
+        try await eventually { resources.isIdle }
+    }
+
+    @Test func terminateAllKillsIdleWarmWorkers() async throws {
+        let (reader, starts) = try persistentHelper()
+        defer { try? FileManager.default.removeItem(at: reader.deletingLastPathComponent()) }
+        let resources = ActiveResources()
+        let pool = TextReaderProcesses(
+            idleTimeout: .seconds(10), vlmIdleTimeout: .seconds(10), maxIdleWorkers: 2, monitorsSystemPressure: false
+        )
+        _ = try await TextReaderTool.run(
+            TextReaderWire.Job(id: UUID().uuidString, path: "/tmp/1.png", joinsWrappedLines: false, keepAlive: true),
+            helper: reader, priority: .userInitiated, resources: resources, timeout: .seconds(5), processes: pool
+        )
+        let pid = try #require(Int32(try String(contentsOf: starts, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)))
+        #expect(pool.idleWorkerCount == 1)
+        pool.terminateAll()
+        try await eventually { pool.idleWorkerCount == 0 && resources.isIdle && kill(pid, 0) != 0 }
+    }
 }
