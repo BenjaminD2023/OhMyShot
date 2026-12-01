@@ -299,7 +299,8 @@ extension CaptureCoordinator {
     /// around the window as the display shows it now and kept with the pictures backgrounds use, so the capture can be
     /// marked up and kept the same later.
     func windowBackground(
-        for frame: CapturedFrame, optionHeld: Bool, pixelsPerPoint: CGFloat? = nil, options: ResolvedCaptureOptions? = nil
+        for frame: CapturedFrame, optionHeld: Bool, pixelsPerPoint: CGFloat? = nil,
+        pictureFrame: CGRect? = nil, options: ResolvedCaptureOptions? = nil
     ) async -> CaptureBackground {
         let effective = effectiveOptions(options)
         let automaticPreset = windowPresetBackdrop(for: options)
@@ -308,7 +309,9 @@ extension CaptureCoordinator {
         case .none: return .none
         case .preset: return automaticPreset.map(CaptureBackground.backdrop) ?? .none
         case .wallpaper:
-            guard let backdrop = await wallpaperBackdrop(around: frame, pixelsPerPoint: pixelsPerPoint, windowShadow: effective.windowShadow) else {
+            guard let backdrop = await wallpaperBackdrop(
+                around: frame, pixelsPerPoint: pixelsPerPoint, pictureFrame: pictureFrame, windowShadow: effective.windowShadow
+            ) else {
                 Log.capture.notice("Window screenshot without the desktop picture: it could not be taken")
                 return .none
             }
@@ -344,13 +347,15 @@ extension CaptureCoordinator {
     #endif
 
     /// The desktop picture around a window capture as a background: as much of it as the finished picture covers.
-    private func wallpaperBackdrop(around frame: CapturedFrame, pixelsPerPoint: CGFloat? = nil, windowShadow: Bool? = nil) async -> Backdrop? {
+    private func wallpaperBackdrop(
+        around frame: CapturedFrame, pixelsPerPoint: CGFloat? = nil, pictureFrame: CGRect? = nil, windowShadow: Bool? = nil
+    ) async -> Backdrop? {
         let layout = displays.layout
         guard let display = layout.display(id: frame.displayID) ?? layout.display(at: CGPoint(x: frame.frame.midX, y: frame.frame.midY)),
               let wallpaper = try? await capturer.captureWallpapers(of: [display])[display.id] else { return nil }
         let padding = CaptureBackground.wallpaperPadding
         let imageScale = pixelsPerPoint ?? display.pixelsPerPoint
-        let picture = WallpaperCrop.pictureFrame(of: frame.image, window: frame.frame, pixelsPerPoint: imageScale)
+        let picture = pictureFrame ?? WallpaperCrop.pictureFrame(of: frame.image, window: frame.frame, pixelsPerPoint: imageScale)
         guard let region = WallpaperCrop.region(
             around: picture, picturePixels: CGSize(width: frame.image.width, height: frame.image.height),
             pixelsPerPoint: imageScale, padding: padding, on: display

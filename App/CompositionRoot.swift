@@ -575,12 +575,14 @@ final class CompositionRoot {
             self?.annotations.annotate(notKept: image, document: document, scale: scale, title: name, record: record, add: add)
         }
         // All-In-One hands on what it does not do itself.
-        captures.allInOneTextWithPolicy = { [weak self] area, frozen, copiesToClipboard, allowsCloud in
+        captures.allInOneTextWithPolicy = { [weak self] area, frozen, windows, copiesToClipboard, allowsCloud in
             guard let self else { return }
             let joinLines = !self.settings.textRecognitionKeepsLineBreaks
             Task {
-                await self.textCapture.recognize(region: area, frozen: frozen, joinLines: joinLines,
-                                                 copiesToClipboard: copiesToClipboard, allowsCloud: allowsCloud)
+                await self.textCapture.recognize(
+                    region: area, frozen: frozen, windows: windows, joinLines: joinLines,
+                    copiesToClipboard: copiesToClipboard, allowsCloud: allowsCloud
+                )
             }
         }
         captures.onCaptureWindowsTextWithPolicy = { [weak self] windows, copiesToClipboard, allowsCloud in

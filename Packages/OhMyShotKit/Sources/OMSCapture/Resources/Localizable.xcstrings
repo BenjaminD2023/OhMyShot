@@ -7825,6 +7825,40 @@
         }
       }
     },
+    "This window is too large to capture. Resize it or choose a smaller window." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta ventana es demasiado grande para capturarla. Cambia su tamaño o elige una ventana más pequeña."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cette fenêtre est trop grande pour être capturée. Redimensionnez-la ou choisissez une fenêtre plus petite."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このウインドウは大きすぎるためキャプチャできません。サイズを変更するか、より小さいウインドウを選択してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此窗口太大，无法截图。请缩小窗口或选择较小的窗口。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此視窗太大，無法擷取。請縮小視窗或選擇較小的視窗。"
+          }
+        }
+      }
+    },
     "Tolerance: %@ · T / + / −" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -8128,6 +8162,74 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "寬度（像素）"
+          }
+        }
+      }
+    },
+    "Window capture exceeds the memory budget. Choose fewer or smaller windows." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La captura supera el límite de memoria. Elige menos ventanas o ventanas más pequeñas."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La capture dépasse la limite de mémoire. Sélectionnez moins de fenêtres ou des fenêtres plus petites."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ウインドウのキャプチャがメモリ上限を超えました。ウインドウの数を減らすか、小さいウインドウを選択してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "窗口截图超出内存预算。请选择更少或更小的窗口。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "視窗擷取超出記憶體預算。請選擇更少或更小的視窗。"
+          }
+        }
+      }
+    },
+    "Window capture unavailable. Confirm to try again." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se puede capturar la ventana. Confirma para volver a intentarlo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible de capturer la fenêtre. Confirmez pour réessayer."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ウインドウをキャプチャできません。確定操作で再試行できます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暂时无法截取窗口。再次确认可重试。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暫時無法擷取視窗。再次確認即可重試。"
           }
         }
       }

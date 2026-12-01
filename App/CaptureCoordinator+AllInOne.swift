@@ -40,6 +40,8 @@ extension CaptureCoordinator {
     private func handleAllInOneDirectOutcome(_ outcome: OverlayController.Outcome, context: OverlayCaptureContext) {
         if captureWindowOutcome(outcome, context: context, desktopHide: nil) { return }
         switch outcome {
+        case .allInOneWindowSnapshots:
+            handleAllInOneWindowSnapshots(outcome, context: context)
         case .record(let target, let display, let choices):
             finishAllInOneRecord(target, on: display, choices: choices, app: context.app)
         case .color(let color, let point, _, let modifiers, let keyboard):
@@ -100,10 +102,11 @@ extension CaptureCoordinator {
                 await deliver(frozen, appName: context.app, windowTitle: context.title, copiesToClipboard: context.copiesToClipboard, followUp: followUp)
             }
         } else {
+            let transientSnapshots = overlay.transientCaptureSnapshots
             runCaptureTask(for: followUp, desktopHide: desktopHide) { [self, followUp] in
                 await captureArea(
                     area, appName: context.app, windowTitle: context.title, copiesToClipboard: context.copiesToClipboard,
-                    followUp: followUp, desktopHide: desktopHide
+                    followUp: followUp, transientSnapshots: transientSnapshots, desktopHide: desktopHide
                 )
             }
         }
@@ -123,6 +126,10 @@ extension CaptureCoordinator {
         if windows.isEmpty {
             return readAllInOneArea(area, frozen: frozen, context: context)
         }
+        if let frozen, let allInOneTextWithPolicy {
+            allInOneTextWithPolicy(area, frozen, windows, context.copiesToClipboard, context.allowsCloud)
+            return
+        }
         if let onCaptureWindowsTextWithPolicy {
             onCaptureWindowsTextWithPolicy(windows, context.copiesToClipboard, context.allowsCloud)
         } else if context.allowsCloud, let onCaptureWindowsText {
@@ -133,8 +140,11 @@ extension CaptureCoordinator {
     }
 
     private func readAllInOneArea(_ area: CGRect, frozen: CapturedFrame?, context: OverlayCaptureContext) {
-        if context.allowsCloud, let allInOneText { allInOneText(area, frozen) }
-        else if let allInOneTextWithPolicy { allInOneTextWithPolicy(area, frozen, context.copiesToClipboard, context.allowsCloud) }
+        if let allInOneTextWithPolicy {
+            allInOneTextWithPolicy(area, frozen, [], context.copiesToClipboard, context.allowsCloud)
+        } else if context.allowsCloud, let allInOneText {
+            allInOneText(area, frozen, [])
+        }
         else { reportCaptureFailure() }
     }
 
@@ -148,7 +158,7 @@ extension CaptureCoordinator {
     }
 
     /// Keeps All-In-One's area for next time, while Settings say to; the whole display is no area to keep.
-    private func remember(_ area: CGRect, on display: DisplayInfo) {
+    func remember(_ area: CGRect, on display: DisplayInfo) {
         guard settings.allInOneRemembersArea, area != display.frame else { return }
         settings.allInOneArea = RememberedArea(area: area, on: display)
     }

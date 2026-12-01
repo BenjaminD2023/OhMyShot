@@ -683,6 +683,29 @@ struct OverlayKeyTests {
     }
     #endif
 
+    @Test func windowClickKeepsTheTargetHighlightedAtMouseDown() throws {
+        let frame = CGRect(x: 100, y: 100, width: 400, height: 300)
+        let front = WindowTarget(id: 10, frame: frame, ownerName: "Front", title: nil)
+        let back = WindowTarget(id: 20, frame: frame, ownerName: "Back", title: nil)
+        let view = OverlayView(display: Self.display)
+        let recorder = Recorder()
+        view.delegate = recorder
+        let point = CGPoint(x: 200, y: 200)
+        view.reset(pointer: point, mode: .window, windows: [front, back], showsToolbar: false, purpose: .screenshot)
+
+        func shiftEvent(_ type: NSEvent.EventType) throws -> NSEvent {
+            try #require(NSEvent.mouseEvent(
+                with: type, location: point, modifierFlags: .shift, timestamp: 0, windowNumber: 0, context: nil,
+                eventNumber: 0, clickCount: 1, pressure: 1
+            ))
+        }
+        view.mouseDown(with: try shiftEvent(.leftMouseDown))
+        view.setHoveredWindow(back)
+        view.mouseUp(with: try shiftEvent(.leftMouseUp))
+        #expect(view.selectedWindows == [front])
+        #expect(view.hoveredWindow == back)
+    }
+
     @Test func optionClickAndOptionReturnForwardOptionWithoutConflictingWithShiftMultiSelect() throws {
         let front = WindowTarget(id: 10, frame: CGRect(x: 100, y: 100, width: 400, height: 300), ownerName: "AppA", title: "Front")
         let back = WindowTarget(id: 20, frame: CGRect(x: 150, y: 120, width: 400, height: 300), ownerName: "AppB", title: "Back")

@@ -5,7 +5,9 @@ import Testing
 
 /// Scrolling capture's stitching, on made-up pages scrolled as a person would: the picture must be the page
 /// itself, pixel for pixel, with what stays put on screen kept once.
-struct ScrollStitcherTests {
+// These fixtures only use value buffers and Core Graphics. Keep the long pixel loops off the
+// AppKit executor so overlay startup and input tests can process their events while this suite runs.
+nonisolated struct ScrollStitcherTests {
     static let space = CGColorSpace(name: CGColorSpace.sRGB)!
     static let white: UInt32 = 0xFFFF_FFFF
 

@@ -9,6 +9,13 @@ public enum AllInOneChoice: Equatable, Sendable {
     case text
     case scroll
     case record
+
+    var usesWindowSnapshots: Bool {
+        switch self {
+        case .screenshot, .text: true
+        case .scroll, .record: false
+        }
+    }
 }
 
 /// What All-In-One shows once an area is chosen: the area framed on the dimmed screen with its corners and edges to
@@ -57,6 +64,31 @@ final class AllInOneSetupView: AreaSetupView<AllInOneActionBar> {
     private let kind: Kind
     private let annotates: Bool
     private var windowFrames: [CGRect]
+    private var windowPixelSize: CGSize?
+    private var windowSnapshotStatus: String?
+    private var windowOutputPixelSize: CGSize?
+
+    func setWindowSnapshotStatus(_ status: String?) {
+        windowSnapshotStatus = status
+        placeBar()
+        setAccessibilityValue(status ?? pixelReading)
+    }
+
+    @discardableResult
+    func updateConfirmedWindowGeometry(_ frames: [CGRect], outputPixelSize: CGSize? = nil) -> Bool {
+        guard !windowFrames.isEmpty else { return false }
+        let visibleFrames = frames.compactMap { frame -> CGRect? in
+            let clipped = frame.intersection(display.frame)
+            return clipped.isNull || clipped.isEmpty ? nil : clipped
+        }
+        guard let first = visibleFrames.first else { return false }
+        windowFrames = frames
+        windowPixelSize = outputPixelSize
+        area = visibleFrames.dropFirst().reduce(first) { $0.union($1) }
+        update()
+        return true
+    }
+
     /// The area in global points.
     private(set) var area: CGRect
     /// The shape kept while the area is resized or a size typed; nil for any shape.
@@ -126,6 +158,7 @@ final class AllInOneSetupView: AreaSetupView<AllInOneActionBar> {
         self.area = area
         if !windowFrames.isEmpty {
             windowFrames = []
+            windowPixelSize = nil
             onAreaAdjusted?(area)
         }
         update()
@@ -142,7 +175,7 @@ final class AllInOneSetupView: AreaSetupView<AllInOneActionBar> {
 
     /// The area's size in pixels, as it will be captured.
     private var pixelReading: String {
-        AreaFrame.pixelReading(area.size, pixelsPerPoint: display.pixelsPerPoint)
+        AreaFrame.pixelReading(pixelSize, pixelsPerPoint: 1)
     }
 
     /// What the bar shows of the size and the shape, for tests.
@@ -156,8 +189,11 @@ final class AllInOneSetupView: AreaSetupView<AllInOneActionBar> {
 
     /// The area's size in pixels.
     private var pixelSize: CGSize {
+        if let windowPixelSize { return windowPixelSize }
+        let bounds = windowFrames.reduce(CGRect.null) { $0.union($1) }
+        let size = bounds.isNull ? area.size : bounds.size
         let scale = display.pixelsPerPoint
-        return CGSize(width: (area.width * scale).rounded(), height: (area.height * scale).rounded())
+        return CGSize(width: (size.width * scale).rounded(), height: (size.height * scale).rounded())
     }
 
     private func update() {
@@ -181,7 +217,7 @@ final class AllInOneSetupView: AreaSetupView<AllInOneActionBar> {
     /// its place above the area's corner.
     override func placeBar() {
         super.placeBar()
-        chrome.reading = bar.isHidden ? pixelReading : ""
+        chrome.reading = windowSnapshotStatus ?? (bar.isHidden ? pixelReading : "")
     }
 
     /// Keeps `ratio` (nil: any shape), reshaping the area to it at once around its middle.
@@ -536,6 +572,7 @@ final class AreaSizeFields: NSView, NSTextFieldDelegate {
     private let widthFill = CALayer()
     private let heightFill = CALayer()
     private var shown = CGSize.zero
+    private var fieldValues = CGSize.zero
 
     init() {
         super.init(frame: .zero)
@@ -668,8 +705,15 @@ final class AreaSizeFields: NSView, NSTextFieldDelegate {
     /// The area's size in pixels; a field being typed in keeps what is typed unless `typedOver`.
     func show(_ size: CGSize, typedOver: Bool = false) {
         shown = size
-        if typedOver || !width.isEditing { width.stringValue = String(Int(size.width)) }
-        if typedOver || !height.isEditing { height.stringValue = String(Int(size.height)) }
+        // Keep the comparison value in sync with each editor, even if a snapshot changes the displayed size.
+        if typedOver || !width.isEditing {
+            fieldValues.width = size.width
+            width.stringValue = String(Int(size.width))
+        }
+        if typedOver || !height.isEditing {
+            fieldValues.height = size.height
+            height.stringValue = String(Int(size.height))
+        }
         let widths = (
             width: width.isEditing && !typedOver ? capsuleWidths.width : capsuleWidth(for: width),
             height: height.isEditing && !typedOver ? capsuleWidths.height : capsuleWidth(for: height)
@@ -739,8 +783,8 @@ final class AreaSizeFields: NSView, NSTextFieldDelegate {
     /// too small, the smallest area, or a shape kept may have changed.
     private func commit(_ field: NSControl) {
         if let value = Int(Self.digits(in: field.stringValue)), value > 0 {
-            if field === width, CGFloat(value) != shown.width { onSize?(value, nil) }
-            if field === height, CGFloat(value) != shown.height { onSize?(nil, value) }
+            if field === width, CGFloat(value) != fieldValues.width { onSize?(value, nil) }
+            if field === height, CGFloat(value) != fieldValues.height { onSize?(nil, value) }
         }
         show(shown, typedOver: true)
     }

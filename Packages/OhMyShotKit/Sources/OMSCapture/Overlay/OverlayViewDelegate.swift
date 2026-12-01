@@ -27,6 +27,7 @@ protocol OverlayViewDelegate: AnyObject {
     func overlayView(_ view: OverlayView, didSelectWindows targets: [WindowTarget], modifiers: NSEvent.ModifierFlags)
     /// Multi-window selection changed on one display; the controller mirrors it across all displays.
     func overlayView(_ view: OverlayView, didChangeSelectedWindows targets: [WindowTarget])
+    func pointerHitsWindow(_ target: WindowTarget, at point: CGPoint) -> Bool
     /// Keyboard cycling changed the hovered window; the controller mirrors it across all displays and moves focus.
     func overlayView(_ view: OverlayView, didCycleWindow target: WindowTarget?)
     func overlayView(_ view: OverlayView, cycleAutomaticWindowBackward backward: Bool) -> Bool
@@ -82,6 +83,7 @@ extension OverlayViewDelegate {
         }
     }
     func overlayView(_ view: OverlayView, didChangeSelectedWindows targets: [WindowTarget]) {}
+    func pointerHitsWindow(_ target: WindowTarget, at point: CGPoint) -> Bool { target.frame.contains(point) }
     func overlayView(_ view: OverlayView, didCycleWindow target: WindowTarget?) {}
     func overlayView(_ view: OverlayView, cycleAutomaticWindowBackward backward: Bool) -> Bool { false }
     func overlayView(_ view: OverlayView, confirmAutomaticWindowWith modifiers: NSEvent.ModifierFlags) -> Bool { false }

@@ -136,6 +136,98 @@ struct WindowPickerTests {
         #expect(captured == game.target && !panel.isVisible)
     }
 
+    @Test func choosingHandsOffTheSameNativePixelsThatMadeThePreview() async throws {
+        let original = try frame(width: 960)
+        let replacement = try frame(width: 800)
+        let game = game
+        let id = UUID()
+        var captures = 0
+        let picker = WindowPickerController(layout: layout, recording: nil, preferredProcessID: game.processID,
+                                            load: { [game] }, preview: { _ in replacement })
+        defer { picker.close() }
+        picker.previewSnapshot = { target in
+            captures += 1
+            let native = CapturedFrame(image: captures == 1 ? original : replacement, hdrImage: nil,
+                                       displayID: self.main.id, frame: target.frame)
+            return WindowSnapshot(sessionID: id, target: target, frame: native, pictureFrame: target.frame,
+                                  pixelsPerPoint: 2, capturedAt: Date())
+        }
+        var handedOff: CGImage?
+        picker.onChoose = { [weak picker] _, _, _ in handedOff = picker?.confirmedSnapshot?.frame.image }
+        await picker.reload().value
+        let chooser = try #require(picker.window?.contentView)
+        let capture = try #require(descendants(of: chooser).compactMap { $0 as? NSButton }.first { $0.title == "Capture" })
+        #expect(picker.confirmedSnapshot?.frame.image === original)
+        capture.performClick(nil)
+        #expect(handedOff === original)
+        #expect(captures == 1)
+    }
+
+    @Test func anOversizedWindowShowsSingleWindowGuidanceAndRetryRefreshesTheCatalog() async throws {
+        let game = game, browser = browser
+        let image = try frame()
+        var initialLoads = 0
+        var refreshes = 0
+        let picker = WindowPickerController(layout: layout, recording: nil, load: {
+            initialLoads += 1
+            return [game]
+        }, preview: { _ in image })
+        defer { picker.close() }
+        picker.refreshWindowList = {
+            refreshes += 1
+            return [browser]
+        }
+        picker.previewSnapshot = { target in
+            if target.id == game.target.id { throw WindowSnapshotStore.StoreError.budgetExceeded }
+            let captured = CapturedFrame(image: image, hdrImage: nil, displayID: self.main.id, frame: target.frame)
+            return WindowSnapshot(sessionID: UUID(), target: target, frame: captured, pictureFrame: target.frame,
+                                  pixelsPerPoint: 2, capturedAt: Date())
+        }
+
+        await picker.reload().value
+        let root = try #require(picker.window?.contentView)
+        let capture = try #require(descendants(of: root).compactMap { $0 as? NSButton }.first { $0.title == "Capture" })
+        let retry = try #require(descendants(of: root).compactMap { $0 as? NSButton }.first { $0.title == "Try Again" })
+        #expect(initialLoads == 1 && refreshes == 0)
+        #expect(!capture.isEnabled && !retry.isHidden)
+        #expect(descendants(of: root).compactMap { $0 as? NSTextField }.contains {
+            !$0.isHidden && $0.stringValue == "This window is too large to capture. Resize it or choose a smaller window."
+        })
+
+        await picker.reload().value
+        #expect(initialLoads == 1 && refreshes == 1)
+        #expect(picker.confirmedSnapshot?.target == browser.target)
+        #expect(capture.isEnabled && retry.isHidden)
+    }
+
+    @Test(arguments: [true, false])
+    func preferredAppPopupIsFilteredOnlyForRecordingOnLoadAndRefresh(recording: Bool) async throws {
+        let image = try frame(), browser = browser, game = game
+        var menu = WindowTarget(id: 101, frame: main.frame, ownerName: browser.target.ownerName, title: "Menu")
+        menu.isPopupMenu = true
+        let popup = WindowCatalog.Choice(target: menu, processID: browser.processID, isOnScreen: true)
+        let replacement = WindowCatalog.Choice(
+            target: WindowTarget(id: 102, frame: main.frame, ownerName: browser.target.ownerName, title: "New document"),
+            processID: browser.processID, isOnScreen: true
+        )
+        var previews: [WindowTarget] = []
+        let picker = WindowPickerController(
+            layout: layout, recording: recording ? RecordingChoices() : nil, preferredProcessID: browser.processID,
+            load: { [popup, browser, game] }, preview: { previews.append($0); return image }
+        )
+        defer { picker.close() }
+        picker.refreshWindowList = { [popup, replacement, game] }
+
+        await picker.reload().value
+        #expect(picker.model.selected == (recording ? browser : popup))
+        #expect(picker.model.application?.windows == (recording ? [browser] : [popup, browser]))
+
+        await picker.reload().value
+        #expect(picker.model.selected == (recording ? replacement : popup))
+        #expect(picker.model.application?.windows == (recording ? [replacement] : [popup, replacement]))
+        #expect(previews == (recording ? [browser.target, replacement.target] : [popup.target, popup.target]))
+    }
+
     @Test func aLatePreviewCannotReplaceTheNewlyChosenApp() async throws {
         let game = game, browser = browser, firstImage = try frame(width: 960), secondImage = try frame(width: 800)
         let started = AsyncStream<Void>.makeStream()

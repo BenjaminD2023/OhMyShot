@@ -48,6 +48,19 @@ struct AllInOneSetupTests {
         #expect(view.chrome.showsHandles == false)
     }
 
+    @Test func confirmedWindowGeometryUpdatesTheSetupAreaWithoutDroppingWindowChrome() {
+        let original = CGRect(x: 100, y: 200, width: 300, height: 150)
+        let moved = CGRect(x: 250, y: 260, width: 280, height: 180)
+        let view = AllInOneSetupView(display: Self.display, area: original, offersUpload: true, windowFrames: [original])
+
+        #expect(view.updateConfirmedWindowGeometry([moved]))
+        #expect(view.area == moved)
+        #expect(view.chrome.selectionPath?.boundingBox == AreaFrame.local(moved, on: Self.display))
+
+        #expect(!view.updateConfirmedWindowGeometry([CGRect(x: 900, y: 200, width: 300, height: 150)]))
+        #expect(view.area == moved)
+    }
+
     @Test func boundaryNudgeThatLeavesTheAreaUnchangedKeepsWindowChrome() {
         let area = CGRect(x: Self.display.frame.minX, y: Self.area.minY, width: 300, height: 150)
         let view = AllInOneSetupView(display: Self.display, area: area, offersUpload: true, windowFrames: [area])

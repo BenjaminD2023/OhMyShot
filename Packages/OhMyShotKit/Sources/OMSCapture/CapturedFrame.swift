@@ -2,12 +2,26 @@ import CoreGraphics
 import OMSCore
 
 nonisolated public struct TransientCaptureSnapshot: Sendable {
+    public enum Compositing: Sendable, Equatable { case replace, over }
+
     public let frame: CapturedFrame
     public let regions: [CGRect]
+    public let compositing: Compositing
+    public let windowID: CGWindowID?
 
-    public init(frame: CapturedFrame, regions: [CGRect]) {
+    public init(
+        frame: CapturedFrame, regions: [CGRect], compositing: Compositing = .replace, windowID: CGWindowID? = nil
+    ) {
         self.frame = frame
         self.regions = regions
+        self.compositing = compositing
+        self.windowID = windowID
+    }
+
+    /// A live base capture already contains this window only when it remains visible across the capture interval.
+    public func needsRestoration(visibleBefore: Set<CGWindowID>, visibleAfter: Set<CGWindowID>) -> Bool {
+        guard let windowID else { return true }
+        return !visibleBefore.contains(windowID) || !visibleAfter.contains(windowID)
     }
 }
 
@@ -107,10 +121,9 @@ public struct CapturedFrame: Sendable {
         ) else { return nil }
         let restoredHDR: CGImage?
         if let hdrImage {
-            guard let image = Self.restoringTransientContent(
+            restoredHDR = Self.restoringTransientContent(
                 in: hdrImage, frame: frame, snapshots: snapshots, cursor: cursor, usesHDR: true
-            ) else { return nil }
-            restoredHDR = image
+            )
         } else {
             restoredHDR = nil
         }
@@ -132,12 +145,7 @@ public struct CapturedFrame: Sendable {
         context.draw(baseImage, in: bitmap)
         var changed = false
         for snapshot in snapshots {
-            guard let sourceImage = usesHDR ? snapshot.frame.hdrImage : snapshot.frame.image else {
-                if usesHDR && snapshot.regions.contains(where: { !$0.intersection(frame).intersection(snapshot.frame.frame).isEmpty }) {
-                    return nil
-                }
-                continue
-            }
+            let sourceImage = usesHDR ? snapshot.frame.hdrImage ?? snapshot.frame.image : snapshot.frame.image
             let sourceScale = CGFloat(sourceImage.width) / snapshot.frame.frame.width
             guard sourceScale.isFinite, sourceScale > 0 else { return nil }
             for region in snapshot.regions {
@@ -174,7 +182,7 @@ public struct CapturedFrame: Sendable {
                 context.clip(to: bitmap)
                 context.clip(to: clip)
                 context.interpolationQuality = abs(sourceScale - scale) < 0.001 ? .none : .high
-                context.setBlendMode(.copy)
+                context.setBlendMode(snapshot.compositing == .replace ? .copy : .normal)
                 context.draw(source, in: destination)
                 context.restoreGState()
                 changed = true

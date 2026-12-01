@@ -100,10 +100,11 @@ extension TextCaptureCoordinator {
     /// the card then says the text came from that app. The cloud model's text, when it comes, is copied as it reads.
     func recognize(
         _ image: CGImage, selection: CGRect, place: AppTextPlace? = nil, joinLines: Bool, copiesToClipboard: Bool, allowsCloud: Bool = false,
+        capturedScale: CGFloat? = nil,
         done: ((String?) -> Void)? = nil
     ) async {
         guard !Task.isCancelled else { done?(nil); return }
-        let capturedScale = selection.width > 0 ? CGFloat(image.width) / selection.width : 1
+        let capturedScale = capturedScale ?? (selection.width > 0 ? CGFloat(image.width) / selection.width : 1)
         var snapshot = CapturedSnapshot(
             image: image, scale: capturedScale, source: String(localized: "Screen Area"), place: place, allowsCloud: allowsCloud
         )

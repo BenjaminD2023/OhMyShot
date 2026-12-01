@@ -256,7 +256,7 @@ final class TextCaptureCoordinator {
                     activeRequest = nil
                     done?(nil)
                 }
-            case .annotated, .color, .record, .scroll, .allInOne, .allInOneWindows, .cancelled:
+            case .annotated, .color, .record, .scroll, .allInOne, .allInOneWindows, .allInOneWindowSnapshots, .cancelled:
                 activeRequest = nil
                 done?(nil)
             }
@@ -266,13 +266,15 @@ final class TextCaptureCoordinator {
     /// Reads a region of a display, as the overlay does after a drag. Also used by scripted checks.
     /// - Parameters:
     ///   - frozen: the region as the overlay held it still; nil captures it now.
+    ///   - windows: selected windows whose app supplies accessible text when they share an owner.
     ///   - copiesToClipboard: false leaves the clipboard alone, so scripted checks never replace what
     ///     the user copied.
     ///   - allowsCloud: true for a person's own drag: it reads with the cloud model while Settings says Capture Text
     ///     does. The URL API never sends a capture to one.
     ///   - done: told the text copied, or nil when there was none (also when Escape stopped the reading).
     func recognize(
-        region rect: CGRect, frozen: CapturedFrame? = nil, joinLines: Bool, copiesToClipboard: Bool = true, allowsCloud: Bool = false,
+        region rect: CGRect, frozen: CapturedFrame? = nil, windows: [WindowTarget] = [],
+        joinLines: Bool, copiesToClipboard: Bool = true, allowsCloud: Bool = false,
         requestID: UUID? = nil, done: ((String?) -> Void)? = nil
     ) async {
         await runReading(continuing: requestID, done: done) { [self] in
@@ -280,9 +282,10 @@ final class TextCaptureCoordinator {
             do {
                 let frame = try await capture(rect, frozen: frozen)
                 try Task.checkCancellation()
+                let place = windows.isEmpty ? Self.place(of: frame) : Self.place(of: frame, windows: windows)
                 await recognize(
-                    frame.image, selection: rect, place: Self.place(of: frame), joinLines: joinLines, copiesToClipboard: copiesToClipboard,
-                    allowsCloud: allowsCloud, done: done
+                    frame.image, selection: rect, place: place, joinLines: joinLines, copiesToClipboard: copiesToClipboard,
+                    allowsCloud: allowsCloud, capturedScale: Self.scale(of: frame), done: done
                 )
             } catch {
                 guard !Task.isCancelled else { done?(nil); return }
@@ -357,7 +360,7 @@ final class TextCaptureCoordinator {
     /// Where a picture of the screen was, for asking the apps there for their text; a window's own app for a window.
     /// Nil for a window of OhMyShot's own (Settings, History, an editor): it isn't asked about its own text.
     private static func place(of frame: CapturedFrame, window: WindowTarget? = nil) -> AppTextPlace? {
-        let owner = window.flatMap { WindowCatalog.owner(of: $0.id) }
+        let owner = window?.pid ?? window.flatMap { WindowCatalog.owner(of: $0.id) }
         if window != nil, owner == nil || owner == ProcessInfo.processInfo.processIdentifier { return nil }
         return AppTextPlace(frame: frame.frame, scale: scale(of: frame), pid: owner)
     }
@@ -366,8 +369,8 @@ final class TextCaptureCoordinator {
     /// since the app in front at a line could be one whose window wasn't picked.
     private static func place(of frame: CapturedFrame, windows targets: [WindowTarget]) -> AppTextPlace? {
         guard let first = targets.first else { return nil }
-        let owner = WindowCatalog.owner(of: first.id)
-        guard targets.dropFirst().allSatisfy({ WindowCatalog.owner(of: $0.id) == owner }) else { return nil }
+        let owner = first.pid ?? WindowCatalog.owner(of: first.id)
+        guard targets.dropFirst().allSatisfy({ ($0.pid ?? WindowCatalog.owner(of: $0.id)) == owner }) else { return nil }
         return place(of: frame, window: first)
     }
 
@@ -433,7 +436,7 @@ final class TextCaptureCoordinator {
                     activeRequest = nil
                     done?(nil)
                 }
-            case .annotated, .color, .record, .scroll, .allInOne, .allInOneWindows, .cancelled:
+            case .annotated, .color, .record, .scroll, .allInOne, .allInOneWindows, .allInOneWindowSnapshots, .cancelled:
                 activeRequest = nil
                 done?(nil)
             }
@@ -584,8 +587,9 @@ final class TextCaptureCoordinator {
                 } else {
                     activeRequest = nil
                 }
-            case .annotated, .color, .record, .scroll, .allInOne, .allInOneWindows, .cancelled:
+            case .annotated, .color, .record, .scroll, .allInOne, .allInOneWindows, .allInOneWindowSnapshots, .cancelled:
                 activeRequest = nil
+                break
             }
         }
     }

@@ -346,6 +346,7 @@ struct OverlayLoupeTests {
         view.reset(pointer: fixture.global, mode: .area, windows: [], showsToolbar: false, purpose: .annotate, captureLoupeStyle: .actualSize)
         view.show(fixture.frame, frozen: true)
         view.enterAnnotation()
+        let standardReticle = try #require(view.debugLoupeReticlePath)
         #expect(view.debugPointerLayers.loupe == nil)
 
         view.showEdgeLoupe(at: point)
@@ -353,6 +354,18 @@ struct OverlayLoupeTests {
         #expect(!lens.contains(point), "The enlarged lens stands beside the edge, not over it")
         #expect(view.debugPointerLayers.colorReading != nil)
         #expect(view.debugLensRaised)
+        let reticle = try #require(view.debugLoupeReticlePath)
+        let center = lens.width / 2
+        var arms: [CGPoint] = []
+        reticle.applyWithBlock { element in
+            if element.pointee.type == .moveToPoint || element.pointee.type == .addLineToPoint {
+                arms.append(element.pointee.points[0])
+            }
+        }
+        #expect(arms.count == 8)
+        #expect(arms.allSatisfy { ($0.x == center) != ($0.y == center) })
+        #expect(reticle.boundingBoxOfPath.midX == center && reticle.boundingBoxOfPath.midY == center)
+        #expect(view.debugLoupeCenterColors.outlineVisible)
         // Enlarged on the marked pixel (800, 599 from the top-left), 15 pixels across, whatever the aiming lens was.
         let image = view.debugLoupeImageGeometry
         let width = CGFloat(fixture.frame.image.width), height = CGFloat(fixture.frame.image.height)
@@ -363,6 +376,7 @@ struct OverlayLoupeTests {
         view.showEdgeLoupe(at: nil)
         #expect(view.debugPointerLayers.loupe == nil && view.debugPointerLayers.colorReading == nil)
         #expect(!view.debugLensRaised)
+        #expect(view.debugLoupeReticlePath == standardReticle)
 
         // A live screen has no pixels to enlarge.
         view.reset(pointer: fixture.global, mode: .area, windows: [], showsToolbar: false, purpose: .record)

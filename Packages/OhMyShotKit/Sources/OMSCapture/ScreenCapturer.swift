@@ -28,6 +28,191 @@ public final class ScreenCapturer {
         WindowCatalog.choices(from: try await content.fresh().windows, layout: layout)
     }
 
+    func windowSnapshotSource(sessionID: UUID, layout: DisplayLayout, shadow: Bool, showsCursor: Bool) -> WindowSnapshotSource {
+        WindowSnapshotSource(sessionID: sessionID, layout: layout, shadow: shadow, showsCursor: showsCursor)
+    }
+
+    /// Owns the shareable-window list for one All-In-One session. The chooser and native captures
+    /// share a fetch, without invalidating or relying on the cache used by live capture.
+    final class WindowSnapshotSource {
+        // Task waiters share the fetch, but ScreenCaptureKit windows stay on the main actor.
+        @MainActor
+        private final class ShareableWindows {
+            let windows: [SCWindow]
+
+            init(_ windows: [SCWindow]) {
+                self.windows = windows
+            }
+        }
+
+        private let sessionID: UUID
+        private let layout: DisplayLayout
+        private let shadow: Bool
+        private let showsCursor: Bool
+        private let loadWindows: () async throws -> [SCWindow]
+        private var cachedWindows: ShareableWindows?
+        private var fetchingWindows: Task<ShareableWindows, Error>?
+        private var fetchingWindowsIsRefresh = false
+        private var didRefreshOnMiss = false
+
+        init(
+            sessionID: UUID, layout: DisplayLayout, shadow: Bool, showsCursor: Bool,
+            loadWindows: @escaping () async throws -> [SCWindow] = {
+                let probe = LatencyProbe("capture.snapshot.content")
+                defer { probe.end() }
+                return try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false).windows
+            }
+        ) {
+            self.sessionID = sessionID
+            self.layout = layout
+            self.shadow = shadow
+            self.showsCursor = showsCursor
+            self.loadWindows = loadWindows
+        }
+
+        private func windows(refreshing: Bool = false) async throws -> [SCWindow] {
+            try Task.checkCancellation()
+            if let fetchingWindows {
+                let currentFetchIsRefresh = fetchingWindowsIsRefresh
+                let result = await fetchingWindows.result
+                // The producer belongs to every waiter. Check this caller before returning its result
+                // or starting another enumeration for an explicit refresh.
+                try Task.checkCancellation()
+                if refreshing && !currentFetchIsRefresh { return try await windows(refreshing: true) }
+                return try result.get().windows
+            }
+            if !refreshing, let cachedWindows { return cachedWindows.windows }
+
+            let task = Task {
+                defer {
+                    fetchingWindows = nil
+                    fetchingWindowsIsRefresh = false
+                }
+                let loaded = ShareableWindows(try await loadWindows())
+                cachedWindows = loaded
+                return loaded
+            }
+            fetchingWindows = task
+            fetchingWindowsIsRefresh = refreshing
+            let result = await task.result
+            try Task.checkCancellation()
+            return try result.get().windows
+        }
+
+        func refreshWindowCatalog() async throws {
+            _ = try await refreshedWindows()
+        }
+
+        func availableWindows(refreshing: Bool = false) async throws -> [WindowCatalog.Choice] {
+            let windows = try await (refreshing ? refreshedWindows() : windows())
+            try Task.checkCancellation()
+            return WindowCatalog.choices(from: windows, layout: layout)
+        }
+
+        private func refreshedWindows() async throws -> [SCWindow] {
+            let fresh = try await windows(refreshing: true)
+            // A following selection already has a fresh catalog, including when its window is still absent.
+            didRefreshOnMiss = true
+            return fresh
+        }
+
+        func capture(_ target: WindowTarget, refreshing: Bool = false) async throws -> WindowSnapshot {
+            try await capture(target, showsCursor: showsCursor, refreshing: refreshing)
+        }
+
+        func capture(_ target: WindowTarget, showsCursor: Bool, refreshing: Bool = false) async throws -> WindowSnapshot {
+            try await capture(target, showsCursor: showsCursor, refreshing: refreshing, geometryRetry: 0)
+        }
+
+        private func capture(
+            _ target: WindowTarget, showsCursor: Bool, refreshing: Bool, geometryRetry: Int
+        ) async throws -> WindowSnapshot {
+            try Task.checkCancellation()
+            let window = try await matchingWindow(for: target, refreshing: refreshing)
+            try Task.checkCancellation()
+            guard let window else { throw CaptureError.windowNotFound(target.id) }
+
+            let probe = LatencyProbe("capture.snapshot.window")
+            defer { probe.end() }
+            let currentBounds = try Self.currentBounds(of: target, expectedPID: target.pid ?? window.owningApplication?.processID)
+            let filter = SCContentFilter(desktopIndependentWindow: window)
+            let frame = try await ScreenCapturer.captureNativeWindow(
+                window, target: target, filter: filter, shadow: shadow && !target.hasPaddedPopupBounds, layout: layout,
+                showsCursor: showsCursor, currentBounds: currentBounds
+            )
+            let refreshed = try await matchingWindow(for: target, refreshing: true)
+            let boundsAfterCapture = try Self.currentBounds(
+                of: target, expectedPID: target.pid ?? window.owningApplication?.processID
+            )
+            guard let refreshed, Self.sameGeometry(window.frame, refreshed.frame),
+                  currentBounds == boundsAfterCapture else {
+                return try await retryAfterGeometryChange(
+                    target, showsCursor: showsCursor, geometryRetry: geometryRetry
+                )
+            }
+            let capturedAt = Date()
+            try Task.checkCancellation()
+            let scale = CGFloat(filter.pointPixelScale)
+            let pixelsPerPoint = scale.isFinite && scale > 0 ? scale : frame.pixelsPerPoint
+            let pictureFrame = WallpaperCrop.pictureFrame(of: frame.image, window: frame.frame, pixelsPerPoint: pixelsPerPoint)
+            return WindowSnapshot(
+                sessionID: sessionID, target: target, frame: frame, pictureFrame: pictureFrame,
+                pixelsPerPoint: pixelsPerPoint, capturedAt: capturedAt
+            )
+        }
+
+        private func matchingWindow(for target: WindowTarget, refreshing: Bool) async throws -> SCWindow? {
+            let matches: (SCWindow) -> Bool = {
+                Self.matches(target, id: $0.windowID, pid: $0.owningApplication?.processID)
+            }
+            var window = try await windows(refreshing: refreshing).first(where: matches)
+            try Task.checkCancellation()
+            guard window == nil, !refreshing else { return window }
+            // An automatic refresh is bounded for the session. Explicit chooser reloads have their own budget.
+            let refresh = !didRefreshOnMiss
+            window = try await windows(refreshing: refresh).first(where: matches)
+            if refresh { didRefreshOnMiss = true }
+            return window
+        }
+
+        private func retryAfterGeometryChange(
+            _ target: WindowTarget, showsCursor: Bool, geometryRetry: Int
+        ) async throws -> WindowSnapshot {
+            guard geometryRetry == 0 else { throw CaptureError.emptyResult }
+            return try await capture(
+                target, showsCursor: showsCursor, refreshing: true, geometryRetry: geometryRetry + 1
+            )
+        }
+
+        /// SCK's shareable catalog describes a window as of enumeration. Read its current bounds
+        /// just before capture, including windows that can be described off screen.
+        private static func currentBounds(of target: WindowTarget, expectedPID: pid_t?) throws -> CGRect? {
+            let entries = CGWindowListCopyWindowInfo(.optionIncludingWindow, target.id) as? [[String: Any]]
+            return try currentBounds(of: target, expectedPID: expectedPID, in: entries ?? [])
+        }
+
+        nonisolated static func currentBounds(
+            of target: WindowTarget, expectedPID: pid_t?, in entries: [[String: Any]]
+        ) throws -> CGRect? {
+            guard let entry = entries.first(where: { ($0[kCGWindowNumber as String] as? CGWindowID) == target.id }) else { return nil }
+            guard let expectedPID else { return nil }
+            guard (entry[kCGWindowOwnerPID as String] as? pid_t) == expectedPID else { throw CaptureError.windowNotFound(target.id) }
+            guard let bounds = entry[kCGWindowBounds as String] as? [String: CGFloat],
+                  let x = bounds["X"], let y = bounds["Y"], let width = bounds["Width"], let height = bounds["Height"],
+                  x.isFinite, y.isFinite, width.isFinite, height.isFinite, width > 0, height > 0 else { return nil }
+            return CGRect(x: x, y: y, width: width, height: height)
+        }
+
+        nonisolated static func matches(_ target: WindowTarget, id: CGWindowID, pid: pid_t?) -> Bool {
+            target.id == id && (target.pid == nil || target.pid == pid)
+        }
+
+        nonisolated static func sameGeometry(_ lhs: CGRect, _ rhs: CGRect) -> Bool {
+            abs(lhs.minX - rhs.minX) <= 0.25 && abs(lhs.minY - rhs.minY) <= 0.25
+                && abs(lhs.maxX - rhs.maxX) <= 0.25 && abs(lhs.maxY - rhs.maxY) <= 0.25
+        }
+    }
+
     func hasOwnWindow(withID id: CGWindowID) async throws -> Bool {
         try await content.windows(withIDs: [id]).contains {
             Self.isScopedOwnWindow(
@@ -131,6 +316,15 @@ public final class ScreenCapturer {
             throw CaptureError.windowNotFound(target.id)
         }
         let filter = SCContentFilter(desktopIndependentWindow: window)
+        return try await Self.captureNativeWindow(
+            window, target: target, filter: filter, shadow: shadow, layout: layout, showsCursor: showsCursor
+        )
+    }
+
+    private static func captureNativeWindow(
+        _ window: SCWindow, target: WindowTarget, filter: SCContentFilter, shadow: Bool, layout: DisplayLayout, showsCursor: Bool,
+        currentBounds: CGRect? = nil
+    ) async throws -> CapturedFrame {
         let configuration = SCScreenshotConfiguration()
         configuration.showsCursor = showsCursor
         configuration.dynamicRange = .sdr
@@ -139,7 +333,7 @@ public final class ScreenCapturer {
         // shadow's margin. Setting the window's own size would shrink a shadowed capture to fit.
         let output = try await SCScreenshotManager.captureScreenshot(contentFilter: filter, configuration: configuration)
         guard let image = output.sdrImage else { throw CaptureError.emptyResult }
-        let liveFrame = Self.liveWindowFrame(scWindowFrame: window.frame, fallback: target.frame, layout: layout)
+        let liveFrame = Self.liveWindowFrame(scWindowFrame: currentBounds ?? window.frame, fallback: target.frame, layout: layout)
         let liveTarget = WindowTarget(id: target.id, frame: liveFrame, ownerName: target.ownerName, title: target.title, pid: target.pid)
         let displayID = liveTarget.display(in: layout)?.id ?? 0
         return CapturedFrame(image: image, hdrImage: nil, displayID: displayID, frame: liveFrame)
@@ -213,15 +407,44 @@ public final class ScreenCapturer {
     public static func compositeWindows(
         _ parts: [(image: CGImage, windowFrame: CGRect, pixelsPerPoint: CGFloat)], scale: CGFloat, displayID: CGDirectDisplayID
     ) -> CapturedFrame? {
-        guard let first = parts.first else { return nil }
         let placed = parts.map { part -> (image: CGImage, windowFrame: CGRect, pictureRect: CGRect) in
             let rect = WallpaperCrop.pictureFrame(of: part.image, window: part.windowFrame, pixelsPerPoint: max(part.pixelsPerPoint, 1))
             return (part.image, part.windowFrame, rect)
         }
-        let totalPicture = placed.dropFirst().reduce(placed[0].pictureRect) { $0.union($1.pictureRect) }
-        let totalWindow = placed.dropFirst().reduce(first.windowFrame) { $0.union($1.windowFrame) }
-        let width = max(Int((totalPicture.width * scale).rounded()), 1)
-        let height = max(Int((totalPicture.height * scale).rounded()), 1)
+        return drawWindowPictures(placed, scale: scale, displayID: displayID, limitsCanvas: false)
+    }
+
+    /// Places already captured window pictures in the supplied back-to-front order.
+    public static func compositeWindowPictures(
+        _ parts: [(image: CGImage, windowFrame: CGRect, pictureRect: CGRect)], scale: CGFloat, displayID: CGDirectDisplayID
+    ) -> CapturedFrame? {
+        drawWindowPictures(parts, scale: scale, displayID: displayID, limitsCanvas: true)
+    }
+
+    /// Calculates the same bitmap dimensions used by the compositor, without allocating the canvas.
+    static func windowCanvasSize(_ bounds: CGRect, scale: CGFloat, limitsCanvas: Bool = true) -> CGSize? {
+        guard !bounds.isEmpty, scale.isFinite, scale > 0,
+              let width = Int(exactly: max((bounds.width * scale).rounded(), 1)),
+              let height = Int(exactly: max((bounds.height * scale).rounded(), 1)) else { return nil }
+        if limitsCanvas {
+            // Gaps between windows consume output memory too.
+            let maximumSide = 16_384
+            let maximumBytes = 192 * 1_024 * 1_024
+            guard width <= maximumSide, height <= maximumSide,
+                  ((width * 4 + 63) / 64 * 64) * height <= maximumBytes else { return nil }
+        }
+        return CGSize(width: width, height: height)
+    }
+
+    private static func drawWindowPictures(
+        _ parts: [(image: CGImage, windowFrame: CGRect, pictureRect: CGRect)],
+        scale: CGFloat, displayID: CGDirectDisplayID, limitsCanvas: Bool
+    ) -> CapturedFrame? {
+        guard let first = parts.first, scale.isFinite, scale > 0 else { return nil }
+        let totalPicture = parts.dropFirst().reduce(first.pictureRect) { $0.union($1.pictureRect) }
+        let totalWindow = parts.dropFirst().reduce(first.windowFrame) { $0.union($1.windowFrame) }
+        guard let size = windowCanvasSize(totalPicture, scale: scale, limitsCanvas: limitsCanvas) else { return nil }
+        let width = Int(size.width), height = Int(size.height)
         let space = CapturedFrame.bitmapSpace(of: first.image)
         guard let context = CGContext(
             data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
@@ -229,7 +452,7 @@ public final class ScreenCapturer {
         ) else { return nil }
         context.clear(CGRect(x: 0, y: 0, width: width, height: height))
         context.interpolationQuality = .high
-        for item in placed {
+        for item in parts {
             let drawRect = CGRect(
                 x: (item.pictureRect.minX - totalPicture.minX) * scale,
                 y: (item.pictureRect.minY - totalPicture.minY) * scale,
@@ -290,7 +513,11 @@ public final class ScreenCapturer {
     ) async throws -> RecordingSource {
         switch target {
         case .window(let window):
-            guard let found = try await content.fresh().windows.first(where: { $0.windowID == window.id }) else {
+            guard !window.isOnScreenPopup,
+                  let found = try await content.fresh().windows.first(where: {
+                      WindowSnapshotSource.matches(window, id: $0.windowID, pid: $0.owningApplication?.processID)
+                  }),
+                  !WindowCatalog.isMenuLevel(found.windowLayer, width: found.frame.width, height: found.frame.height) else {
                 throw CaptureError.windowNotFound(window.id)
             }
             let filter = SCContentFilter(desktopIndependentWindow: found)

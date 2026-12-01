@@ -4,7 +4,7 @@ import Testing
 @testable import OMSCapture
 
 struct AutoScrollerTests {
-    @Test func theVisibleQuickLookPanelWinsUnlessAnotherEligibleWindowWasSelected() {
+    @Test func helperPanelsOnlyWinScrollTargetingWhenExplicitlySelected() {
         let point = CGPoint(x: 70, y: 90)
         let full = CGRect(x: 0, y: 0, width: 250, height: 200)
         func window(_ id: CGWindowID, _ layer: CGWindowLevelKey, _ name: String, frame: CGRect = CGRect(x: 0, y: 0, width: 250, height: 200)) -> [String: Any] {
@@ -13,17 +13,21 @@ struct AutoScrollerTests {
         }
         let windows = [
             window(1, .statusWindow, "Control Center"),
-            window(2, .floatingWindow, "QuickLookUIService"),
+            window(2, .floatingWindow, "Independent Helper Surface"),
             window(3, .normalWindow, "Finder"),
             window(4, .normalWindow, "Preview", frame: full.offsetBy(dx: 300, dy: 0)),
         ]
         func resolve(_ id: CGWindowID?) -> AutoScrollDestination? {
-            AutoScrollDestination.at(point, windowID: id, in: windows) { _ in .current }
+            AutoScrollDestination.at(
+                point, windowID: id, in: windows, application: { _ in .current },
+                activationPolicy: { _ in .accessory }
+            )
         }
-        #expect(resolve(nil)?.windowID == 2)
+        #expect(resolve(nil)?.windowID == 3)
+        #expect(resolve(2)?.windowID == 2)
         #expect(resolve(3)?.windowID == 3)
         #expect(resolve(3)?.frame == full)
-        for invalid: CGWindowID in [1, 4, 999] { #expect(resolve(invalid)?.windowID == 2) }
+        for invalid: CGWindowID in [1, 4, 999] { #expect(resolve(invalid)?.windowID == 3) }
     }
 
     @Test func scrollingEventsRetainTheirSourceMarkerAndPixelDistance() throws {
