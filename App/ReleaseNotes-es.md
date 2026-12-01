@@ -2,6 +2,24 @@
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-01
+
+### Guías y cuadrícula, atajos personalizados ilimitados y Todo en uno más preciso
+
+- **Superposición en vivo de Guías y diseño.** Coloca guías horizontales, verticales y en cruz con cuadrículas de diseño sobre cualquier pantalla, con ajuste a la cuadrícula, lecturas de posición y espaciado en `pt`/`px`, modo clic a través (`T`) e integración con Atajos, esquema URL (`screen-guides`) y Raycast.
+- **Atajos de captura personalizados sin límite.** Crea tantos preajustes como necesites en Ajustes › Atajos: heredan los valores globales y permiten personalizar el modo de captura, las acciones posteriores, el puntero, la congelación de pantalla, la geometría de selección (libre, proporción o píxeles fijos), la lupa y el formato o calidad de salida, además de lanzarlos por URL o Raycast.
+- **Instantáneas nativas de ventanas y selección sensible a transparencia en Todo en uno.** Todo en uno distingue automáticamente entre arrastrar un área o hacer clic en una ventana, precarga instantáneas nativas con vistas previas compuestas, aplica detección de impacto con canal alfa para ventanas con forma y menús emergentes, y mejora la recuperación tras pantalla completa y Vista rápida del Finder.
+
+### Ocultación temporal en Studio y OCR mucho más rápido
+
+- **Máscaras de ocultación temporal en Studio.** Cubre zonas sensibles durante intervalos concretos en la línea de tiempo de Studio, junto con el control de visibilidad del cursor y mayor protección de privacidad al grabar.
+- **Modo de escritura a mano VLM acotado y herramientas de fórmulas/MathML.** Reconoce texto manuscrito con el modo VLM acotado, copia fórmulas en MathML desde el panel OCR y ejecuta Capturar fórmula desde Raycast o Atajos.
+- **Procesos OCR en caliente para lecturas consecutivas al instante.** Los procesos auxiliares del lector de texto permanecen preparados en un grupo en reposo acotado (con aislamiento estricto de VLM y liberación automática ante presión de memoria, reposo del sistema o cambios de paquetes) en lugar de recargar modelos Core ML/MLX en cada captura; Capturar fórmula precalienta al arrastrar, Vision evita precalentamientos redundantes y las sesiones de traducción se mantienen brevemente entre traducciones seguidas.
+
+### Refuerzo integral y mayor fiabilidad
+
+- **Auditoría completa de subsistemas y arrastre sin duplicados.** Se endurecieron la nube y el compartido, el renderizado atómico de anotaciones, la unión de desplazamiento, la selección de ventanas, Acceso rápido, Historial, Fijados, Ajustes, la barra de menús y la extensión Compartir, además de preparar en segundo plano las entregas de grabaciones e imágenes sin cambios para evitar copias duplicadas al arrastrar.
+
 ## [0.5.1] - 2026-11-28
 
 ### Seguridad reforzada y edición más segura

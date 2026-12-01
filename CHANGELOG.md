@@ -9,6 +9,44 @@ Each entry links its implementation commits or merged pull request and credits v
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-01
+
+### Guides & Layout, Custom Shortcuts, and smarter All-In-One
+
+- **Guides & Layout live screen overlay.** Place horizontal, vertical, and crosshair alignment guides over any display with layout grids, snap-to-grid, `pt`/`px` coordinate and spacing readouts, click-through mode (`T`), and full Shortcuts, URL scheme (`screen-guides`), and Raycast integration.
+- **Unlimited custom capture shortcuts.** Create any number of custom capture presets in Settings › Shortcuts that inherit global defaults while overriding capture mode, after-capture actions, pointer visibility, screen freeze, selection geometry (free, aspect ratio, or fixed pixel size), magnifier style/size, and output format/quality — also runnable via URL scheme and Raycast (`Run Custom Capture Shortcut`).
+- **Native window snapshots and alpha-aware selection in All-In-One.** All-In-One automatically distinguishes area drags from window clicks, prefetches native window snapshots with composited previews, uses alpha-aware hit testing to pick shaped windows and popups accurately, and handles fullscreen recovery and Finder Quick Look cleanly.
+
+### Studio timed video redaction & faster, smarter OCR
+
+- **Timed video redaction masks in Studio.** Cover sensitive regions over specific timeline intervals in Studio recordings with timed redaction masks, alongside cursor visibility controls and hardened recording privacy.
+- **Bounded VLM handwriting mode & MathML/Formula tools.** Recognize handwritten text with the bounded VLM handwriting mode, inspect and copy MathML formulas in the OCR panel, and trigger `Capture Formula` directly from Raycast or Shortcuts.
+- **Warm resident OCR helpers and faster consecutive reads.** Text Reader helpers now stay warm in a bounded idle worker pool (with strict VLM isolation plus automatic memory-pressure and sleep eviction) instead of reloading Core ML and MLX models on every capture; Capture Formula prewarms during drag selection; Vision warmup skips redundant runs after live OCR; and translation sessions stay warm briefly between back-to-back translations.
+
+### Hardening & reliability across subsystems
+
+- **Full-subsystem security, capture, and export polish.** Hardened cloud/sharing validation, atomic annotation rendering, scrolling capture stitching, window picking, Quick Access, History, Pins, Settings, Status Item, and the Share Extension; pre-staged recording and unchanged drag handoffs off the main thread to eliminate duplicate copies.
+
+### Added
+
+- **Guides & Layout overlay.** Live multi-display screen overlay with Move/Horizontal/Vertical/Crosshair tools, customizable grid/column layouts, Snap to Grid (`S`), `pt`/`px` toggle (`U`), Click Through (`T`), keyboard nudging, undo/redo, Shortcuts action, URL command (`screen-guides`/`guides`), and Raycast command.
+- **Custom Capture Shortcuts.** Unlimited user-defined presets (`CustomCaptureShortcut`) with per-shortcut overrides for capture mode, delivery actions, pointer visibility, screen freeze, fixed/aspect/free selection framing, magnifier style/size, output format/quality, dynamic global hotkeys, status menu entries, URL execution, and Raycast `Run Custom Capture Shortcut`.
+- **All-In-One native window snapshots & alpha hit testing.** Automatic area/window selection inference, native window snapshot prefetching and composited previews, alpha-aware hit testing for shaped windows and transient popups, and Finder Quick Look window capture support.
+- **Studio timed redaction masks & cursor visibility.** Interval-scoped `RedactionMask` overlays on Studio timelines with undo/redo and serialization compatibility, plus `showsCursor` control.
+- **Bounded VLM handwriting mode & formula integrations.** Bounded handwriting recognition mode in the VLM reader and OCR UI, MathML copy/UI support, and Raycast `Capture Formula` command.
+- **Warm Text Reader worker pool & model-load optimizations.** Persistent `keepAlive` helper worker pool (`TextReaderWorker` / `TextReaderProcesses`) with up to 2 idle workers (120 s standard / 60 s VLM idle TTL), strict VLM worker isolation, `LayoutFinder` compiled Core ML model reuse across class configurations, Formula drag prewarming, and 60 s deferred `TranslationSession` teardown.
+
+### Changed
+
+- **Back-to-back OCR and translation speed.** Consecutive OCR, formula, handwriting, and translation captures reuse warm helpers and translation sessions rather than cold-starting models each time, while releasing idle memory on memory pressure, sleep, pack changes, or idle expiry.
+- **Off-main drag and recording handoffs.** Pre-staged recording exports and unchanged image handoffs off the main thread and removed duplicate temporary drag copies.
+
+### Fixed
+
+- Fixed fullscreen overlay recovery on the main display, own-overlay exclusion from window selection, explicit/clipped elevated window corner detection, and Finder Quick Look window picking.
+- Fixed redundant Vision `RecognitionWarmup` re-runs after real OCR calls or post-completion task cancellation.
+- Fixed edge cases across All-In-One popup snapshot handoffs, HDR capture pixel preservation, helper window auto-scroll targeting, scrolling stitcher admission, cloud/sharing error handling, recording privacy lifecycle, Quick Access/History/Pins state, and Share Extension handling.
+
 ## [0.5.1] - 2026-11-28
 
 ### Security hardening and safer edits

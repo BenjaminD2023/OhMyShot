@@ -2,6 +2,24 @@
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-01
+
+### Repères et grilles, raccourcis personnalisés illimités et Tout-en-un plus intelligent
+
+- **Superposition en direct Repères et mise en page.** Placez des repères horizontaux, verticaux et en croix ainsi que des grilles sur n’importe quel écran, avec magnétisme sur la grille, affichage des coordonnées et espacements en `pt`/`px`, mode clic traversant (`T`) et prise en charge de Raccourcis, du schéma URL (`screen-guides`) et de Raycast.
+- **Raccourcis de capture personnalisés illimités.** Créez autant de préréglages que souhaité dans Réglages › Raccourcis : chacun hérite des réglages globaux tout en remplaçant le mode de capture, les actions après capture, le pointeur, le gel d’écran, la géométrie de sélection (libre, ratio ou taille fixe en pixels), la loupe et le format/qualité de sortie, avec lancement par URL ou Raycast.
+- **Instantanés natifs de fenêtres et sélection sensible à la transparence dans Tout-en-un.** Tout-en-un distingue automatiquement le glisser de zone du clic sur une fenêtre, précharge des instantanés natifs avec aperçus composites, utilise une détection tenant compte du canal alpha pour les fenêtres profilées et pop-ups, et améliore le retour du plein écran ainsi que Coup d’œil du Finder.
+
+### Masquage vidéo temporisé dans Studio et OCR nettement plus rapide
+
+- **Masques de masquage temporisés dans Studio.** Masquez les zones sensibles sur des intervalles précis de la timeline dans Studio, avec réglage de visibilité du curseur et confidentialité renforcée lors de l’enregistrement.
+- **Mode manuscrit VLM borné et outils MathML/Formules.** Reconnaissez l’écriture manuscrite avec le mode VLM borné, profitez de la prise en charge MathML dans le panneau OCR et lancez Capturer une formule depuis Raycast ou Raccourcis.
+- **Processus OCR maintenus à chaud pour des lectures enchaînées bien plus rapides.** Les processus auxiliaires du lecteur de texte restent désormais à chaud dans un pool borné (avec isolation stricte du VLM et libération automatique en cas de pression mémoire, mise en veille ou changement de pack) au lieu de recharger les modèles Core ML/MLX à chaque capture ; Capturer une formule préchauffe dès la sélection, Vision évite les préchauffages redondants et les sessions de traduction restent brièvement prêtes entre deux traductions consécutives.
+
+### Durcissement global et fiabilité accrue
+
+- **Audit complet des sous-systèmes et glisser-déposer sans doublon.** Renforcement du cloud et du partage, du rendu atomique des annotations, de l’assemblage du défilement, de la sélection de fenêtres, d’Accès rapide, de l’Historique, des épingles, des Réglages, de la barre des menus et de l’extension Partager, avec préparation hors thread principal des enregistrements et fichiers inchangés pour éliminer les copies en double.
+
 ## [0.5.1] - 2026-11-28
 
 ### Sécurité renforcée et éditions plus sûres
