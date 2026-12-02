@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-02
+
+### Capture et enregistrement des fenêtres Liquid Glass
+
+- **Réfraction Liquid Glass fidèle en capture et en enregistrement.** Correction du rendu gris opaque des fenêtres Liquid Glass translucides (comme WallpaperMachine en mode Liquid Glass 100 %) sur macOS 27. Les fenêtres visibles sur un seul écran sont désormais capturées avec une liste d’autorisation limitée au fond d’écran sous la couche des icônes du bureau, préservant les coins arrondis et les ombres natives en capture tout en excluant icônes, widgets, barre des menus, fenêtres enfants, applications sous-jacentes et fenêtres lancées par la suite.
+- **Suivi et cycle de vie d’enregistrement plus fiables.** Les enregistrements de fenêtre suivent les déplacements et redimensionnements via les coordonnées Quartz sans saturer ScreenCaptureKit, poursuivent l’enregistrement pendant un glissement ou une réduction dans le Dock (en rétablissant la réfraction du fond d’écran au retour), conservent la dernière image fixe confirmée lors des reconfigurations et finalisent proprement la vidéo si la fenêtre cible se ferme ou échoue de manière répétée.
+
+### Débordement de l’Accès rapide et finitions des Repères
+
+- **Sélecteur de débordement au survol dans Accès rapide.** Survoler le badge `+N` dans Accès rapide ouvre désormais un sélecteur pour consulter, utiliser ou restaurer les captures au-delà des cinq cartes visibles, tout en préservant l’ordre chronologique, les comptes à rebours et maintiens, la transition Coup d’œil et le focus clavier après suppression.
+- **Corrections de la fenêtre contextuelle et des interactions Repères et mise en page.** Maintien de la fenêtre contextuelle dans les limites de l’écran avec redimensionnement propre lorsqu’elle est ouverte, placement des barres d’outils sur le bon écran, coordination de la saisie entre Repères et dessin à l’écran, reprise propre après le mode clic traversant, champs de texte en ligne vides à l’ouverture et suppression des demandes d’autorisation superflues pendant le dessin.
+
 ## [0.6.0] - 2026-12-01
 
 ### Repères et grilles, raccourcis personnalisés illimités et Tout-en-un plus intelligent

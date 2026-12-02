@@ -9,6 +9,27 @@ Each entry links its implementation commits or merged pull request and credits v
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-02
+
+### Liquid Glass window capture & recording
+
+- **True Liquid Glass refraction in window screenshots and recordings.** Fixed translucent Liquid Glass windows (such as WallpaperMachine in 100% Liquid Glass mode) rendering as flat opaque gray on macOS 27. Single-display visible windows now capture against a wallpaper-only allowlist below the desktop-icon layer—preserving native rounded corners and shadows in screenshots while excluding desktop icons, desktop widgets, the menu bar, child windows, underlying apps, and late-launched foreground windows.
+- **Smoother, safer window recording lifecycle.** Window recordings now track moves and resizes via Quartz bounds without exhausting ScreenCaptureKit enumeration, keep recording across drags and window minimization (restoring wallpaper refraction once settled or unminimized), retain the final acknowledged static frame across stream reconfigurations, and cleanly finalize the movie if the target window closes or reconfiguration repeatedly fails.
+
+### Quick Access overflow & Guides polish
+
+- **Hover-to-expand Quick Access overflow picker.** Hovering the `+N` overflow badge in Quick Access now opens an expandable picker for captures beyond the visible five-card stack so you can inspect, act on, or restore older captures directly, with preserved chronological order, countdown/hold tracking, Quick Look lifecycle guards, and keyboard focus restoration after trashing cards.
+- **Guides & Layout popover and interaction fixes.** Kept the Guides & Layout settings popover inside screen bounds and cleanly resized while open, placed toolbars on the correct display, coordinated input routing between Guides & Layout and Draw tools, restored interaction after exiting click-through mode, started inline text edits empty, and avoided unnecessary screen-capture prompts while drawing.
+
+### Added
+
+- **Quick Access overflow hover picker ([#88]).** Expand captures beyond the five-card Quick Access stack directly on hover while preserving chronological order, hold/countdown state, failure/retry feedback, Quick Look handoff, and keyboard focus after trashing cards.
+
+### Fixed
+
+- **Liquid Glass window capture & recording ([#89]).** Replaced flat-gray window captures with a wallpaper-only `SCContentFilter(display:including:)` allowlist below `CGWindowLevelForKey(.desktopIconWindow)`, native alpha-matte shadow compositing (`WindowPicture`), Quartz-driven window crop tracking (`WindowCaptureScene` / `WindowRecordingTracker`), acknowledged-frame buffering (`WindowFrameBuffer`), minimized-window preservation, and clean stop-on-close / bounded reconfiguration failure handling.
+- **Guides & Layout popover & input handling ([#86]).** Fixed popover clipping and live resize, multi-display toolbar placement, Guides/Draw input routing, click-through resume, empty inline text initialization, and spurious capture permission prompts during drawing.
+
 ## [0.6.0] - 2026-12-01
 
 ### Guides & Layout, Custom Shortcuts, and smarter All-In-One
@@ -646,6 +667,9 @@ Each entry links its implementation commits or merged pull request and credits v
 [ae00fad]: https://github.com/MMFoundation/OhMyShot/commit/ae00fadb2d85d3e718000777a3b27756c3d9a77c
 [e341378]: https://github.com/MMFoundation/OhMyShot/commit/e341378add13414af968dd62d89b902c57338c89
 [f5d8041]: https://github.com/MMFoundation/OhMyShot/commit/f5d8041653d6e7f274d016e6c365989df1869584
+[#86]: https://github.com/MMFoundation/OhMyShot/pull/86
+[#88]: https://github.com/MMFoundation/OhMyShot/pull/88
+[#89]: https://github.com/MMFoundation/OhMyShot/pull/89
 [@BenjaminD2023]: https://github.com/BenjaminD2023
 [@bobbyhuang-dev]: https://github.com/bobbyhuang-dev
 [@fzlzjerry]: https://github.com/fzlzjerry

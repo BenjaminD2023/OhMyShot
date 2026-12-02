@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-02
+
+### Captura y grabación de ventanas Liquid Glass
+
+- **Refracción Liquid Glass real en capturas y grabaciones de ventanas.** Se corrigió el problema en macOS 27 por el que las ventanas Liquid Glass translúcidas (como WallpaperMachine en modo Liquid Glass al 100 %) se capturaban en gris opaco plano. Las ventanas visibles en una sola pantalla ahora se capturan mediante una lista permitida limitada al fondo de pantalla por debajo de los iconos del escritorio, conservando esquinas redondeadas y sombras nativas en las capturas mientras excluye iconos, widgets, barra de menús, ventanas secundarias, aplicaciones subyacentes y ventanas abiertas posteriormente.
+- **Seguimiento y ciclo de vida de grabación más estables.** Las grabaciones de ventana siguen movimientos y cambios de tamaño mediante límites de Quartz sin agotar ScreenCaptureKit, continúan grabando durante arrastres y al minimizar la ventana (restaurando la refracción del fondo al detenerse o restaurarla), conservan el último fotograma estático confirmado tras reconfigurar el flujo y finalizan el vídeo correctamente si la ventana se cierra o la reconfiguración falla repetidamente.
+
+### Desbordamiento en Acceso rápido y mejoras en Guías
+
+- **Selector de desbordamiento al pasar el cursor en Acceso rápido.** Pasar el cursor sobre la insignia `+N` en Acceso rápido ahora despliega un selector para inspeccionar, usar o restaurar capturas más allá de las cinco tarjetas visibles, manteniendo el orden cronológico, las cuentas atrás y retenciones, el ciclo de vida de Vista rápida y la restauración del foco de teclado tras enviar tarjetas a la Papelera.
+- **Correcciones del panel emergente y la interacción de Guías y diseño.** El panel de ajustes ahora permanece dentro de los límites de la pantalla y se redimensiona correctamente mientras está abierto, las barras de herramientas aparecen en la pantalla correcta, se coordina la entrada entre Guías y Dibujo en pantalla, se restaura la interacción al salir del modo clic a través, la edición de texto en línea comienza vacía y se evitan solicitudes innecesarias de permiso de captura al dibujar.
+
 ## [0.6.0] - 2026-12-01
 
 ### Guías y cuadrícula, atajos personalizados ilimitados y Todo en uno más preciso
