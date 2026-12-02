@@ -47,7 +47,7 @@ extension RecordingCoordinator {
         guard let session else { return }
         phase = .idle
         detachCameraNow(session.camera)
-        endChrome()
+        endChrome(for: session.recorder)
         discard(session)
         VoiceOver.announce(String(localized: "Recording deleted."))
     }
@@ -107,7 +107,7 @@ extension RecordingCoordinator {
         detachCameraNow(session.camera)
         phase = .idle
         finishing += 1
-        endChrome()
+        endChrome(for: session.recorder)
         Task {
             defer {
                 if makesGIF { madeGIF() }

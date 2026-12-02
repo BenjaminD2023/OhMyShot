@@ -355,7 +355,8 @@ extension CaptureCoordinator {
               let wallpaper = try? await capturer.captureWallpapers(of: [display])[display.id] else { return nil }
         let padding = CaptureBackground.wallpaperPadding
         let imageScale = pixelsPerPoint ?? display.pixelsPerPoint
-        let picture = pictureFrame ?? WallpaperCrop.pictureFrame(of: frame.image, window: frame.frame, pixelsPerPoint: imageScale)
+        let picture = pictureFrame ?? frame.windowPictureFrame
+            ?? WallpaperCrop.pictureFrame(of: frame.image, window: frame.frame, pixelsPerPoint: imageScale)
         guard let region = WallpaperCrop.region(
             around: picture, picturePixels: CGSize(width: frame.image.width, height: frame.image.height),
             pixelsPerPoint: imageScale, padding: padding, on: display

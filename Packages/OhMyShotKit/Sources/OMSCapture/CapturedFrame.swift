@@ -34,12 +34,15 @@ public struct CapturedFrame: Sendable {
     public let displayID: CGDirectDisplayID
     /// The captured area in AppKit's global space, in points.
     public let frame: CGRect
+    /// The placement of a native window image, including shadow pixels beyond its window frame.
+    public let windowPictureFrame: CGRect?
 
-    public init(image: CGImage, hdrImage: CGImage?, displayID: CGDirectDisplayID, frame: CGRect) {
+    public init(image: CGImage, hdrImage: CGImage?, displayID: CGDirectDisplayID, frame: CGRect, windowPictureFrame: CGRect? = nil) {
         self.image = image
         self.hdrImage = hdrImage
         self.displayID = displayID
         self.frame = frame
+        self.windowPictureFrame = windowPictureFrame
     }
 
     /// Image pixels per point of screen.

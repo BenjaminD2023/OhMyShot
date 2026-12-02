@@ -946,7 +946,7 @@ final class CaptureCoordinator {
                 )
                 // Shadows can make the image larger than its window bounds.
                 scale = displays.layout.display(id: frame.displayID)?.pixelsPerPoint ?? frame.pixelsPerPoint
-                pictureFrame = nil
+                pictureFrame = frame.windowPictureFrame
             }
             try Task.checkCancellation()
             if let clipTo, !clipTo.frame.contains(frame.frame) {
