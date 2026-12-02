@@ -99,12 +99,14 @@ struct PostCaptureAuditTests {
         cards.insertIntoStack(newest)
         cards.select(oldest.id)
         cards.fitStack(to: 1, size: .large)
-        #expect(cards.selectedID == newest.id && cards.itemIDs == [newest.id])
+        #expect(cards.selectedID == newest.id && cards.itemIDs == [oldest.id, newest.id])
+        #expect(cards.visibleItems.map(\.id) == [newest.id] && cards.overflowItems.map(\.id) == [oldest.id])
         let exported = try #require(cards.handover(newest, forDrag: true, in: folder.appending(path: "Cache")))
         cards.dismiss(newest.id)
         #expect(!FileManager.default.fileExists(atPath: newest.fileURL.path()))
         #expect(exported.lastPathComponent == newest.fileURL.lastPathComponent)
         #expect(try Data(contentsOf: exported) == Data([1, 2, 3]))
+        cards.dismissAll()
     }
 
     @Test func voiceOverOffersTheSameMediaCommandsAsTheCardMenu() throws {

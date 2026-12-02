@@ -5,9 +5,13 @@ import OMSCore
 import Testing
 @testable import OMSUI
 
-@MainActor
-@Suite(.serialized)
-struct QuickAccessCompletionTests {
+extension QuickAccessWindowTests {
+    @MainActor
+    @Suite
+    struct QuickAccessCompletionTests {}
+}
+
+extension QuickAccessWindowTests.QuickAccessCompletionTests {
     private func item() throws -> QuickAccessItem {
         let context = try #require(CGContext(
             data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 0,
@@ -316,6 +320,87 @@ struct QuickAccessCompletionTests {
         step: .converting, cause: .diskFull, summary: "Couldn’t prepare the picture: the disk is full", detail: "The disk is full."
     )
 
+    @Test(arguments: [false, true])
+    func hiddenQuietSaveFailureReportsByPointerAndSurvivesPromotion(automatic: Bool) async throws {
+        let hidden = try item(), visible = try item()
+        var actions = actions(succeeds: false)
+        actions.preferences = { QuickAccessPreferences(closeAfter: 30, closeAction: .saveAndClose) }
+        actions.save = { item, asks in
+            #expect(!asks)
+            return item.id == hidden.id ? .failed(Self.diskFull) : .cancelled
+        }
+        let controller = QuickAccessController(actions: actions)
+        QuickAccessWindowTests.fixLayout(of: controller)
+        controller.maximumCards = 1
+        let (notices, sender) = AsyncStream<String>.makeStream()
+        controller.showExportFailure = { sender.yield($0) }
+        defer { sender.finish(); controller.dismissAll() }
+        controller.add(hidden)
+        controller.add(visible)
+        controller.setEditing(true, for: visible.id)
+        #expect(!controller.hasVisibleCard(for: hidden.id))
+
+        if automatic {
+            controller.closeDueCards(at: ProcessInfo.processInfo.systemUptime + 3600)
+        } else {
+            controller.saveAll()
+        }
+        let notice = await waitForEvent(from: AsyncEventReader(notices))
+        #expect(notice == Self.diskFull.summary)
+        #expect(controller.failure(for: hidden.id) == Self.diskFull)
+        #expect(controller.selectOverflowItem(hidden.id))
+        #expect(controller.hasVisibleCard(for: hidden.id))
+        let promoted = controller.stack?.subviews.compactMap { $0 as? CaptureCardView }.last { $0.item.id == hidden.id }
+        #expect(promoted?.failure == Self.diskFull)
+    }
+
+    @Test func hiddenConversionFailureReportsByPointerAndHoldsCard() throws {
+        var actions = actions(succeeds: false)
+        actions.preferences = { QuickAccessPreferences(closeAfter: 30) }
+        actions.fileToHandOver = { _ in .failure(Self.cannotPrepare) }
+        let controller = QuickAccessController(actions: actions)
+        QuickAccessWindowTests.fixLayout(of: controller)
+        controller.maximumCards = 1
+        var notices: [String] = []
+        controller.showExportFailure = { notices.append($0) }
+        defer { controller.dismissAll() }
+        let hidden = try item()
+        controller.add(hidden)
+        controller.add(try item())
+        #expect(!controller.showFailure(Self.cannotPrepare, for: hidden.id))
+        #expect(controller.handover(hidden, forDrag: false) == nil)
+        #expect(notices == [Self.cannotPrepare.summary])
+        controller.closeDueCards(at: ProcessInfo.processInfo.systemUptime + 3600)
+        #expect(controller.hasVisibleCard(for: hidden.id))
+        #expect(controller.failure(for: hidden.id) == Self.cannotPrepare)
+    }
+
+    @Test func promotedUploadFailureOffersRetryWithoutChangingChronology() throws {
+        let hidden = try item(), newest = try item()
+        var state: CardUpload?, retried: [UUID] = []
+        var actions = actions(succeeds: true)
+        actions.sharing.current = { $0.id == hidden.id ? state : nil }
+        actions.sharing.retry = { retried.append($0.id) }
+        let controller = QuickAccessController(actions: actions)
+        QuickAccessWindowTests.fixLayout(of: controller)
+        controller.maximumCards = 1
+        defer { controller.dismissAll() }
+        controller.add(hidden)
+        controller.add(newest)
+        state = .failed(message: "Upload failed")
+        controller.setUpload(state, for: hidden.id)
+        #expect(!controller.hasVisibleCard(for: hidden.id))
+
+        #expect(controller.selectOverflowItem(hidden.id))
+        #expect(controller.hasVisibleCard(for: hidden.id))
+        #expect(controller.items.map(\.id) == [hidden.id, newest.id])
+        let promoted = try #require(controller.stack?.subviews.compactMap { $0 as? CaptureCardView }.last { $0.item.id == hidden.id })
+        #expect(promoted.upload == state)
+        let badge = try #require(promoted.subviews.compactMap { $0 as? CardUploadBadge }.first)
+        badge.onAction?()
+        #expect(retried == [hidden.id])
+    }
+
     @Test func aCopyToHandOverThatCannotBeMadeLeavesNothingAndSaysWhy() throws {
         var actions = actions(succeeds: true)
         var handOver = Result<URL, ExportFailure>.failure(Self.cannotPrepare)
@@ -380,7 +465,7 @@ struct QuickAccessCompletionTests {
         let controller = QuickAccessController(actions: actions)
         defer { controller.dismissAll() }
         var said: [String] = []
-        controller.showHandOverFailure = { said.append($0) }
+        controller.showExportFailure = { said.append($0) }
         let capture = try item()
         controller.add(capture)
         #expect(controller.showFailure(Self.diskFull, for: capture.id))

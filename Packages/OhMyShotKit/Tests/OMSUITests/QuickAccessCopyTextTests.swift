@@ -38,12 +38,19 @@ struct QuickAccessCopyTextTests {
         actions.copyText = { _ in copy }
         let controller = QuickAccessController(actions: actions)
         defer { controller.dismissAll() }
+        var pointer = CGPoint(x: CGFloat.infinity, y: CGFloat.infinity)
+        controller.stackPointerLocation = { pointer }
         let capture = try item()
         controller.add(capture)
         let card = try card(of: controller)
-        card.setHovering(!keyed)
+        if !keyed {
+            let frame = try #require(controller.screenFrame(ofCard: capture.id))
+            pointer = CGPoint(x: frame.midX, y: frame.midY)
+        }
+        controller.stack?.updatePointerHover()
         controller.perform(.copyText, on: capture, keyed: keyed)
-        for _ in 0..<20 { await Task.yield() }
+        let deadline = ContinuousClock.now + .seconds(2)
+        while card.notice == nil && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
         #expect(card.notice != nil)
         #expect(card.notice == copy.message)
         try await Task.sleep(for: .seconds(1.1))

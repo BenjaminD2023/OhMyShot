@@ -41,7 +41,7 @@ final class CompositionRoot {
         uploads.restoreCard = { [weak self] id in
             guard let self, let entry = history.item(id: id) else { return false }
             quickAccess.restore(entry, on: displays.layout.pointerDisplay?.id ?? 0)
-            return quickAccess.item(id) != nil
+            return quickAccess.hasVisibleCard(for: id)
         }
         uploads.ended = { [weak self] id, outcome in self?.uploadEnded(id, outcome) }
         // An upload of no capture in the history (a project's, from its editor) has no card to come back to: a failure is

@@ -42,6 +42,7 @@ final class CaptureCardView: NSView, NSDraggingSource, NSMenuDelegate, NSSharing
     var onFocus: (() -> Void)?
     /// The pointer actively crossed into or out of the card (`mouseEntered`/`mouseExited`).
     var onPointerHover: ((Bool) -> Void)?
+    var onPhotoHover: (() -> Void)?
 
     /// How large the card is; its Copy and Save capsules narrow with it.
     var size: QuickAccessSize {
@@ -159,6 +160,7 @@ final class CaptureCardView: NSView, NSDraggingSource, NSMenuDelegate, NSSharing
     /// Side buttons that are away for now but keep their places, so the columns spread the same.
     private var heldExtras: [CardControlLayout.Extra] = []
     private var isHovering = false
+    private var isDeparting = false
     private let savedBadge = NSImageView()
     /// A recording's length and a play mark, in a small capsule in the corner.
     private let durationBadge = DurationBadge()
@@ -674,6 +676,17 @@ final class CaptureCardView: NSView, NSDraggingSource, NSMenuDelegate, NSSharing
 
     // MARK: Hover
 
+    func beginDeparture() {
+        isDeparting = true
+        setHovering(false)
+    }
+
+    private var acceptsHover: Bool { !isDeparting && !isTrashing }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        isDeparting ? nil : super.hitTest(point)
+    }
+
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         trackingAreas.forEach(removeTrackingArea)
@@ -681,8 +694,10 @@ final class CaptureCardView: NSView, NSDraggingSource, NSMenuDelegate, NSSharing
     }
 
     override func mouseEntered(with event: NSEvent) {
+        guard acceptsHover else { return }
         setHovering(true)
-        if !isTrashing { onPointerHover?(true) }
+        onPointerHover?(true)
+        if picture.frame.contains(convert(event.locationInWindow, from: nil)) { onPhotoHover?() }
     }
 
     override func mouseExited(with event: NSEvent) {
@@ -693,7 +708,7 @@ final class CaptureCardView: NSView, NSDraggingSource, NSMenuDelegate, NSSharing
     /// The shade and the buttons fade in over a moment, or simply appear with Reduce Motion on.
     func setHovering(_ hovering: Bool) {
         // A card waiting to go to the Trash offers only Undo.
-        let hovering = hovering && !isTrashing
+        let hovering = hovering && acceptsHover
         guard hovering != isHovering else { return }
         if hovering { startLookingForCodes() }
         hoverGeneration += 1

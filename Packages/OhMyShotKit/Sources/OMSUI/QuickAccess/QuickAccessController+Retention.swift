@@ -2,8 +2,8 @@ import AppKit
 import OMSCore
 
 extension QuickAccessController {
-    /// With history off, a displaced card needs its capture until it leaves Recently Closed.
-    /// With timed history, the restore offer lasts only as long as the file does.
+    /// Active cards, including overflow cards, hold their captures. With history off, evicted captures stay held while
+    /// they remain restorable from Recently Closed.
     public func heldCaptureIDs(for retention: HistoryRetention) -> Set<UUID> {
         guard retention == .never else { return itemIDs }
         return itemIDs.union(recentlyClosed.compactMap { $0.evicted ? $0.item.id : nil })

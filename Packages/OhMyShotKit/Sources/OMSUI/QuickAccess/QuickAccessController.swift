@@ -6,6 +6,11 @@ import OMSDesign
 /// Quick Access: after each capture a card appears in the corner of the screen, ready to be copied,
 /// saved, dragged into another app, or dismissed. Nothing is saved anywhere until the user asks.
 public final class QuickAccessController {
+    private struct StackQuickLookReturn {
+        let token: UUID
+        let originID: UUID
+    }
+
     public struct Actions {
         public var copy: (QuickAccessItem) async -> Bool
         /// Saves a copy to the export location and says how it went: where it went, cancelled, or why it failed, which
@@ -105,7 +110,7 @@ public final class QuickAccessController {
         }
     }
 
-    /// Cards kept at most; fewer when the screen is short.
+    /// Cards shown at once; fewer when the screen is short.
     public var maximumCards = 5
     /// Optional direct Translate entry for screenshot cards (overrides `Actions.translate`).
     public var onTranslate: ((QuickAccessItem) -> Void)?
@@ -120,9 +125,7 @@ public final class QuickAccessController {
         let notice = CopiedHUD()
         return { notice.show($0, near: NSEvent.mouseLocation) }
     }()
-    /// Says by the pointer why a copy to hand over from a card could not be made, while the card itself says why a copy
-    /// could not be saved.
-    lazy var showHandOverFailure: (String) -> Void = { [unowned self] in showTrashFailure($0) }
+    lazy var showExportFailure: (String) -> Void = { [unowned self] in showTrashFailure($0) }
     private var panel: QuickAccessPanel?
     private var firstCaptureHint: FirstCaptureHintController?
 
@@ -187,6 +190,10 @@ public final class QuickAccessController {
     /// Why a copy of a card's capture could not be saved, by capture, while its card says so and is held from closing.
     private var failures: [UUID: ExportFailure] = [:]
     var items: [QuickAccessItem] = []
+    private var displayOrder: [UUID] = []
+    private var fittingCardCount = Int.max
+    var availableStackHeight: (CGRect) -> CGFloat = QuickAccessPlacement.tallestStack(visible:)
+    var stackPointerLocation: () -> CGPoint = { NSEvent.mouseLocation }
     var recentlyClosed: [(item: QuickAccessItem, evicted: Bool)] = []
     struct SavedCopies {
         var saved: QuickAccessItem.SavedFile?
@@ -246,6 +253,7 @@ public final class QuickAccessController {
     /// The card that has the keyboard, once the panel was clicked or asked for; it is held from closing by the
     /// keyboard, and let go when the keys go to another card.
     private(set) var selectedID: UUID?
+    private var quickLookFocusReturn: StackQuickLookReturn?
 
     public init(actions: Actions, history: HistoryStore? = nil) {
         self.actions = actions
@@ -254,12 +262,47 @@ public final class QuickAccessController {
 
     public var isEmpty: Bool { items.isEmpty }
 
-    /// The captures currently shown as cards.
+    /// The captures Quick Access is holding, including cards tucked into the overflow stack.
     public var itemIDs: Set<UUID> { Set(items.map(\.id)) }
 
-    /// The card showing capture `id`, if one is.
+    private var visibleItemIDs: Set<UUID> {
+        let ordered = displayItems
+        let count = min(ordered.count, max(1, min(maximumCards, fittingCardCount)))
+        return Set(ordered.suffix(count).map(\.id))
+    }
+
+    var visibleItems: [QuickAccessItem] {
+        let visibleIDs = visibleItemIDs
+        return items.filter { visibleIDs.contains($0.id) }
+    }
+
+    var overflowItems: [QuickAccessItem] {
+        let visibleIDs = visibleItemIDs
+        return items.filter { !visibleIDs.contains($0.id) && !isTrashing($0.id) }
+    }
+
+    private var displayItems: [QuickAccessItem] {
+        let ids = Set(items.map(\.id))
+        displayOrder.removeAll { !ids.contains($0) }
+        var orderedIDs = Set(displayOrder)
+        for item in items where orderedIDs.insert(item.id).inserted { displayOrder.append(item.id) }
+        let byID = Dictionary(uniqueKeysWithValues: items.map { ($0.id, $0) })
+        return displayOrder.compactMap { byID[$0] }
+    }
+
+    private func moveToEndOfDisplayOrder(_ id: UUID) {
+        displayOrder.removeAll { $0 == id }
+        displayOrder.append(id)
+    }
+
+    /// The capture held by a card, including a card in overflow.
     public func item(_ id: UUID) -> QuickAccessItem? {
         items.first { $0.id == id }
+    }
+
+    /// Whether a live card can show feedback or offer Retry, excluding overflow and pending Trash.
+    public func hasVisibleCard(for id: UUID) -> Bool {
+        panel?.isVisible == true && !isTrashing(id) && screenFrame(ofCard: id) != nil
     }
 
     private func isTrashing(_ id: UUID) -> Bool {
@@ -299,27 +342,37 @@ public final class QuickAccessController {
         countdownVisuals[item.id] = nil
         if let upload = actions.sharing.current(item) { hold(.upload, for: item.id, if: upload.holdsCard) }
         if actions.isBeingEdited(item) { hold(.editor, for: item.id, if: true) }
-        reselectIfNeeded()
         updateCountdowns()
     }
 
     func insertIntoStack(_ item: QuickAccessItem) {
         let item = restoreSavedCopies(for: item)
+        _ = displayItems
         items.removeAll { $0.id == item.id }
         recentlyClosed.removeAll { $0.item.id == item.id }
         items.append(item)
-        while items.count > maximumCards {
-            let victim = items.dropLast().firstIndex { failures[$0.id]?.step != .saving } ?? 0
-            letGo(items.remove(at: victim), evicted: true)
-        }
-        reselectIfNeeded()
+        moveToEndOfDisplayOrder(item.id)
+    }
+
+    @discardableResult
+    public func selectOverflowItem(_ id: UUID) -> Bool {
+        guard !isTrashing(id), items.contains(where: { $0.id == id }),
+              !visibleItems.contains(where: { $0.id == id }) else { return false }
+        moveToEndOfDisplayOrder(id)
+        refresh()
+        return true
     }
 
     func replaceVisibleCard(_ item: QuickAccessItem, at index: Int) {
+        let isVisible = visibleItems.contains { $0.id == item.id }
         let size = actions.preferences().size
-        let reshaped = CaptureCardView.preferredHeight(for: item, size: size) != CaptureCardView.preferredHeight(for: items[index], size: size)
+        let reshaped = isVisible && CaptureCardView.preferredHeight(for: item, size: size) != CaptureCardView.preferredHeight(for: items[index], size: size)
         items[index] = item
-        stack?.replace(item)
+        if isVisible {
+            stack?.replace(item)
+        } else {
+            stack?.updateOverflow(overflowItems)
+        }
         if reshaped, let displayID {
             present(entering: nil, on: displayID)
         }
@@ -339,7 +392,11 @@ public final class QuickAccessController {
         failures[id] = failure
         stack?.setFailure(failure, for: id)
         hold(.failure, for: id, if: true)
-        return true
+        return hasVisibleCard(for: id)
+    }
+
+    private func reportFailure(_ failure: ExportFailure, for id: UUID) {
+        if !showFailure(failure, for: id) { showExportFailure(failure.summary) }
     }
 
     /// Why capture `id`'s card says a copy of it could not be saved, while it does.
@@ -424,6 +481,7 @@ public final class QuickAccessController {
 
     /// Closes every card; one waiting to go to the Trash goes there now.
     public func dismissAll() {
+        quickLookFocusReturn = nil
         // The cards are out of the stack when each is told it closed, so none of them still counts as holding its capture.
         let closing = items
         items.removeAll()
@@ -459,6 +517,7 @@ public final class QuickAccessController {
         }
         if readingText[pending.id] != nil { hold(.reading, for: pending.id, if: true) }
         if panel?.isKeyWindow == true, selectedID == nil { select(pending.id) }
+        stack?.updateOverflow(overflowItems)
         updateCountdowns()
         return true
     }
@@ -567,31 +626,29 @@ public final class QuickAccessController {
     /// Re-lays the stack after cards left it; the last card slides out before the panel goes.
     private func refresh() {
         updateCountdowns()
-        reselectIfNeeded()
-        guard let stack else { return }
-        if items.isEmpty {
-            stack.show([], entering: nil) { [weak self] in self?.tearDown() }
-        } else {
-            present(entering: nil, on: displayID ?? items[items.count - 1].displayID)
+        if stack != nil, let latest = items.last {
+            present(entering: nil, on: displayID ?? latest.displayID)
+            return
         }
+        reselectIfNeeded()
+        stack?.show([], entering: nil) { [weak self] in self?.tearDown() }
     }
 
-    /// Keeps the stack in its corner of the display, clear of the Dock, dropping the oldest cards when it
-    /// would not fit. The panel grows before the cards move up, and shrinks only after they have moved down, so
-    /// no card is clipped mid-motion.
+    /// Keeps the visible cards in their corner of the display, clearing the oldest ones into the hover stack when
+    /// the display is short. The panel grows before the cards move up, and shrinks only after they have moved down.
     private func present(entering: UUID?, on displayID: CGDirectDisplayID) {
         guard let screen = NSScreen.screens.first(where: { $0.cgDirectDisplayID == displayID }) ?? NSScreen.main else { return }
         let visible = screen.visibleFrame
         let preferences = actions.preferences()
         let margin = CardStackView.margin
-        fitStack(to: QuickAccessPlacement.tallestStack(visible: visible), size: preferences.size)
+        fitStack(to: availableStackHeight(visible), size: preferences.size)
         let stack = self.stack ?? makeStack()
         stack.size = preferences.size
         stack.corner = preferences.corner
         guard let panel else { return }
         let frame = QuickAccessPlacement.panelFrame(
             corner: preferences.corner, visible: visible, panelWidth: CardStackView.width(for: preferences.size),
-            panelHeight: CardStackView.height(for: items, size: preferences.size), margin: margin
+            panelHeight: CardStackView.height(for: visibleItems, size: preferences.size), margin: margin
         )
         let oldFrame = panel.frame
         let sameEdge = abs(oldFrame.minX - frame.minX) < 0.5
@@ -605,10 +662,10 @@ public final class QuickAccessController {
                 : 0
             panel.setFrame(frame, display: true)
             if deltaY != 0 { stack.shiftCards(byY: deltaY) }
-            stack.show(items, entering: entering)
+            stack.show(visibleItems, overflow: overflowItems, entering: entering)
         } else {
             let isTop = preferences.corner.isTop
-            stack.show(items, entering: entering) { [weak panel, weak stack] in
+            stack.show(visibleItems, overflow: overflowItems, entering: entering) { [weak panel, weak stack] in
                 guard let panel, let stack else { return }
                 let deltaY = isTop ? panel.frame.origin.y - frame.origin.y : 0
                 panel.setFrame(frame, display: true)
@@ -623,15 +680,18 @@ public final class QuickAccessController {
     }
 
     func fitStack(to height: CGFloat, size: QuickAccessSize) {
-        while items.count > 1, CardStackView.height(for: items, size: size) - CardStackView.margin * 2 > height {
-            let victim = items.dropLast().firstIndex { failures[$0.id]?.step != .saving } ?? 0
-            letGo(items.remove(at: victim), evicted: true)
+        let ordered = displayItems
+        var count = min(ordered.count, max(1, maximumCards))
+        while count > 1, CardStackView.height(for: Array(ordered.suffix(count)), size: size) - CardStackView.margin * 2 > height {
+            count -= 1
         }
+        fittingCardCount = count
         reselectIfNeeded()
     }
 
     private func tearDown() {
         guard items.isEmpty else { return }
+        quickLookFocusReturn = nil
         dismissFirstCaptureHint()
         closer?.cancel()
         closer = nil
@@ -640,6 +700,7 @@ public final class QuickAccessController {
         selectedID = nil
         stack?.quickLook.close()
         stack?.quickLook.detach()
+        stack?.closeOverflowPicker()
         panel?.orderOut(nil)
         panel = nil
         stack = nil
@@ -656,7 +717,13 @@ public final class QuickAccessController {
 
     private func makeStack() -> CardStackView {
         let stack = CardStackView()
+        stack.pointerLocation = stackPointerLocation
         stack.onCommand = { [weak self] command, item in self?.perform(command, on: item, keyed: false) }
+        stack.onSelectOverflow = { [weak self] id in self?.selectOverflowItem(id) }
+        stack.onCardCreated = { [weak self] card, item in
+            guard let self else { return }
+            self.restoreCardPresentation(card, for: item)
+        }
         stack.hasTranslate = { [weak self] in self?.resolvedTranslate != nil }
         stack.onTranslate = { [weak self] item in
             guard let self, item.kind == .screenshot else { return }
@@ -683,6 +750,7 @@ public final class QuickAccessController {
         stack.onKey = { [weak self] command in self?.performKeyed(command) ?? false }
         stack.quickLook.onMove = { [weak self] offset in self?.move(by: offset)?.fileURL }
         stack.quickLook.onClose = { [weak self] in self?.previewClosed() }
+        stack.quickLook.onOwnershipLost = { [weak self] in self?.endKeyboard() }
         let panel = QuickAccessPanel()
         panel.contentView = stack
         panel.onResignKey = { [weak self] in self?.keyboardLost() }
@@ -695,6 +763,11 @@ public final class QuickAccessController {
         return stack
     }
 
+    func restoreCardPresentation(_ card: CaptureCardView, for item: QuickAccessItem) {
+        card.isTrashing = isTrashing(item.id)
+        if let display = countdownDisplay(for: item.id) { card.setCountdownDisplay(display) }
+    }
+
     func handover(_ item: QuickAccessItem, forDrag: Bool, in folder: URL = ExportedFiles.standardFolder) -> URL? {
         do {
             let file = try actions.fileToHandOver(item).get()
@@ -704,7 +777,7 @@ public final class QuickAccessController {
             return result
         } catch {
             let failure = (error as? ExportFailure) ?? .converting(error)
-            if !showFailure(failure, for: item.id) { showHandOverFailure(failure.summary) }
+            reportFailure(failure, for: item.id)
             return nil
         }
     }
@@ -732,7 +805,7 @@ public final class QuickAccessController {
             }
             switch outcome {
             case .saved(let url): markSaved(item.id, at: url, byCard: true)
-            case .failed(let failure): showFailure(failure, for: item.id)
+            case .failed(let failure): reportFailure(failure, for: item.id)
             case .cancelled: break
             }
             return outcome
@@ -750,11 +823,10 @@ public final class QuickAccessController {
         }
         actions.sharing.cancel(item)
         completing[item.id] = nil
-        let next = neighbor(of: item.id)
+        let next = visibleNeighbor(of: item.id)
         let hadKeyboard = selectedID == item.id
         schedule.forget(item.id)
         countdownVisuals[item.id] = nil
-        if hadKeyboard { select(nil) }
         let sender = Task { [weak self] in
             try? await Task.sleep(for: Self.trashDelay)
             guard !Task.isCancelled else { return }
@@ -762,8 +834,12 @@ public final class QuickAccessController {
         }
         trashing.append((item.id, sender))
         stack?.setTrashing(true, for: item.id)
+        stack?.updateOverflow(overflowItems)
         updateCountdowns()
-        if hadKeyboard, next != nil, panel?.isKeyWindow == true { select(next) }
+        if hadKeyboard {
+            if let next { focus(on: next) }
+            else { select(nil) }
+        }
         syncPreviewAfterChange()
         if let panel {
             VoiceOver.announce(String(localized: "Moved to Trash", bundle: .module), from: panel)
@@ -904,6 +980,17 @@ public final class QuickAccessController {
         }
     }
 
+    private func countdownDisplay(for id: UUID) -> CaptureCardView.CountdownDisplay? {
+        guard let visual = countdownVisuals[id] else { return nil }
+        switch visual.mode {
+        case .running(let startedAt, let duration, _):
+            let remaining = max(0, duration - (now - startedAt))
+            return .running(remaining: remaining, interval: visual.interval, startFraction: visual.currentFraction(at: now))
+        case .paused(let fraction):
+            return .paused(fraction: fraction, interval: visual.interval)
+        }
+    }
+
     func closeDueCards(at now: TimeInterval) {
         for id in schedule.takeDue(at: now) {
             countdownVisuals[id] = nil
@@ -943,11 +1030,13 @@ public final class QuickAccessController {
     /// Gives the keyboard to a card: ringed, and its keys answered. The panel takes the keys without the
     /// app coming forward, so the app in front stays in front and is typed in again once the keys go back.
     private func focus(on id: UUID?) {
-        guard let id, items.contains(where: { $0.id == id }), let panel, let stack else { return }
-        select(id)
+        guard let id, items.contains(where: { $0.id == id }) else { return }
+        if !visibleItems.contains(where: { $0.id == id }) { _ = selectOverflowItem(id) }
+        guard let panel, let stack else { return }
         panel.allowsKey = true
         panel.makeKey()
         panel.makeFirstResponder(stack)
+        select(id)
     }
 
     /// The pointer actively entered a card (or left it, which changes nothing): when the panel already holds the
@@ -961,6 +1050,9 @@ public final class QuickAccessController {
 
     /// Rings a card, holds it from closing, and lets the one before go; nil takes the ring away.
     func select(_ id: UUID?) {
+        if let id, items.contains(where: { $0.id == id }), !visibleItems.contains(where: { $0.id == id }) {
+            _ = selectOverflowItem(id)
+        }
         if let previous = selectedID { hold(.keyboard, for: previous, if: false) }
         selectedID = id
         if let id { hold(.keyboard, for: id, if: true) }
@@ -970,13 +1062,16 @@ public final class QuickAccessController {
     /// The panel lost the keys (a click elsewhere, a window of this app in front). The ring goes unless the
     /// preview is up, which has the keys itself and returns them.
     private func keyboardLost() {
-        guard stack?.quickLook.isShowing != true else { return }
-        endKeyboard()
+        guard stack?.quickLook.isShowing == true || quickLookFocusReturn != nil else {
+            endKeyboard()
+            return
+        }
     }
 
     /// Gives the keyboard back to the app in front: the ring goes, and the panel is ordered out and in again,
     /// which hands the keys on without hiding the cards.
     private func endKeyboard() {
+        quickLookFocusReturn = nil
         select(nil)
         // With no card selected, the preview closing does not take the keys back.
         stack?.quickLook.close()
@@ -984,6 +1079,7 @@ public final class QuickAccessController {
         let hadKeys = panel.isKeyWindow
         panel.allowsKey = false
         if hadKeys {
+            stack?.closeOverflowPicker()
             panel.orderOut(nil)
             panel.orderFrontRegardless()
         }
@@ -991,16 +1087,34 @@ public final class QuickAccessController {
 
     /// The keyboard moves to the newest card when the card that had it is gone.
     private func reselectIfNeeded() {
-        guard let selectedID, !liveItems.contains(where: { $0.id == selectedID }) else { return }
-        select(liveItems.last?.id)
+        guard let selectedID else { return }
+        let isVisible = visibleItems.contains { $0.id == selectedID }
+        guard !isVisible || !liveItems.contains(where: { $0.id == selectedID }) else { return }
+        let newestVisible = visibleItems.last(where: { !isTrashing($0.id) })?.id
+        select(newestVisible ?? liveItems.last?.id)
         syncPreviewAfterChange()
     }
 
     private func previewClosed() {
-        // The keys come back to the card only when a live card is still selected and the panel wasn't closed programmatically.
-        if let selectedID, liveItems.contains(where: { $0.id == selectedID }) {
-            focus(on: selectedID)
+        guard let token = quickLookFocusReturn?.token else { return }
+        RunLoop.main.perform { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, let session = self.quickLookFocusReturn, session.token == token else { return }
+                guard self.stack?.quickLook.hasExternalOwner != true else {
+                    self.endKeyboard()
+                    return
+                }
+                let target = self.quickLookFocusReturnTarget(for: session)
+                self.quickLookFocusReturn = nil
+                if let target { self.focus(on: target) }
+            }
         }
+    }
+
+    private func quickLookFocusReturnTarget(for session: StackQuickLookReturn) -> UUID? {
+        if let selectedID, liveItems.contains(where: { $0.id == selectedID }) { return selectedID }
+        guard liveItems.contains(where: { $0.id == session.originID }) else { return nil }
+        return session.originID
     }
 
     /// Keeps Quick Look synchronized when the previewed card is dismissed, trashed, or removed.
@@ -1009,21 +1123,22 @@ public final class QuickAccessController {
         if let selectedID, let current = item(selectedID), !isTrashing(selectedID) {
             stack.quickLook.replace(with: current.fileURL)
         } else {
+            quickLookFocusReturn = nil
             select(nil)
             stack.quickLook.close()
         }
     }
 
-    /// The card beside `id` that is not waiting to go to the Trash: the newer one, else the older.
-    private func neighbor(of id: UUID) -> UUID? {
-        guard let index = items.firstIndex(where: { $0.id == id }) else { return nil }
-        let live = { (item: QuickAccessItem) in !self.isTrashing(item.id) }
-        return items[(index + 1)...].first(where: live)?.id ?? items[..<index].last(where: live)?.id
+    /// The next live card beside `id` in the visible stack, or the previous one if it is last.
+    private func visibleNeighbor(of id: UUID) -> UUID? {
+        let visible = visibleItems.filter { !isTrashing($0.id) }
+        guard let index = visible.firstIndex(where: { $0.id == id }) else { return nil }
+        return visible[(index + 1)...].first?.id ?? visible[..<index].last?.id
     }
 
     /// Moves the keyboard `offset` cards on (-1 is the card above, an older one); the card it lands on, if any.
     @discardableResult
-    private func move(by offset: Int) -> QuickAccessItem? {
+    func move(by offset: Int) -> QuickAccessItem? {
         let items = liveItems
         guard let selectedID, let index = items.firstIndex(where: { $0.id == selectedID }) else { return nil }
         let target = index + offset
@@ -1207,8 +1322,16 @@ public final class QuickAccessController {
             stack.quickLook.close()
             return
         }
+        _ = beginStackQuickLookFocusReturn(for: item.id)
         focus(on: item.id)
         stack.quickLook.show(item.fileURL)
+    }
+
+    @discardableResult
+    func beginStackQuickLookFocusReturn(for id: UUID) -> Bool {
+        guard liveItems.contains(where: { $0.id == id }) else { return false }
+        quickLookFocusReturn = StackQuickLookReturn(token: UUID(), originID: id)
+        return true
     }
 
     private func refreshPreview() {
