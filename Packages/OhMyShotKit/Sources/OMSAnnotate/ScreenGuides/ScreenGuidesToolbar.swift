@@ -4,15 +4,62 @@ import OMSDesign
 import QuartzCore
 import SwiftUI
 
+enum GuidesLayoutPopoverPlacement {
+    static func preferredEdge(anchorFrame: CGRect, visibleFrame: CGRect) -> NSRectEdge {
+        let spaceBelow = max(0, anchorFrame.minY - visibleFrame.minY)
+        let spaceAbove = max(0, visibleFrame.maxY - anchorFrame.maxY)
+        return spaceBelow >= spaceAbove ? .minY : .maxY
+    }
+
+    @MainActor
+    static func show(_ popover: NSPopover, relativeTo anchor: NSView) {
+        if let contentView = popover.contentViewController?.view {
+            contentView.layoutSubtreeIfNeeded()
+            let contentSize = contentView.fittingSize
+            if contentSize.width.isFinite, contentSize.height.isFinite, contentSize.width > 0, contentSize.height > 0 {
+                popover.contentSize = contentSize
+            }
+        }
+
+        let edge: NSRectEdge
+        if let window = anchor.window, let screen = window.screen {
+            let anchorFrame = window.convertToScreen(anchor.convert(anchor.bounds, to: nil))
+            edge = preferredEdge(anchorFrame: anchorFrame, visibleFrame: screen.visibleFrame)
+        } else {
+            edge = .minY
+        }
+        popover.show(relativeTo: anchor.bounds, of: anchor, preferredEdge: edge)
+    }
+
+    @MainActor
+    static func resize(_ popover: NSPopover, relativeTo anchor: NSView) {
+        guard popover.isShown, let contentView = popover.contentViewController?.view else { return }
+        contentView.invalidateIntrinsicContentSize()
+        contentView.layoutSubtreeIfNeeded()
+        let contentSize = contentView.fittingSize
+        guard contentSize.width.isFinite, contentSize.height.isFinite,
+              contentSize.width > 0, contentSize.height > 0,
+              contentSize != popover.contentSize else { return }
+        popover.contentSize = contentSize
+        show(popover, relativeTo: anchor)
+    }
+}
+
 /// The floating toolbar panel for Guides & Layout: borderless, clear, over the canvases, on every Space and
 /// over full-screen apps, never key so the canvas keeps the keyboard, and draggable by its background.
 @MainActor
-final class GuidesToolbar: NSPanel {
+final class GuidesToolbar: NSPanel, ScreenCanvasToolbarFrameSource {
     private let bar: GuidesToolbarView
     private var popover: NSPopover?
     private var popoverModel: LayoutPopoverModel?
+    private weak var popoverAnchor: NSView?
 
-    init(controller: ScreenGuidesController) {
+    init(
+        controller: ScreenGuidesController,
+        makePopoverContent: @escaping (LayoutPopoverModel) -> NSViewController = {
+            NSHostingController(rootView: ScreenGuidesLayoutPopoverView(model: $0))
+        }
+    ) {
         bar = GuidesToolbarView(controller: controller)
         let size = bar.fittingSize
         let room = GuidesToolbarView.shadowRoom
@@ -32,7 +79,7 @@ final class GuidesToolbar: NSPanel {
         bar.frame = CGRect(origin: .zero, size: frame.size)
         bar.onOpenLayoutPopover = { [weak self, weak controller] anchor in
             guard let self, let controller else { return }
-            self.toggleLayoutPopover(relativeTo: anchor, controller: controller)
+            self.toggleLayoutPopover(relativeTo: anchor, controller: controller, makeContent: makePopoverContent)
         }
         contentView = bar
     }
@@ -44,6 +91,18 @@ final class GuidesToolbar: NSPanel {
 
     var capsuleFrame: CGRect {
         frame.insetBy(dx: GuidesToolbarView.shadowRoom, dy: GuidesToolbarView.shadowRoom)
+    }
+
+    func avoidOverlap(with otherCapsuleFrame: ScreenCanvasToolbarFrame) {
+        let currentCapsuleFrame = ScreenCanvasToolbarFrame(from: self)
+        let target = ScreenCanvasToolbarPlacement.avoidingOverlap(
+            frame: currentCapsuleFrame, occupied: otherCapsuleFrame
+        )
+        guard target.rect.origin != currentCapsuleFrame.rect.origin else { return }
+        setFrameOrigin(CGPoint(
+            x: frame.minX + target.rect.minX - currentCapsuleFrame.rect.minX,
+            y: frame.minY + target.rect.minY - currentCapsuleFrame.rect.minY
+        ))
     }
 
     /// Centered 12 pt below the menu bar on `screen`.
@@ -74,6 +133,7 @@ final class GuidesToolbar: NSPanel {
         if let popoverModel, let controller = bar.controller {
             if popoverModel.config != controller.layout {
                 popoverModel.config = controller.layout
+                scheduleLayoutPopoverResize()
             }
         }
     }
@@ -98,28 +158,41 @@ final class GuidesToolbar: NSPanel {
         popover?.performClose(nil)
         popover = nil
         popoverModel = nil
+        popoverAnchor = nil
     }
 
-    private func toggleLayoutPopover(relativeTo anchor: NSView, controller: ScreenGuidesController) {
+    private func scheduleLayoutPopoverResize() {
+        DispatchQueue.main.async { [weak self] in
+            guard let self, let popover = self.popover, let anchor = self.popoverAnchor else { return }
+            GuidesLayoutPopoverPlacement.resize(popover, relativeTo: anchor)
+        }
+    }
+
+    private func toggleLayoutPopover(
+        relativeTo anchor: NSView, controller: ScreenGuidesController,
+        makeContent: (LayoutPopoverModel) -> NSViewController
+    ) {
         if let popover, popover.isShown {
             dismissPopover()
             return
         }
         let model = LayoutPopoverModel(config: controller.layout)
-        model.onChange = { [weak controller] config, recordUndo in
+        model.onChange = { [weak self, weak controller] config, recordUndo in
             controller?.updateLayout(config, recordUndo: recordUndo)
+            self?.scheduleLayoutPopoverResize()
         }
-        model.onApplyPreset = { [weak controller] preset in
+        model.onApplyPreset = { [weak self, weak controller] preset in
             controller?.applyLayoutPreset(preset)
+            self?.scheduleLayoutPopoverResize()
         }
-        let hosting = NSHostingController(rootView: ScreenGuidesLayoutPopoverView(model: model))
         let popover = NSPopover()
         popover.behavior = .transient
         popover.animates = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        popover.contentViewController = hosting
-        popover.show(relativeTo: anchor.bounds, of: anchor, preferredEdge: .minY)
+        popover.contentViewController = makeContent(model)
+        GuidesLayoutPopoverPlacement.show(popover, relativeTo: anchor)
         self.popoverModel = model
         self.popover = popover
+        self.popoverAnchor = anchor
     }
 }
 

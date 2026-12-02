@@ -12,6 +12,86 @@ struct ScreenSketchTests {
         ScreenSketchController(defaults: UserDefaults(suiteName: "ohmyshot.tests.sketch.\(UUID().uuidString)")!)
     }
 
+    @Test func coexistenceInputGateRestoresDrawLevelAndClickThroughPreference() throws {
+        let controller = makeController()
+        let view = controller.debugAttachBoard(frame: CGRect(x: -9000, y: -9000, width: 400, height: 300))
+        defer { controller.stop() }
+        let panel = try #require(view.window as? SketchPanel)
+        var toolSelections = 0
+        controller.onToolSelected = { toolSelections += 1 }
+        controller.choose(.pen)
+        #expect(toolSelections == 1)
+        #expect(panel.level == SketchPanel.level)
+
+        controller.setClicksThrough(true)
+        controller.setCanvasInputEnabled(false)
+        controller.setCoexistingWithGuides(true)
+        #expect(controller.clicksThrough)
+        #expect(panel.ignoresMouseEvents && !panel.allowsKey)
+        #expect(panel.level == .floating)
+        #expect(panel.level.rawValue < NSWindow.Level.modalPanel.rawValue)
+
+        controller.setCanvasInputEnabled(true)
+        #expect(panel.ignoresMouseEvents && !panel.allowsKey)
+        controller.setClicksThrough(false)
+        #expect(!panel.ignoresMouseEvents && panel.allowsKey)
+
+        controller.setCoexistingWithGuides(false)
+        #expect(panel.level == SketchPanel.level)
+    }
+
+    @Test func resumingSuppressedDrawingCanvasRequestsInputOwnership() throws {
+        let controller = makeController()
+        let view = controller.debugAttachBoard(frame: CGRect(x: -9000, y: -9000, width: 400, height: 300))
+        defer { controller.stop() }
+        let panel = try #require(view.window as? SketchPanel)
+        var ownershipRequests = 0
+        controller.onToolSelected = { [weak controller] in
+            ownershipRequests += 1
+            controller?.setCanvasInputEnabled(true)
+        }
+
+        controller.setCanvasInputEnabled(false)
+        controller.setClicksThrough(true)
+        controller.setClicksThrough(false)
+
+        #expect(ownershipRequests == 1)
+        #expect(!controller.clicksThrough)
+        #expect(!panel.ignoresMouseEvents && panel.allowsKey)
+    }
+
+    @Test func redundantInputEnablePreservesActiveTextEditingFocus() throws {
+        let controller = makeController()
+        let pointer = NSEvent.mouseLocation
+        let frame = CGRect(x: pointer.x - 200, y: pointer.y - 150, width: 400, height: 300)
+        let view = controller.debugAttachBoard(frame: frame)
+        defer { controller.stop() }
+        let panel = try #require(view.window as? SketchPanel)
+        controller.choose(.text)
+        view.beginTextEditing(at: CGPoint(x: 40, y: 40))
+        let field = try #require(view.activeTextField)
+        let editor = try #require(field.currentEditor() as? NSTextView)
+        #expect(field.stringValue.isEmpty)
+        #expect(editor.string.isEmpty)
+        #expect(panel.firstResponder === editor)
+        editor.insertText("before", replacementRange: NSRange(location: 0, length: 0))
+
+        controller.setCanvasInputEnabled(true)
+        #expect(panel.firstResponder === editor)
+        #expect(field.currentEditor() === editor)
+        editor.insertText(" after", replacementRange: NSRange(location: editor.string.utf16.count, length: 0))
+        #expect(editor.string == "before after")
+
+        field.validateEditing()
+        view.commitTextEditing()
+        let mark = try #require(view.marks.first)
+        guard case .text(let block) = mark.shape else {
+            Issue.record("Expected text annotation")
+            return
+        }
+        #expect(block.string == "before after")
+    }
+
     @Test func fadedLaserPausesWhileHeldAndRestartsOnMotion() throws {
         let controller = makeController()
         let view = controller.debugAttachBoard(frame: CGRect(x: -9000, y: -9000, width: 400, height: 300))

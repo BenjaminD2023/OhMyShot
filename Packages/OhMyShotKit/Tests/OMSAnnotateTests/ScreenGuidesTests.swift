@@ -7,11 +7,133 @@ import Testing
 /// Unit tests for Guides & Layout (model geometry, layout grids & columns, snapping, spacing, persistence,
 /// saved Guide Sets, undo/redo, keyboard shortcuts, and toolbar state).
 @MainActor
+private struct ToolbarFrameFixture: ScreenCanvasToolbarFrameSource {
+    let capsuleFrame: CGRect
+}
+
+@MainActor
 struct ScreenGuidesTests {
     private func makeController(suiteName: String? = nil) -> (controller: ScreenGuidesController, defaults: UserDefaults, suite: String) {
         let suite = suiteName ?? "ohmyshot.tests.guides.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
         return (ScreenGuidesController(defaults: defaults), defaults, suite)
+    }
+
+    @Test func screenCanvasInputRoutingSwitchesOwnersAndRestoresOnExit() {
+        var router = ScreenCanvasInputRouter()
+        let drawingOnly = router.route(guidesActive: false, drawingActive: true)
+        #expect(drawingOnly.selectedTool == .drawing)
+        #expect(drawingOnly.drawingCanReceiveInput && !drawingOnly.guidesCanReceiveInput)
+
+        let guidesSelected = router.route(guidesActive: true, drawingActive: true, selecting: .guides)
+        #expect(guidesSelected.isCoexisting && guidesSelected.selectedTool == .guides)
+        #expect(guidesSelected.guidesCanReceiveInput && !guidesSelected.drawingCanReceiveInput)
+
+        let drawingSelected = router.route(guidesActive: true, drawingActive: true, selecting: .drawing)
+        #expect(drawingSelected.drawingCanReceiveInput && !drawingSelected.guidesCanReceiveInput)
+
+        let afterGuidesExit = router.route(guidesActive: false, drawingActive: true)
+        #expect(!afterGuidesExit.isCoexisting && afterGuidesExit.selectedTool == .drawing)
+        #expect(afterGuidesExit.drawingCanReceiveInput)
+
+        _ = router.route(guidesActive: true, drawingActive: true, selecting: .guides)
+        let afterDrawingExit = router.route(guidesActive: true, drawingActive: false)
+        #expect(!afterDrawingExit.isCoexisting && afterDrawingExit.selectedTool == .guides)
+        #expect(afterDrawingExit.guidesCanReceiveInput)
+
+        let stopped = router.route(guidesActive: false, drawingActive: false)
+        #expect(stopped.selectedTool == nil)
+        #expect(!stopped.guidesCanReceiveInput && !stopped.drawingCanReceiveInput)
+    }
+
+    @Test func newCanvasToolbarAvoidsOverlapAndKeepsAnExistingPosition() {
+        let visibleFrame = CGRect(x: 0, y: 0, width: 1024, height: 768)
+        let existing = CGRect(x: 362, y: 716, width: 300, height: 40)
+        let defaultFrame = existing
+        let defaultToolbar = ScreenCanvasToolbarFrame(from: ToolbarFrameFixture(capsuleFrame: defaultFrame), visibleFrames: [visibleFrame])
+        let existingToolbar = ScreenCanvasToolbarFrame(from: ToolbarFrameFixture(capsuleFrame: existing), visibleFrames: [visibleFrame])
+        let moved = ScreenCanvasToolbarPlacement.avoidingOverlap(
+            frame: defaultToolbar,
+            occupied: existingToolbar
+        )
+
+        #expect(moved.rect != defaultFrame)
+        #expect(visibleFrame.contains(moved.rect))
+        #expect(!moved.rect.intersects(existing))
+
+        let draggedExisting = CGRect(x: 500, y: 716, width: 300, height: 40)
+        let draggedToolbar = ScreenCanvasToolbarFrame(from: ToolbarFrameFixture(capsuleFrame: draggedExisting), visibleFrames: [visibleFrame])
+        let movedBesideDragged = ScreenCanvasToolbarPlacement.avoidingOverlap(
+            frame: defaultToolbar,
+            occupied: draggedToolbar
+        )
+        #expect(movedBesideDragged.rect != defaultFrame)
+        #expect(!movedBesideDragged.rect.intersects(draggedExisting))
+        #expect(draggedExisting == CGRect(x: 500, y: 716, width: 300, height: 40))
+
+        let userPosition = CGRect(x: 20, y: 160, width: 300, height: 40)
+        let userToolbar = ScreenCanvasToolbarFrame(from: ToolbarFrameFixture(capsuleFrame: userPosition), visibleFrames: [visibleFrame])
+        #expect(ScreenCanvasToolbarPlacement.avoidingOverlap(
+            frame: userToolbar,
+            occupied: existingToolbar
+        ).rect == userPosition)
+    }
+
+    @Test func newToolbarStaysOnItsDisplayWhenItsShadowCrossesTheSeam() {
+        let upper = CGRect(x: 0, y: 0, width: 1440, height: 900)
+        let lower = upper.offsetBy(dx: 0, dy: -900)
+        let capsule = CGRect(x: 420, y: -54, width: 600, height: 42)
+        let panel = capsule.insetBy(dx: -24, dy: -24)
+        #expect(panel.maxY == upper.minY + 12)
+
+        let toolbar = ScreenCanvasToolbarFrame(from: ToolbarFrameFixture(capsuleFrame: capsule), visibleFrames: [upper, lower])
+        let target = ScreenCanvasToolbarPlacement.avoidingOverlap(frame: toolbar, occupied: toolbar)
+        #expect(toolbar.visibleFrame == lower)
+        #expect(lower.contains(target.rect))
+        #expect(!target.rect.intersects(capsule))
+    }
+
+    @Test func guideCanvasInputSuppressionPreservesClickThroughChoice() throws {
+        let (controller, defaults, suite) = makeController()
+        defer { controller.stop(); defaults.removePersistentDomain(forName: suite) }
+        let view = controller.debugAttachBoard(frame: CGRect(x: -9000, y: -9000, width: 400, height: 300))
+        let panel = try #require(view.window as? GuidesPanel)
+        var toolSelections = 0
+        controller.onToolSelected = { toolSelections += 1 }
+        controller.choose(.vertical)
+        #expect(toolSelections == 1)
+
+        controller.setCanvasInputMode(.suspended)
+        #expect(panel.ignoresMouseEvents && !panel.allowsKey)
+        #expect(!controller.clicksThrough)
+
+        controller.setClicksThrough(true)
+        controller.setCanvasInputMode(.enabled)
+        #expect(controller.clicksThrough)
+        #expect(panel.ignoresMouseEvents && !panel.allowsKey)
+
+        controller.setClicksThrough(false)
+        #expect(!panel.ignoresMouseEvents && panel.allowsKey)
+    }
+
+    @Test func resumingSuppressedGuidesCanvasRequestsInputOwnership() throws {
+        let (controller, defaults, suite) = makeController()
+        defer { controller.stop(); defaults.removePersistentDomain(forName: suite) }
+        let view = controller.debugAttachBoard(frame: CGRect(x: -9000, y: -9000, width: 400, height: 300))
+        let panel = try #require(view.window as? GuidesPanel)
+        var ownershipRequests = 0
+        controller.onToolSelected = { [weak controller] in
+            ownershipRequests += 1
+            controller?.setCanvasInputMode(.enabledTakingKeyboard)
+        }
+
+        controller.setCanvasInputMode(.suspended)
+        controller.setClicksThrough(true)
+        controller.setClicksThrough(false)
+
+        #expect(ownershipRequests == 1)
+        #expect(!controller.clicksThrough)
+        #expect(!panel.ignoresMouseEvents && panel.allowsKey)
     }
 
     // MARK: Geometry & Layout Calculations
@@ -70,6 +192,22 @@ struct ScreenGuidesTests {
         #expect(baseline.horizontal.count == 9)
         #expect(baseline.vertical.isEmpty)
         #expect(baseline.horizontal[4].major == true) // every 4th (32 pt)
+    }
+
+    @Test func majorLineStepperCanReachOffAndPreservesTheSubdivisionRange() {
+        let model = LayoutPopoverModel(config: LayoutOverlayConfig(gridSubdivisions: 2))
+        #expect(model.majorLineStepperIndex == 1)
+
+        model.setMajorLineStepperIndex(model.majorLineStepperIndex - 1)
+        #expect(model.config.gridSubdivisions == 0)
+        #expect(model.majorLineStepperIndex == 0)
+
+        model.setMajorLineStepperIndex(model.majorLineStepperIndex + 1)
+        #expect(model.config.gridSubdivisions == 2)
+        model.setMajorLineStepperIndex(6)
+        #expect(model.config.gridSubdivisions == 7)
+        model.setMajorLineStepperIndex(15)
+        #expect(model.config.gridSubdivisions == 16)
     }
 
     @Test func adjacentAndConsecutiveGapsAndHitTestingWorkAsExpected() {
