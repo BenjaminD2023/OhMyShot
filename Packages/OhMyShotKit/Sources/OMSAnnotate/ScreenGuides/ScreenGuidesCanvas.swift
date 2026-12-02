@@ -74,8 +74,8 @@ final class GuidesBoard {
 
 /// Clear, borderless, non-activating panel covering a display on every Space and over full-screen apps.
 final class GuidesPanel: NSPanel {
-    /// Same level as Draw on Screen: over apps and the menu bar, under the floating toolbar and recording bar.
-    static let level = NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue - 1)
+    /// Over ordinary app windows, but below modal dialogs so they remain interactive.
+    static let level = NSWindow.Level.floating
 
     init(frame: CGRect) {
         super.init(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)

@@ -32,6 +32,7 @@ final class RecordingCoordinator {
     let drafts = RecordingDrafts.standard()
     private let countdown = SelfTimerCountdown()
     private let outline = AreaOutline()
+    private weak var windowTrackingRecorder: ScreenRecorder?
     private lazy var controls = RecordingControlBar(actions: .init(
         pause: { [weak self] in self?.pause() },
         resume: { [weak self] in self?.resume() },
@@ -369,7 +370,7 @@ final class RecordingCoordinator {
                 audio: RecordingAudio(system: plan.choices.recordsSystemAudio, microphone: resolvedMic?.microphone),
                 // Rings in place of the system's circles, never both.
                 showsCursor: plan.showsCursor && !studio, showsClicks: plan.choices.showsClicks && rings == nil && !studio,
-                movieURL: created.movieURL
+                movieURL: created.movieURL, usesDisplayBoundWindowFilter: source.usesDisplayBoundWindowFilter
             ))
             try await startSession(recorder, plan: plan, draft: created, source: source, keys: keys, studio: studio,
                                    microphoneFellBack: resolvedMic?.fellBack == true, probe: probe)
@@ -445,6 +446,7 @@ final class RecordingCoordinator {
         // The camera's frames are taken before the screen's begin, so its movie covers the first frame.
         let cameraWanted = studio && camera.isShowing
         let cameraRecorder = cameraWanted ? await recordCamera(for: plan, into: created) : nil
+        trackWindow(for: recorder, plan: plan, source: source)
         try await startStream(recorder, telemetry: telemetry, checkpointer: checkpointer, camera: cameraRecorder)
         probe.end()
         let stops = if case .starting(_, stops: true) = phase { true } else { false }
@@ -468,6 +470,7 @@ final class RecordingCoordinator {
         do {
             try await recorder.start()
         } catch {
+            stopTrackingWindow(for: recorder)
             telemetry?.stop()
             await checkpointer?.cancel()
             await endCameraRecording(camera)
@@ -519,6 +522,36 @@ final class RecordingCoordinator {
             guard let self, session?.draft.id == draftID else { return }
             writerFailed(failure)
         }
+    }
+
+    private func trackWindow(for recorder: ScreenRecorder, plan: Plan, source: ScreenCapturer.RecordingSource) {
+        guard let window = plan.window else { return }
+        windowTrackingRecorder = recorder
+        recorder.startWindowTracking(
+            windowID: window.id, pid: source.windowOwnerPID ?? window.pid,
+            applied: source.trackingSource,
+            independentFilter: source.isolatedWindowFilter,
+            isCurrent: { [weak self, weak recorder] in
+                guard let self, let recorder else { return false }
+                return windowTrackingRecorder === recorder
+            },
+            refresh: { [weak self, weak recorder] isCurrent in
+                guard let self, let recorder, isCurrent() else { throw CancellationError() }
+                let source = try await capturer.recordingSource(for: plan.target, on: plan.display)
+                guard isCurrent() else { throw CancellationError() }
+                try await recorder.updateWindowCapture(
+                    filter: source.filter, sourceRect: source.sourceRect,
+                    usesDisplayBoundWindowFilter: source.usesDisplayBoundWindowFilter, isCurrent: isCurrent
+                )
+                guard isCurrent() else { throw CancellationError() }
+                return source.trackingSource
+            }
+        )
+    }
+
+    private func stopTrackingWindow(for recorder: ScreenRecorder) {
+        recorder.stopWindowTracking()
+        if windowTrackingRecorder === recorder { windowTrackingRecorder = nil }
     }
 
     private func finishStarting(keys: KeystrokeDisplay?, microphoneFellBack: Bool) {
@@ -672,7 +705,7 @@ final class RecordingCoordinator {
         case .restart:
             phase = .idle
             detachCameraNow(session.camera)
-            endChrome()
+            endChrome(for: session.recorder)
             discard(session)
             prepare(session.plan)
         case .keepCurrent(let available, let required):
@@ -783,7 +816,8 @@ final class RecordingCoordinator {
         startTicking()
     }
 
-    func endChrome() {
+    func endChrome(for recorder: ScreenRecorder) {
+        stopTrackingWindow(for: recorder)
         ticker?.cancel()
         ticker = nil
         tickerLease = nil
@@ -892,25 +926,26 @@ final class RecordingCoordinator {
     /// and clears the warning when sound resumes. Pausing clears both, and resuming counts the seconds again.
     private func watchSound(of recorder: ScreenRecorder) {
         let microphone = recorder.isMicrophoneStalled
-        if microphone != microphoneStalled {
-            microphoneStalled = microphone
-            controls.update(microphoneStalled: microphone)
-            if microphone {
-                Log.recording.error("The microphone stopped sending sound")
-                notice.show(String(localized: "The microphone stopped sending sound. It may have been disconnected."), near: NSEvent.mouseLocation)
-            } else if recorder.state == .recording {
-                Log.recording.notice("The microphone is sending sound again")
-            }
-        }
+        if microphone != microphoneStalled { updateMicrophoneStall(microphone, recording: recorder.state == .recording) }
         let system = recorder.isSystemAudioStalled
-        if system != systemAudioStalled {
-            systemAudioStalled = system
-            if system {
-                Log.recording.notice("The Mac's sound stopped arriving")
-                notice.show(String(localized: "System audio stopped arriving."), near: NSEvent.mouseLocation)
-            } else if recorder.state == .recording {
-                Log.recording.notice("The Mac's sound is arriving again")
-            }
+        guard system != systemAudioStalled else { return }
+        systemAudioStalled = system
+        if system {
+            Log.recording.notice("The Mac's sound stopped arriving")
+            notice.show(String(localized: "System audio stopped arriving."), near: NSEvent.mouseLocation)
+        } else if recorder.state == .recording {
+            Log.recording.notice("The Mac's sound is arriving again")
+        }
+    }
+
+    private func updateMicrophoneStall(_ stalled: Bool, recording: Bool) {
+        microphoneStalled = stalled
+        controls.update(microphoneStalled: stalled)
+        if stalled {
+            Log.recording.error("The microphone stopped sending sound")
+            notice.show(String(localized: "The microphone stopped sending sound. It may have been disconnected."), near: NSEvent.mouseLocation)
+        } else if recording {
+            Log.recording.notice("The microphone is sending sound again")
         }
     }
 
@@ -958,6 +993,12 @@ final class RecordingCoordinator {
         context.fill(CGRect(x: 0, y: 0, width: 2, height: 2))
         return context.makeImage()!
     }()
+}
+
+private extension ScreenCapturer.RecordingSource {
+    var trackingSource: WindowTrackingSource {
+        .init(windowFrame: windowFrame, displayFrame: windowDisplayFrame)
+    }
 }
 
 extension SettingsStore {

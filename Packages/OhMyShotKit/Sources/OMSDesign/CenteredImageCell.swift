@@ -34,7 +34,8 @@ public final class CenteredImageCell: NSButtonCell {
     /// A symbol is drawn into its frame in the button's tint: the stock drawing places a symbol in the frame by its
     /// own measures, which left `square.and.arrow.down` over a point low in a frame centered on its ink.
     override public func drawImage(_ image: NSImage, withFrame frame: NSRect, in controlView: NSView) {
-        if Self.besideTitle.contains(imagePosition), !image.isTemplate, image.size.height > 0 {
+        guard image.size.width > 0, image.size.height > 0 else { return }
+        if Self.besideTitle.contains(imagePosition), !image.isTemplate {
             // Drawn at its own size, across where the stock layout put it: the stock frame squashes a symbol's.
             let size = image.size
             let inkOffset = inkOffset(of: image)

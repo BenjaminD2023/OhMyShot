@@ -29,6 +29,17 @@ final class LayoutPopoverModel {
         config = next
         onApplyPreset?(preset)
     }
+
+    var majorLineStepperIndex: Int {
+        config.gridSubdivisions <= 1 ? 0 : config.gridSubdivisions - 1
+    }
+
+    func setMajorLineStepperIndex(_ index: Int) {
+        update {
+            $0.gridSubdivisions = index == 0 ? 0 : index + 1
+            $0.isEnabled = true
+        }
+    }
 }
 
 /// Native macOS popover for configuring the live Layout & Grid overlay (presets, grid/column/row parameters,
@@ -179,13 +190,10 @@ struct ScreenGuidesLayoutPopoverView: View {
                         ? String(localized: "Off", bundle: .module)
                         : String(localized: "Every \(model.config.gridSubdivisions)", bundle: .module),
                     value: Binding(
-                        get: { model.config.gridSubdivisions <= 1 ? 0 : model.config.gridSubdivisions },
-                        set: { value in
-                            let normalized = value == 1 ? 2 : value
-                            model.update { $0.gridSubdivisions = normalized; $0.isEnabled = true }
-                        }
+                        get: { model.majorLineStepperIndex },
+                        set: { model.setMajorLineStepperIndex($0) }
                     ),
-                    in: 0...16
+                    in: 0...15
                 )
             }
 

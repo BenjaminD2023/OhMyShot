@@ -86,8 +86,13 @@ public final class ScreenSketchController {
 
     /// Whether the canvases are up.
     public private(set) var isActive = false
+    public var toolbarCapsuleFrame: ScreenCanvasToolbarFrame? {
+        toolbar.map { ScreenCanvasToolbarFrame(from: $0) }
+    }
     /// Called when the canvases come up or go, for the menu's title.
     public var onChange: (() -> Void)?
+    /// Called when the user selects or resumes this canvas, so the composition root can route input.
+    public var onToolSelected: (() -> Void)?
     /// Called once the canvases are on screen, and again when a display added later gets one: a recording under way
     /// takes them in.
     public var onCanvasesShown: (() -> Void)?
@@ -96,11 +101,17 @@ public final class ScreenSketchController {
         didSet { toolbar?.refreshAndResize() }
     }
 
+    public func avoidToolbarOverlap(with otherCapsuleFrame: ScreenCanvasToolbarFrame) {
+        toolbar?.avoidOverlap(with: otherCapsuleFrame)
+    }
+
     public private(set) var tool: Tool = .laser
     public private(set) var color: RGBA = .red
     public private(set) var lineWidth: LineWidth = .medium
     /// Whether the pointer and keyboard go to the apps underneath, the marks staying on screen.
     public private(set) var clicksThrough = false
+    private var canvasInputEnabled = true
+    private var coexistingWithGuides = false
     public static let colors: [RGBA] = [.red, .yellow, .green, .blue, .white, .black]
     /// Current stroke width in points.
     var strokeWidth: CGFloat { lineWidth.value }
@@ -141,6 +152,8 @@ public final class ScreenSketchController {
         guard !isActive else { return }
         isActive = true
         clicksThrough = false
+        canvasInputEnabled = true
+        coexistingWithGuides = false
         history = []
         future = []
         boards = NSScreen.screens.map { SketchBoard(screen: $0, controller: self) }
@@ -170,6 +183,8 @@ public final class ScreenSketchController {
         HoverTag.shared.dismiss()
         for board in boards { board.close() }
         boards = []
+        canvasInputEnabled = true
+        coexistingWithGuides = false
         toolbar?.orderOut(nil)
         toolbar?.close()
         toolbar = nil
@@ -186,8 +201,8 @@ public final class ScreenSketchController {
         let kept = screens.map { screen in
             guard let board = boards.first(where: { $0.display == screen.displayID }) else {
                 let board = SketchBoard(screen: screen, controller: self)
-                board.panel.ignoresMouseEvents = clicksThrough
-                board.panel.allowsKey = !clicksThrough
+                updateCanvasInput(for: board)
+                board.panel.level = canvasLevel
                 return board
             }
             board.fit(to: screen)
@@ -217,8 +232,9 @@ public final class ScreenSketchController {
         commitActiveText()
         self.tool = tool
         defaults.set(tool.rawValue, forKey: Self.toolKey)
-        if clicksThrough { setClicksThrough(false) }
+        if clicksThrough { setClicksThrough(false, selectCanvasWhenResuming: false) }
         toolbar?.refresh()
+        onToolSelected?()
         // Chosen by its key with the pointer on a canvas, the pointer takes the new tool's look at once.
         let pointer = NSEvent.mouseLocation
         if board(at: pointer) != nil, toolbar?.capsuleFrame.contains(pointer) != true { SketchView.cursor(for: tool).set() }
@@ -252,20 +268,75 @@ public final class ScreenSketchController {
     }
 
     public func setClicksThrough(_ on: Bool) {
-        if on { commitActiveText() }
-        clicksThrough = on
-        for board in boards {
-            board.panel.allowsKey = !on
-            board.panel.ignoresMouseEvents = on
-            if on, board.panel.isKeyWindow {
-                board.panel.orderOut(nil)
-                board.panel.orderFrontRegardless()
-            }
-        }
-        // Drawing again, the canvas under the pointer takes the keys back; clicking through, the app clicked takes them.
-        if !on { board(at: NSEvent.mouseLocation)?.takeKeyboard() }
+        setClicksThrough(on, selectCanvasWhenResuming: true)
+    }
+
+    private func setClicksThrough(_ on: Bool, selectCanvasWhenResuming: Bool) {
+        let shouldSelectCanvas = shouldSelectCanvasWhenResuming(on, allowed: selectCanvasWhenResuming)
+        updateClickThroughState(on)
         toolbar?.refresh()
         VoiceOver.announce(on ? String(localized: "Clicks go through to the apps", bundle: .module) : String(localized: "Drawing", bundle: .module))
+        if shouldSelectCanvas { onToolSelected?() }
+    }
+
+    private func shouldSelectCanvasWhenResuming(_ on: Bool, allowed: Bool) -> Bool {
+        allowed && !on && clicksThrough && !canvasInputEnabled
+    }
+
+    private func updateClickThroughState(_ on: Bool) {
+        if on { commitActiveText() }
+        clicksThrough = on
+        for board in boards { updateClickThroughInput(for: board, on: on) }
+        // Drawing again, the canvas under the pointer takes the keys back; clicking through, the app clicked takes them.
+        if !on && canvasInputEnabled { board(at: NSEvent.mouseLocation)?.takeKeyboard() }
+    }
+
+    private func updateClickThroughInput(for board: SketchBoard, on: Bool) {
+        updateCanvasInput(for: board)
+        if (on || !canvasInputEnabled), board.panel.isKeyWindow {
+            board.panel.orderOut(nil)
+            board.panel.orderFrontRegardless()
+        }
+    }
+
+    public func setCanvasInputEnabled(_ enabled: Bool, takingKeyboard: Bool = false) {
+        guard canvasInputEnabled != enabled else {
+            if takingKeyboard { restoreCanvasKeyboardIfNeeded(enabled) }
+            return
+        }
+        if !enabled { commitActiveText() }
+        canvasInputEnabled = enabled
+        for board in boards {
+            updateCanvasInput(for: board)
+            relinquishCanvasKeyboardIfNeeded(for: board)
+        }
+        restoreCanvasKeyboardIfNeeded(enabled)
+    }
+
+    private func relinquishCanvasKeyboardIfNeeded(for board: SketchBoard) {
+        guard !canvasInputEnabled, board.panel.isKeyWindow else { return }
+        board.panel.orderOut(nil)
+        board.panel.orderFrontRegardless()
+    }
+
+    private func restoreCanvasKeyboardIfNeeded(_ enabled: Bool) {
+        guard enabled && !clicksThrough else { return }
+        board(at: NSEvent.mouseLocation)?.takeKeyboard()
+    }
+
+    public func setCoexistingWithGuides(_ coexisting: Bool) {
+        guard coexistingWithGuides != coexisting else { return }
+        coexistingWithGuides = coexisting
+        for board in boards { board.panel.level = canvasLevel }
+    }
+
+    private var canvasLevel: NSWindow.Level {
+        coexistingWithGuides ? .floating : SketchPanel.level
+    }
+
+    private func updateCanvasInput(for board: SketchBoard) {
+        board.panel.allowsKey = canvasInputEnabled && !clicksThrough
+        board.panel.ignoresMouseEvents = !canvasInputEnabled || clicksThrough
     }
 
     func capture() {
@@ -726,6 +797,7 @@ final class SketchView: NSView, NSTextFieldDelegate {
         cancelTextEditing()
         let field = NSTextField()
         field.cell = SketchTextFieldCell()
+        field.stringValue = ""
         field.isBordered = false
         field.isBezeled = false
         field.drawsBackground = false
@@ -909,7 +981,7 @@ final class SketchView: NSView, NSTextFieldDelegate {
 /// The toolbar's panel: borderless and clear, over the canvases, on every Space and over full-screen apps, and never
 /// key, so the canvas under the pointer keeps the keyboard. It can be dragged aside by its background.
 @MainActor
-final class SketchToolbar: NSPanel {
+final class SketchToolbar: NSPanel, ScreenCanvasToolbarFrameSource {
     private let bar: SketchToolbarView
 
     init(controller: ScreenSketchController) {
@@ -940,6 +1012,18 @@ final class SketchToolbar: NSPanel {
     /// The capsule on screen, without the room around it for its shadow.
     var capsuleFrame: CGRect {
         frame.insetBy(dx: SketchToolbarView.shadowRoom, dy: SketchToolbarView.shadowRoom)
+    }
+
+    func avoidOverlap(with otherCapsuleFrame: ScreenCanvasToolbarFrame) {
+        let currentCapsuleFrame = ScreenCanvasToolbarFrame(from: self)
+        let target = ScreenCanvasToolbarPlacement.avoidingOverlap(
+            frame: currentCapsuleFrame, occupied: otherCapsuleFrame
+        )
+        guard target.rect.origin != currentCapsuleFrame.rect.origin else { return }
+        setFrameOrigin(CGPoint(
+            x: frame.minX + target.rect.minX - currentCapsuleFrame.rect.minX,
+            y: frame.minY + target.rect.minY - currentCapsuleFrame.rect.minY
+        ))
     }
 
     /// At the top of `screen`, centered, the capsule 12 pt under the menu bar.

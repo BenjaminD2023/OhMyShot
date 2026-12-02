@@ -1,4 +1,5 @@
 import AVFoundation
+import CoreGraphics
 import CoreMedia
 import Foundation
 import OMSCore
@@ -22,13 +23,14 @@ public final class ScreenRecorder {
         public var audio: RecordingAudio
         public var showsCursor: Bool
         public var showsClicks: Bool
+        public var usesDisplayBoundWindowFilter: Bool
         /// Where the movie is written while recording: a `.mov`, readable up to its last fragment if the app
         /// stops before finishing it.
         public var movieURL: URL
 
         public init(
             filter: SCContentFilter, sourceRect: CGRect?, format: RecordingFormat, audio: RecordingAudio,
-            showsCursor: Bool, showsClicks: Bool, movieURL: URL
+            showsCursor: Bool, showsClicks: Bool, movieURL: URL, usesDisplayBoundWindowFilter: Bool = false
         ) {
             self.filter = filter
             self.sourceRect = sourceRect
@@ -36,6 +38,7 @@ public final class ScreenRecorder {
             self.audio = audio
             self.showsCursor = showsCursor
             self.showsClicks = showsClicks
+            self.usesDisplayBoundWindowFilter = usesDisplayBoundWindowFilter
             self.movieURL = movieURL
         }
     }
@@ -83,11 +86,14 @@ public final class ScreenRecorder {
     /// Fired once when the first video frame lands in the movie, with its host-clock timestamp.
     public var onFirstFrame: ((CMTime) -> Void)?
 
-    private let target: Target
+    private var target: Target
     let writer: RecordingWriter
     private let queue = DispatchSerialQueue(label: "OhMyShot.recording", qos: .userInitiated)
     private let output: StreamOutput
+    private var windowAcknowledgement: (generation: Int, time: CMTime)?
+    private var motionBridge: Task<Void, Never>?
     private var stream: SCStream?
+    private var windowTracker: WindowRecordingTracker?
     private var leases: [ActiveResources.Lease] = []
     private var activity: (any NSObjectProtocol)?
     /// What a recording keeps from happening until it ends: App Nap, idle sleep, and the display going dark when
@@ -102,7 +108,7 @@ public final class ScreenRecorder {
     public init(_ request: Request) throws {
         self.target = .request(request)
         writer = try RecordingWriter(url: request.movieURL, format: request.format, audio: request.audio, queue: queue)
-        output = StreamOutput(writer: writer)
+        output = StreamOutput(writer: writer, blocksWindowFrames: request.usesDisplayBoundWindowFilter)
     }
 
     init(movieURL: URL, format: RecordingFormat, audio: RecordingAudio) throws {
@@ -110,6 +116,8 @@ public final class ScreenRecorder {
         writer = try RecordingWriter(url: movieURL, format: format, audio: audio, queue: queue)
         output = StreamOutput(writer: writer)
     }
+
+    isolated deinit { stopWindowTracking() }
 
     var hasPendingWriterFailure: Bool {
         pendingWriterFailure != nil
@@ -143,7 +151,9 @@ public final class ScreenRecorder {
         // A window that is resized keeps its place in the frame, scaled to fit.
         configuration.scalesToFit = true
         configuration.preservesAspectRatio = true
-        configuration.ignoreShadowsSingleWindow = true
+        configuration.ignoreShadowsSingleWindow = !request.usesDisplayBoundWindowFilter
+        configuration.ignoreShadowsDisplay = request.usesDisplayBoundWindowFilter
+        if request.usesDisplayBoundWindowFilter { configuration.includeChildWindows = false }
         configuration.capturesAudio = request.audio.system
         configuration.excludesCurrentProcessAudio = true
         configuration.sampleRate = RecordingAudio.sampleRate
@@ -183,12 +193,14 @@ public final class ScreenRecorder {
         do {
             try await beginCapture(output)
         } catch {
+            stopWindowTracking()
             pendingWriterFailure = nil
             pendingStreamInterruption = nil
             await writer.cancel()
             throw error
         }
         state = .recording
+        windowTracker?.start()
         startedAt = .now
         output.watchAudio(microphone: target.audio.microphone != nil, systemAudio: target.audio.system, from: Self.hostTime().seconds)
         leases = [ActiveResources.shared.acquire(.captureStream), ActiveResources.shared.acquire(.activity)]
@@ -228,9 +240,166 @@ public final class ScreenRecorder {
         try await stream?.updateContentFilter(filter)
     }
 
+    public func startWindowTracking(
+        windowID: CGWindowID, pid: pid_t?, applied: WindowTrackingSource, independentFilter: SCContentFilter? = nil,
+        isCurrent: @escaping WindowTrackingValidity,
+        refresh: @escaping @MainActor (@escaping WindowTrackingValidity) async throws -> WindowTrackingSource
+    ) {
+        stopWindowTracking()
+        guard isCurrent(), state == .idle || state == .recording || state == .paused else { return }
+        let owner = pid ?? WindowCaptureScene.read(windowID: windowID, expectedPID: nil)?.pid
+        let read: @Sendable () -> WindowCaptureScene? = {
+            guard let owner else { return nil }
+            return WindowCaptureScene.read(windowID: windowID, expectedPID: owner)
+        }
+        let didApply: @MainActor (WindowTrackingSource) -> Void = { [weak self] source in
+            self?.resumeWindowFrames(source: source, read: read)
+        }
+        let tracker = WindowRecordingTracker(applied: applied, isCurrent: isCurrent, read: read, crop: { [weak self] rect, valid in
+            guard let self else { throw CancellationError() }
+            try await updateWindowSourceRect(rect, isCurrent: valid)
+        }, cachedFilter: independentFilter.map(motionFilterUpdate), refresh: refresh, didApply: didApply,
+           onTargetClosed: { [weak self] in self?.interruptWindowCapture(SCStreamError(.noCaptureSource)) },
+           onFailure: { [weak self] error in self?.interruptWindowCapture(error) })
+        windowTracker = tracker
+        output.frames.reset(to: .window(applied, from: Self.hostTime(), read: read))
+        if state != .idle { tracker.start() }
+    }
+
+    public func stopWindowTracking() {
+        guard let windowTracker else { return }
+        windowTracker.cancel()
+        motionBridge?.cancel()
+        motionBridge = nil
+        self.windowTracker = nil
+        windowAcknowledgement = nil
+        output.frames.reset(to: .blocked)
+    }
+
+    private func resumeWindowFrames(source: WindowTrackingSource, read: @escaping @Sendable () -> WindowCaptureScene?) {
+        guard let acknowledgement = windowAcknowledgement else { return }
+        windowAcknowledgement = nil
+        let policy = WindowFrameAdmission.window(source, from: acknowledgement.time, read: read)
+        queue.async { [output] in
+            output.frames.resume(with: policy, generation: acknowledgement.generation, append: output.appendFrame)
+        }
+    }
+
+    private func interruptWindowCapture(_ error: any Error) {
+        guard let stream else { return }
+        stopWindowTracking()
+        Task {
+            try? await stream.stopCapture()
+            guard self.stream === stream else { return }
+            streamStopped(error)
+        }
+    }
+
+    private func motionFilterUpdate(_ independent: SCContentFilter) -> WindowRecordingTracker.CachedFilter {
+        var backdrop: SCContentFilter?
+        return { [weak self] rect, valid in
+            guard let self, valid() else { throw CancellationError() }
+            if rect == nil, request.usesDisplayBoundWindowFilter { backdrop = request.filter }
+            guard let filter = rect == nil ? independent : backdrop else { throw CancellationError() }
+            try await updateWindowCapture(filter: filter, rect: rect, displayBound: rect != nil,
+                                          bridgeWhile: rect == nil ? valid : nil, isCurrent: valid)
+        }
+    }
+
+    private func checkWindowUpdate(_ stream: SCStream, isCurrent: WindowTrackingValidity) throws {
+        guard self.stream === stream, isCurrent(), state == .recording || state == .paused else {
+            throw CancellationError()
+        }
+    }
+
+    public func updateWindowSourceRect(_ rect: CGRect, isCurrent: WindowTrackingValidity) async throws {
+        guard case .request(var request) = target, let stream else { throw CancellationError() }
+        request.sourceRect = rect
+        try await applyWindowConfiguration(request, to: stream, isCurrent: isCurrent)
+    }
+
+    public func updateWindowCapture(
+        filter: SCContentFilter, sourceRect: CGRect?, usesDisplayBoundWindowFilter: Bool,
+        isCurrent: WindowTrackingValidity
+    ) async throws {
+        try await updateWindowCapture(filter: filter, rect: sourceRect, displayBound: usesDisplayBoundWindowFilter,
+                                      bridgeWhile: nil, isCurrent: isCurrent)
+    }
+
+    private func updateWindowCapture(filter: SCContentFilter, rect: CGRect?, displayBound: Bool,
+                                     bridgeWhile: WindowTrackingValidity?, isCurrent: WindowTrackingValidity) async throws {
+        guard case .request(var request) = target, let stream else { throw CancellationError() }
+        request.filter = filter
+        request.sourceRect = rect
+        request.usesDisplayBoundWindowFilter = displayBound
+        try await applyWindowConfiguration(request, to: stream, filter: filter, bridgeWhile: bridgeWhile, isCurrent: isCurrent)
+    }
+
+    private func applyWindowConfiguration(_ request: Request, to stream: SCStream, filter: SCContentFilter? = nil,
+                                          bridgeWhile: WindowTrackingValidity? = nil, isCurrent: WindowTrackingValidity) async throws {
+        try checkWindowUpdate(stream, isCurrent: isCurrent)
+        let start = bridgeWhile.map { _ in Self.hostTime() }
+        let generation = output.frames.reset(to: .blocked, buffering: true, bridgeFrom: start)
+        let bridge = bridgeWhile.map { bridgeMotion(request, generation: generation, valid: $0) }
+        defer {
+            bridge?.cancel()
+            output.frames.endBridge(generation: generation)
+        }
+        do {
+            if let filter {
+                try await stream.updateContentFilter(filter)
+                try checkWindowUpdate(stream, isCurrent: isCurrent)
+            }
+            let time = try await Self.updateConfiguration(Self.configuration(for: request), of: stream)
+            try checkWindowUpdate(stream, isCurrent: isCurrent)
+            windowAcknowledgement = (generation, time)
+            target = .request(request)
+        } catch {
+            output.frames.abandon(generation: generation)
+            throw error
+        }
+    }
+
+    private func bridgeMotion(_ request: Request, generation: Int, valid: @escaping WindowTrackingValidity) -> Task<Void, Never> {
+        let configuration = Self.configuration(for: request)
+        configuration.includeChildWindows = false
+        configuration.capturesAudio = false
+        configuration.captureMicrophone = false
+        let deadline = ContinuousClock.now + .seconds(1)
+        let task = Task { [output, queue] in
+            while !Task.isCancelled, valid(), ContinuousClock.now < deadline {
+                let next = ContinuousClock.now + .milliseconds(100)
+                do {
+                    nonisolated(unsafe) let sample = try await SCScreenshotManager.captureSampleBuffer(
+                        contentFilter: request.filter, configuration: configuration
+                    )
+                    guard !Task.isCancelled, valid(), sample.isValid, let pixels = sample.imageBuffer,
+                          CVPixelBufferGetWidth(pixels) == configuration.width, CVPixelBufferGetHeight(pixels) == configuration.height,
+                          CVPixelBufferGetPixelFormatType(pixels) == configuration.pixelFormat else { return }
+                    queue.async {
+                        output.frames.receiveIsolated(sample, generation: generation, now: Self.hostTime(), append: output.appendFrame)
+                    }
+                    try await Task.sleep(until: next, clock: .continuous)
+                } catch { return }
+            }
+        }
+        motionBridge = task
+        return task
+    }
+
+    private static func updateConfiguration(_ configuration: SCStreamConfiguration, of stream: SCStream) async throws -> CMTime {
+        try await withCheckedThrowingContinuation { continuation in
+            stream.updateConfiguration(configuration) { @Sendable error in
+                if let error { continuation.resume(throwing: error) }
+                else { continuation.resume(returning: Self.hostTime()) }
+            }
+        }
+    }
+
     /// Stops and closes the movie. Throws `RecordingWriter.WriterError.noFrames` when nothing was recorded.
     @discardableResult
     public func stop() async throws -> RecordingWriter.Statistics {
+        stopWindowTracking()
         guard state == .recording || state == .paused else { return await writer.currentStatistics }
         state = .finishing
         if let stream { try? await stream.stopCapture() }
@@ -259,6 +428,7 @@ public final class ScreenRecorder {
 
     /// Stops and throws the movie away.
     public func cancel() async {
+        stopWindowTracking()
         guard state == .recording || state == .paused else { return }
         state = .finished
         if let stream { try? await stream.stopCapture() }
@@ -282,6 +452,7 @@ public final class ScreenRecorder {
         }
         guard state == .recording || state == .paused else { return }
         Log.recording.error("The recording stream stopped: \(String(describing: error), privacy: .public)")
+        stopWindowTracking()
         stream = nil
         onStreamStopped?(error)
     }
@@ -295,6 +466,7 @@ public final class ScreenRecorder {
             return
         }
         Log.recording.error("The recording writer failed after \(failure.writtenDuration.seconds, format: .fixed(precision: 2), privacy: .public) s: \(failure.message, privacy: .public)")
+        stopWindowTracking()
         onWriterFailed?(failure)
     }
 
@@ -344,7 +516,6 @@ public final class ScreenRecorder {
     }
 }
 
-/// Receives the stream's samples on its queue and hands them to the writer, which runs on that queue.
 private final class StreamOutput: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendable {
     let writer: RecordingWriter
     /// Set before the stream starts; called on the stream's own thread.
@@ -352,6 +523,7 @@ private final class StreamOutput: NSObject, SCStreamOutput, SCStreamDelegate, @u
     private let lock = NSLock()
     private var complete = 0
     private var idle = 0
+    let frames: WindowFrameBuffer
     /// The loudest microphone buffer since the meter last read it.
     private var microphoneLevel: Float = 0
     /// Whether the microphone is currently muted live.
@@ -360,8 +532,9 @@ private final class StreamOutput: NSObject, SCStreamOutput, SCStreamDelegate, @u
     private var microphoneWatch: AudioWatch?
     private var systemAudioWatch: AudioWatch?
 
-    init(writer: RecordingWriter) {
+    init(writer: RecordingWriter, blocksWindowFrames: Bool = false) {
         self.writer = writer
+        frames = WindowFrameBuffer(admission: blocksWindowFrames ? .blocked : .unrestricted)
     }
 
     func setMicrophoneMuted(_ muted: Bool) {
@@ -422,32 +595,13 @@ private final class StreamOutput: NSObject, SCStreamOutput, SCStreamDelegate, @u
         nonisolated(unsafe) let sample = sampleBuffer
         switch type {
         case .screen:
-            // Only frames with new content carry a picture; idle ones say nothing changed.
-            guard Self.isComplete(sample) else {
-                lock.withLock { idle += 1 }
-                return
-            }
-            lock.withLock { complete += 1 }
-            writer.assumeIsolated { $0.appendFrame(sample) }
+            receiveScreenFrame(sample)
         case .audio:
             let arrival = ScreenRecorder.hostTime().seconds
             lock.withLock { systemAudioWatch?.bufferArrived(at: arrival) }
             writer.assumeIsolated { $0.appendAudio(sample, to: .systemAudio) }
         case .microphone:
-            let arrival = ScreenRecorder.hostTime().seconds
-            let muted = lock.withLock { () -> Bool in
-                microphoneWatch?.bufferArrived(at: arrival)
-                if microphoneMuted {
-                    microphoneLevel = 0
-                    return true
-                }
-                return false
-            }
-            if !muted, let level = AudioLevel.rms(of: sample) {
-                lock.withLock {
-                    if !microphoneMuted { microphoneLevel = max(microphoneLevel, level) }
-                }
-            }
+            updateMicrophoneLevel(sample, at: ScreenRecorder.hostTime().seconds)
             writer.assumeIsolated { $0.appendAudio(sample, to: .microphone) }
         @unknown default:
             break
@@ -455,7 +609,33 @@ private final class StreamOutput: NSObject, SCStreamOutput, SCStreamDelegate, @u
     }
 
     func stream(_ stream: SCStream, didStopWithError error: any Error) {
+        frames.reset(to: .blocked)
         onStop?(error)
+    }
+
+    func appendFrame(_ sampleBuffer: CMSampleBuffer) {
+        nonisolated(unsafe) let sample = sampleBuffer
+        writer.assumeIsolated { $0.appendFrame(sample) }
+    }
+
+    private func updateMicrophoneLevel(_ sample: CMSampleBuffer, at arrival: Double) {
+        let muted = lock.withLock {
+            microphoneWatch?.bufferArrived(at: arrival)
+            return microphoneMuted
+        }
+        guard !muted, let level = AudioLevel.rms(of: sample) else { return }
+        lock.withLock {
+            if !microphoneMuted { microphoneLevel = max(microphoneLevel, level) }
+        }
+    }
+
+    private func receiveScreenFrame(_ sample: CMSampleBuffer) {
+        guard Self.isComplete(sample) else {
+            lock.withLock { idle += 1 }
+            return
+        }
+        lock.withLock { complete += 1 }
+        frames.receive(sample, append: appendFrame)
     }
 
     private static func isComplete(_ sample: CMSampleBuffer) -> Bool {

@@ -67,7 +67,7 @@ extension CompositionRoot {
             return
         case .screenGuides:
             // Drawn over the screen, not taken from it: no Screen Recording needed.
-            guides.toggle()
+            toggleScreenGuides()
             return
         default:
             break
@@ -392,7 +392,7 @@ extension CompositionRoot {
         case .drawOnScreen:
             toggleScreenDrawing()
         case .screenGuides:
-            guides.toggle()
+            toggleScreenGuides()
         case .saveReplay:
             if #available(macOS 27, *) { replay?.save() }
         case .openAnnotate(let file):
@@ -459,6 +459,15 @@ extension CompositionRoot {
     private func toggleScreenDrawing() {
         guard sketch.isActive || recordings.canDrawOnScreen else { return recordings.warnDrawingUnavailable() }
         sketch.toggle()
+        avoidCanvasToolbarOverlap(forNewlyOpened: .drawing)
+        synchronizeCanvasInput(selecting: sketch.isActive ? .drawing : nil)
+    }
+
+    private func toggleScreenGuides() {
+        let controller = guides
+        controller.toggle()
+        avoidCanvasToolbarOverlap(forNewlyOpened: .guides)
+        synchronizeCanvasInput(selecting: controller.isActive ? .guides : nil)
     }
 
     func setDesktopIconsHidden(_ hidden: Bool) {

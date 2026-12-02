@@ -8,6 +8,10 @@ Each entry links its implementation commits or merged pull request and credits v
 
 ## [Unreleased]
 
+- Integrate upstream Quick Access overflow hover picker while retaining editable hover previews and fork card timing preferences.
+- Improve Liquid Glass window screenshots and recording lifecycle handling.
+- Fix Guides & Layout popover placement, resizing and shared drawing input.
+
 ## [0.11.0] - 2026-12-02
 
 - Add custom capture shortcuts and timed video redaction in Studio.

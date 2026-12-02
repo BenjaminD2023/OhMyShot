@@ -1,10 +1,68 @@
 import CoreGraphics
 import Foundation
+import ScreenCaptureKit
 import Testing
 @testable import OMSCapture
 @testable import OMSCore
 
 struct ScreenCapturerTests {
+    @Test func displayBoundWindowCaptureRequiresAVisibleWindowFullyOnOneDisplay() {
+        let displays = [CGRect(x: 0, y: 0, width: 1200, height: 800), CGRect(x: 1200, y: 0, width: 1600, height: 900)]
+        #expect(ScreenCapturer.displayBoundWindowIndex(
+            for: CGRect(x: 100, y: 80, width: 600, height: 400), isOnScreen: true, displayFrames: displays
+        ) == 0)
+        #expect(ScreenCapturer.displayBoundWindowIndex(
+            for: CGRect(x: 1100, y: 80, width: 300, height: 400), isOnScreen: true, displayFrames: displays
+        ) == nil)
+        #expect(ScreenCapturer.displayBoundWindowIndex(
+            for: CGRect(x: 100, y: 80, width: 600, height: 400), isOnScreen: false, displayFrames: displays
+        ) == nil)
+    }
+
+    @Test func displayBoundWindowSourceRectIsLocalToItsDisplay() {
+        let display = CGRect(x: -1600, y: 100, width: 1600, height: 900)
+        let window = CGRect(x: -1400, y: 240, width: 600, height: 400)
+        #expect(ScreenCapturer.displayBoundWindowSourceRect(for: window, on: display) == CGRect(x: 200, y: 140, width: 600, height: 400))
+        #expect(ScreenCapturer.displayBoundWindowSourceRect(
+            for: CGRect(x: -1600, y: 100, width: 600, height: 400), on: display
+        ) == CGRect(x: 0, y: 0, width: 600, height: 400))
+        #expect(ScreenCapturer.displayBoundWindowSourceRect(
+            for: CGRect(x: -200, y: 240, width: 600, height: 400), on: display
+        ) == nil)
+    }
+
+    @Test func wallpaperAllowlistExcludesDesktopIconsWidgetsAndOffDisplayWindows() {
+        let display = CGRect(x: 0, y: 0, width: 1600, height: 900)
+        let onDisplay = CGRect(x: 0, y: 0, width: 1600, height: 900)
+        let offDisplay = CGRect(x: 1600, y: 0, width: 1600, height: 900)
+        let desktopLevel = Int(CGWindowLevelForKey(.desktopWindow))
+        let iconLevel = Int(CGWindowLevelForKey(.desktopIconWindow))
+
+        #expect(ScreenCapturer.isWallpaperWindow(layer: desktopLevel - 1, isOnScreen: true, frame: onDisplay, on: display))
+        #expect(ScreenCapturer.isWallpaperWindow(layer: desktopLevel, isOnScreen: true, frame: onDisplay, on: display))
+        #expect(!ScreenCapturer.isWallpaperWindow(layer: iconLevel, isOnScreen: true, frame: onDisplay, on: display))
+        #expect(!ScreenCapturer.isWallpaperWindow(layer: iconLevel + 2, isOnScreen: true, frame: onDisplay, on: display))
+        #expect(!ScreenCapturer.isWallpaperWindow(layer: -1, isOnScreen: true, frame: onDisplay, on: display))
+        #expect(!ScreenCapturer.isWallpaperWindow(layer: desktopLevel, isOnScreen: false, frame: onDisplay, on: display))
+        #expect(!ScreenCapturer.isWallpaperWindow(layer: desktopLevel, isOnScreen: true, frame: offDisplay, on: display))
+    }
+
+    @Test func displayBoundShadowCaptureOverridesTheScreenshotDefault() {
+        let shadowed = SCScreenshotConfiguration()
+        ScreenCapturer.configureWindowScreenshotShadows(shadowed, shadow: true, isDisplayBound: true)
+        #expect(!shadowed.ignoreShadows)
+        #expect(!shadowed.ignoreClipping)
+
+        let shadowless = SCScreenshotConfiguration()
+        ScreenCapturer.configureWindowScreenshotShadows(shadowless, shadow: false, isDisplayBound: true)
+        #expect(shadowless.ignoreShadows)
+        #expect(shadowless.ignoreClipping)
+
+        let independent = SCScreenshotConfiguration()
+        ScreenCapturer.configureWindowScreenshotShadows(independent, shadow: true, isDisplayBound: false)
+        #expect(!independent.ignoreShadows)
+    }
+
     @Test func requestWindowIDsDoNotLeakIntoOverlappingCaptures() {
         let capturer = ScreenCapturer(content: ShareableContentCache())
         capturer.includedWindowIDs = { [17, 23] }

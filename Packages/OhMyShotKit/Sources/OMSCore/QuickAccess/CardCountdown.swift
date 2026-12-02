@@ -2,7 +2,8 @@ import Foundation
 
 /// When one Quick Access card closes by itself. It counts down from the card's appearance, and stops while
 /// anything holds the card: the pointer over it, its menu open, a drag out of it, Quick Look showing it,
-/// the keyboard on it, an upload going, the editor having its capture open, or a copy of it that could not be saved.
+/// the overflow picker browsing it, the keyboard on it, an upload going, the editor having its capture open, or a copy
+/// of it that could not be saved.
 /// When the last hold ends the card gets at least `grace` more seconds, so a card the pointer just left, or an upload
 /// that just finished, never vanishes under the eye.
 ///
@@ -12,6 +13,7 @@ public struct CardCountdown: Equatable, Sendable {
     public enum Hold: Hashable, Sendable {
         case pointer
         case menu
+        case overflowPicker
         case drag
         /// A copy, save, or pin is still consuming the capture.
         case action

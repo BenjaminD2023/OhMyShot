@@ -173,7 +173,7 @@ final class UploadCoordinator {
     }
 
     private func showUploading(for captureID: UUID) {
-        if quickAccess.item(captureID) == nil { copied.show(String(localized: "Uploading…"), near: NSEvent.mouseLocation) }
+        if !quickAccess.hasVisibleCard(for: captureID) { copied.show(String(localized: "Uploading…"), near: NSEvent.mouseLocation) }
     }
 
     func isUploading(_ captureID: UUID) -> Bool {
@@ -581,17 +581,24 @@ final class UploadCoordinator {
         Log.upload.error("Upload to \(destinationName, privacy: .private) failed")
         lastFailure = LastFailure(captureID: captureID, destinationName: destinationName, message: message)
         VoiceOver.announce(String(localized: "Upload failed. \(message)"))
-        if quickAccess.item(captureID) != nil {
+        if quickAccess.hasVisibleCard(for: captureID) {
             NSSound.beep()
             ended?(captureID, .failed)
-        } else if (showsCard?(captureID) ?? settings.showQuickAccess), restoreCard?(captureID) == true {
+        } else if (showsCard?(captureID) ?? settings.showQuickAccess), revealRetryCard(for: captureID) {
             // Nobody saw it: the card comes back with the failure and Retry.
             ended?(captureID, .failed)
         } else {
-            // Headless failure (Quick Access is off, or no card can be restored): show a non-activating notice
+            // A hidden card or one that cannot be restored: show a non-activating notice
             // with enough time to read and an interactive Retry button before releasing the capture file.
             presentHeadlessFailure(captureID: captureID, destinationName: destinationName, message: message)
         }
+    }
+
+    private func revealRetryCard(for captureID: UUID) -> Bool {
+        if quickAccess.item(captureID) != nil {
+            return quickAccess.selectOverflowItem(captureID) && quickAccess.hasVisibleCard(for: captureID)
+        }
+        return restoreCard?(captureID) == true
     }
 
     private func presentHeadlessFailure(captureID: UUID, destinationName: String, message: String) {
@@ -630,7 +637,7 @@ final class UploadCoordinator {
 
     /// The confirmation: on the card when there is one, else the Copied reading by the pointer.
     private func confirm(_ text: String, for captureID: UUID, announcement: String) {
-        if quickAccess.item(captureID) == nil {
+        if !quickAccess.hasVisibleCard(for: captureID) {
             copied.show(text, near: NSEvent.mouseLocation)
         } else {
             VoiceOver.announce(announcement)

@@ -17,6 +17,35 @@ struct ScreenRecorderTests {
         #expect(ScreenRecorder.configuration(for: request).pixelFormat == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange)
     }
 
+    @Test func displayBoundWindowFilterUsesDisplayShadowConfiguration() {
+        var request = ScreenRecorder.Request(
+            filter: SCContentFilter(), sourceRect: nil, format: .choose(width: 320, height: 240, framesPerSecond: 30),
+            audio: .none, showsCursor: false, showsClicks: false, movieURL: TestMedia.temporaryMovie()
+        )
+        let independent = ScreenRecorder.configuration(for: request)
+        #expect(independent.ignoreShadowsSingleWindow)
+        #expect(!independent.ignoreShadowsDisplay)
+
+        request.usesDisplayBoundWindowFilter = true
+        let displayBound = ScreenRecorder.configuration(for: request)
+        #expect(!displayBound.ignoreShadowsSingleWindow)
+        #expect(displayBound.ignoreShadowsDisplay)
+        #expect(!displayBound.includeChildWindows)
+    }
+
+    @Test func displayBoundWindowConfigurationIncludesItsSourceRect() {
+        let crop = CGRect(x: 70, y: 90, width: 640, height: 360)
+        let request = ScreenRecorder.Request(
+            filter: SCContentFilter(), sourceRect: crop, format: .choose(width: 640, height: 360, framesPerSecond: 30),
+            audio: .none, showsCursor: false, showsClicks: false, movieURL: TestMedia.temporaryMovie(),
+            usesDisplayBoundWindowFilter: true
+        )
+        let configuration = ScreenRecorder.configuration(for: request)
+        #expect(configuration.sourceRect == crop)
+        #expect(configuration.ignoreShadowsDisplay)
+        #expect(!configuration.ignoreShadowsSingleWindow)
+    }
+
     @Test func streamInterruptionsPreserveTheirCauseIncludingDuringStartup() async throws {
         let url = TestMedia.temporaryMovie()
         defer { try? FileManager.default.removeItem(at: url) }

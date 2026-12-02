@@ -30,6 +30,18 @@ struct CapturedFrameTests {
         return CapturedFrame(image: context.makeImage()!, hdrImage: nil, displayID: 7, frame: CGRect(x: -400, y: 100, width: 400, height: 300))
     }
 
+    private func edgeClippedShadowImage() throws -> CGImage {
+        let context = try #require(CGContext(
+            data: nil, width: 1296, height: 896, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ))
+        context.setFillColor(CGColor(gray: 0, alpha: 0.4))
+        context.fill(CGRect(x: 0, y: 0, width: 1296, height: 896))
+        context.setFillColor(CGColor(gray: 1, alpha: 1))
+        context.fill(CGRect(x: 0, y: 96, width: 1200, height: 800))
+        return try #require(context.makeImage())
+    }
+
     /// The bytes of one pixel, counted from the top-left corner, read in the image's own color space.
     private func pixel(_ image: CGImage, x: Int, y: Int) -> [UInt8] {
         var bytes = [UInt8](repeating: 0, count: 4)
@@ -105,6 +117,28 @@ struct CapturedFrameTests {
         #expect(pixel(crop.image, x: 20, y: 30) == [0, 0, 0, 255])
         #expect(pixel(crop.image, x: 30, y: 19) == [255, 255, 255, 255])
         #expect(pixel(crop.image, x: 30, y: 20) == [0, 0, 0, 255])
+    }
+
+    @Test func anEdgeClippedAsymmetricShadowMapsToItsWindowAndWallpaper() throws {
+        let image = try edgeClippedShadowImage()
+        let window = CGRect(x: 0, y: 500, width: 600, height: 400)
+        let display = DisplayInfo(
+            id: 1, name: "Test", frame: CGRect(x: 0, y: 0, width: 1600, height: 900),
+            pixelSize: CGSize(width: 3200, height: 1800), backingScale: 2, maximumPotentialEDR: 1
+        )
+        let frame = CapturedFrame(image: image, hdrImage: nil, displayID: display.id, frame: window)
+        let picture = WallpaperCrop.pictureFrame(of: image, window: window, pixelsPerPoint: display.pixelsPerPoint)
+
+        #expect(picture == CGRect(x: 0, y: 452, width: 648, height: 448))
+        let croppedWindow = try #require(frame.cropped(to: window, mappedFrom: picture, pixelsPerPoint: 2))
+        #expect(croppedWindow.image.width == 1200 && croppedWindow.image.height == 800)
+        #expect(croppedWindow.frame == window)
+
+        let wallpaperRegion = try #require(WallpaperCrop.region(
+            around: picture, picturePixels: CGSize(width: image.width, height: image.height),
+            pixelsPerPoint: 2, padding: 0, on: display
+        ))
+        #expect(wallpaperRegion == CGRect(x: 0, y: 0, width: 1296, height: 896))
     }
 
     @Test func theColorSpaceIsKept() throws {

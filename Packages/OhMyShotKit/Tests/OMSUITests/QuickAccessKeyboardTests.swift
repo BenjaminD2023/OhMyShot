@@ -4,10 +4,13 @@ import OMSCore
 import Testing
 @testable import OMSUI
 
-/// The Quick Access panel's keys and the sizes of its cards. Nothing is shown on screen: the panel and the
-/// stack are never ordered in, and the events are made in memory.
-@MainActor
-struct QuickAccessKeyboardTests {
+extension QuickAccessWindowTests {
+    @MainActor
+    @Suite
+    struct QuickAccessKeyboardTests {}
+}
+
+extension QuickAccessWindowTests.QuickAccessKeyboardTests {
     private func key(_ characters: String, code: UInt16, modifiers: NSEvent.ModifierFlags = []) throws -> NSEvent {
         try #require(NSEvent.keyEvent(
             with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: 0, windowNumber: 0, context: nil,
@@ -65,6 +68,9 @@ struct QuickAccessKeyboardTests {
         #expect(try command(for: key("s", code: 1, modifiers: [.command, .shift])) == CardCommand.saveAs)
         #expect(try command(for: key("p", code: 35, modifiers: [.command, .shift])) == CardCommand.pin)
         #expect(try command(for: key("p", code: 35, modifiers: .command)) == CardCommand.print)
+    }
+
+    @Test func closeAndTrashKeysReachTheStackAsCommands() throws {
         #expect(try command(for: key("w", code: 13, modifiers: .command)) == CardCommand.close)
         #expect(try command(for: key("w", code: 13, modifiers: [.command, .option])) == CardCommand.closeAll)
         #expect(try command(for: key("\u{8}", code: 51, modifiers: .command)) == CardCommand.moveToTrash)

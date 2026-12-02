@@ -41,7 +41,7 @@ final class CompositionRoot {
         uploads.restoreCard = { [weak self] id in
             guard let self, let entry = history.item(id: id) else { return false }
             quickAccess.restore(entry, on: displays.layout.pointerDisplay?.id ?? 0)
-            return quickAccess.item(id) != nil
+            return quickAccess.hasVisibleCard(for: id)
         }
         uploads.ended = { [weak self] id, outcome in self?.uploadEnded(id, outcome) }
         // An upload of no capture in the history (a project's, from its editor) has no card to come back to: a failure is
@@ -125,15 +125,20 @@ final class CompositionRoot {
     /// Says by the pointer that a file opened with the app couldn't be.
     lazy var openingNotice = CopiedHUD()
     /// Draw on Screen: its canvases are in captures and recordings, as pins are.
+    private var canvasInputRouter = ScreenCanvasInputRouter()
+    private var sketchStorage: ScreenSketchController?
     lazy var sketch: ScreenSketchController = {
         let sketch = ScreenSketchController()
+        sketch.onToolSelected = { [weak self] in
+            self?.synchronizeCanvasInput(selecting: .drawing)
+        }
         sketch.onChange = { [weak self] in
             guard let self else { return }
             self.recordings.setDrawing(self.sketch.isActive)
+            self.synchronizeCanvasInput()
         }
         sketch.onCanvasesShown = { [weak self] in
             guard let self else { return }
-            shareableContent.refresh()
             // A recording under way takes the canvases in, as it took in what was on screen when it began.
             Task { await self.recordings.includeWindowsShownSince() }
         }
@@ -149,6 +154,7 @@ final class CompositionRoot {
             self.captures.captureFullscreen()
             self.sketch.setClicksThrough(true)
         }
+        self.sketchStorage = sketch
         return sketch
     }()
     /// Backing storage for `guides` so launch, observations, and captures never instantiate it before first use.
@@ -161,9 +167,11 @@ final class CompositionRoot {
         guides.onUnitChange = { [weak self] unit in
             self?.settings.measureUnit = unit
         }
-        guides.onCanvasesShown = { [weak self] in
-            guard let self else { return }
-            shareableContent.refresh()
+        guides.onChange = { [weak self] in
+            self?.synchronizeCanvasInput()
+        }
+        guides.onToolSelected = { [weak self] in
+            self?.synchronizeCanvasInput(selecting: .guides)
         }
         guides.onCapture = { [weak self] in
             guard let self else { return }
@@ -181,6 +189,36 @@ final class CompositionRoot {
     }
 
     var isGuidesActive: Bool { guidesStorage?.isActive == true }
+
+    func synchronizeCanvasInput(selecting tool: ScreenCanvasInputRouter.Tool? = nil) {
+        let guidesActive = isGuidesActive
+        let drawingActive = sketchStorage?.isActive == true
+        let route = canvasInputRouter.route(guidesActive: guidesActive, drawingActive: drawingActive, selecting: tool)
+
+        sketchStorage?.setCoexistingWithGuides(route.isCoexisting)
+        let guidesInputMode: ScreenGuidesController.CanvasInputMode
+        if !guidesActive || route.guidesCanReceiveInput {
+            guidesInputMode = tool == .guides ? .enabledTakingKeyboard : .enabled
+        } else {
+            guidesInputMode = .suspended
+        }
+        guidesStorage?.setCanvasInputMode(guidesInputMode)
+        sketchStorage?.setCanvasInputEnabled(!drawingActive || route.drawingCanReceiveInput, takingKeyboard: tool == .drawing)
+    }
+
+    func avoidCanvasToolbarOverlap(forNewlyOpened tool: ScreenCanvasInputRouter.Tool) {
+        switch tool {
+        case .drawing:
+            guard sketchStorage?.isActive == true,
+                  let guidesToolbarFrame = guidesStorage?.toolbarCapsuleFrame else { return }
+            sketchStorage?.avoidToolbarOverlap(with: guidesToolbarFrame)
+        case .guides:
+            guard guidesStorage?.isActive == true,
+                  let sketchToolbarFrame = sketchStorage?.toolbarCapsuleFrame else { return }
+            guidesStorage?.avoidToolbarOverlap(with: sketchToolbarFrame)
+        }
+    }
+
     /// The model packs the text reader reads with beside Vision, and the text reader itself.
     lazy var readerPacks: TextReaderPacks = {
         let packs = TextReaderPacks()
