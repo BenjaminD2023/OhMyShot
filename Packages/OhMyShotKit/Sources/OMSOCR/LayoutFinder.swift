@@ -67,6 +67,12 @@ public final class LayoutFinder: @unchecked Sendable {
         return LayoutFinder(configuration: layout, model: model)
     }
 
+    /// Reuses this finder's loaded Core ML model with another class/threshold configuration (e.g. toggling table/chart
+    /// classes on/off across consecutive reads without reloading the 33 MB layout model).
+    public func withConfiguration(_ configuration: FormulaConfiguration.Layout) -> LayoutFinder {
+        LayoutFinder(configuration: configuration, model: model)
+    }
+
     /// The regions in `image` of the kinds the pack names, top to bottom.
     public func regions(in image: CGImage) async throws -> [Region] {
         var found: [Region] = []

@@ -402,13 +402,17 @@ extension DebugHooks {
         guard let expected = frames[display.id]?.cropped(to: rect) else { return }
         // What a check must not change: the area kept for next time, what text and scrolling would do.
         let remembered = settings.allInOneArea
-        let text = captures.allInOneText, scroll = captures.allInOneScroll
+        let text = captures.allInOneText, textWithPolicy = captures.allInOneTextWithPolicy, scroll = captures.allInOneScroll
         var handed: String?
-        captures.allInOneText = { area, frozen in handed = "text of \(NSStringFromRect(area)) from \(frozen.map { "the frozen \($0.image.width)x\($0.image.height)" } ?? "the live screen")" }
+        captures.allInOneText = { area, frozen, _ in handed = "text of \(NSStringFromRect(area)) from \(frozen.map { "the frozen \($0.image.width)x\($0.image.height)" } ?? "the live screen")" }
+        captures.allInOneTextWithPolicy = { area, frozen, _, _, _ in
+            handed = "text of \(NSStringFromRect(area)) from \(frozen.map { "the frozen \($0.image.width)x\($0.image.height)" } ?? "the live screen")"
+        }
         captures.allInOneScroll = { area in handed = "scrolling capture of \(NSStringFromRect(area))" }
         defer {
             if !keepsArea { settings.allInOneArea = remembered }
             captures.allInOneText = text
+            captures.allInOneTextWithPolicy = textWithPolicy
             captures.allInOneScroll = scroll
         }
         let before = historyCount()

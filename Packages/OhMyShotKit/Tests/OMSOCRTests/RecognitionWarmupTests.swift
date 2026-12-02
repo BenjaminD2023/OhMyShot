@@ -154,4 +154,38 @@ struct RecognitionWarmupTests {
         // Release follows the native operation's completion on the slot's actor.
         #expect(try await withTimeout(.seconds(1)) { try await slots.run { 3 } } == 3)
     }
+
+    @Test func completedNativeWarmupIsPreservedEvenIfCancelledBeforeReturning() async throws {
+        let warmup = RecognitionWarmup()
+        let gate = Gate()
+        defer { Task { await gate.release() } }
+        let starts = Mutex(0)
+        let task = Task {
+            try await warmup.run(for: ["zh-Hans", "en"]) {
+                starts.withLock { $0 += 1 }
+                await gate.wait()
+                return true
+            }
+        }
+        try await settle { starts.withLock { $0 } == 1 }
+        task.cancel()
+        await gate.release()
+        await #expect(throws: CancellationError.self) { try await task.value }
+        #expect(try await warmup.run(for: ["zh-Hans", "en"]) {
+            starts.withLock { $0 += 1 }
+            return true
+        })
+        #expect(starts.withLock { $0 } == 1)
+    }
+
+    @Test func realRecognitionMarksLanguageWarmSoPrewarmSkipsIt() async throws {
+        let warmup = RecognitionWarmup()
+        let starts = Mutex(0)
+        await warmup.markCompleted(for: ["zh-Hans", "en"])
+        #expect(try await warmup.run(for: ["zh-Hans", "en"]) {
+            starts.withLock { $0 += 1 }
+            return true
+        })
+        #expect(starts.withLock { $0 } == 0)
+    }
 }

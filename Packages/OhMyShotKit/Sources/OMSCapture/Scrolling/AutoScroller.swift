@@ -182,7 +182,7 @@ public final class AutoScroller {
             guard !NSApp.windows.contains(where: { $0.isVisible && !$0.ignoresMouseEvents && $0.frame.contains(point) }) else { return }
             let primaryHeight = NSScreen.screens.first?.frame.maxY ?? 0
             let screenPoint = CGPoint(x: point.x, y: primaryHeight - point.y)
-            guard AutoScrollDestination.at(screenPoint)?.windowID == destination.windowID else { return }
+            guard AutoScrollDestination.at(screenPoint, windowID: windowID)?.windowID == destination.windowID else { return }
         }
         let takeOver: TakeOver
         switch event.type {
@@ -346,7 +346,10 @@ struct AutoScrollDestination {
 
     static func at(
         _ location: CGPoint, windowID: CGWindowID?, in windows: [[String: Any]],
-        application: (pid_t) -> NSRunningApplication?
+        application: (pid_t) -> NSRunningApplication?,
+        activationPolicy: (pid_t) -> NSApplication.ActivationPolicy? = {
+            NSRunningApplication(processIdentifier: $0)?.activationPolicy
+        }
     ) -> Self? {
         var frontmost: Self?
         for window in windows {
@@ -356,7 +359,10 @@ struct AutoScrollDestination {
                   let id = window[kCGWindowNumber as String] as? CGWindowID,
                   frontmost == nil || id == windowID,
                   let app = application(pid),
-                  WindowCatalog.isSelectableWindow(info: window, isRegularApplication: app.activationPolicy == .regular, isOwnApplication: false)
+                  WindowCatalog.isSelectableWindow(
+                    info: window, isRegularApplication: activationPolicy(pid) == .regular,
+                    isOwnApplication: false, allowsVisibleHelperWindows: windowID == id
+                  )
             else { continue }
             let destination = Self(application: app, windowID: id, location: location, frame: frame)
             if windowID == nil || id == windowID { return destination }

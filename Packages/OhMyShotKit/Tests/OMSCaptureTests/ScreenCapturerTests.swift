@@ -1,4 +1,5 @@
 import CoreGraphics
+import Foundation
 import Testing
 @testable import OMSCapture
 @testable import OMSCore
@@ -23,6 +24,163 @@ struct ScreenCapturerTests {
             backingScale: 2,
             maximumPotentialEDR: 1
         )
+    }
+
+    @Test func snapshotSourceSharesItsInitialFetchAndOneMissRefresh() async throws {
+        struct UnexpectedCapture: Error {}
+        var loads = 0
+        let source = ScreenCapturer.WindowSnapshotSource(
+            sessionID: UUID(), layout: DisplayLayout(displays: []), shadow: true, showsCursor: false
+        ) {
+            loads += 1
+            await Task.yield()
+            return []
+        }
+        let target = WindowTarget(id: 42, frame: .zero, ownerName: "Test", title: nil, pid: 17)
+        func captureMissingWindow() async throws {
+            do {
+                _ = try await source.capture(target)
+                throw UnexpectedCapture()
+            } catch CaptureError.windowNotFound(let id) {
+                #expect(id == target.id)
+            }
+        }
+
+        async let choices = source.availableWindows()
+        async let firstMiss: Void = captureMissingWindow()
+        async let secondMiss: Void = captureMissingWindow()
+        let (available, _, _) = try await (choices, firstMiss, secondMiss)
+        #expect(available.isEmpty)
+        #expect(loads == 2)
+
+        try await captureMissingWindow()
+        #expect(loads == 2)
+        _ = try await source.availableWindows(refreshing: true)
+        try await captureMissingWindow()
+        #expect(loads == 3)
+    }
+
+    @Test func cancelledRefreshDoesNotRestartSharedInitialEnumeration() async throws {
+        let initialStarted = AsyncStream<Void>.makeStream()
+        let refreshStarted = AsyncStream<Void>.makeStream()
+        var releaseInitial: CheckedContinuation<Void, Never>?
+        var loads = 0
+        let source = ScreenCapturer.WindowSnapshotSource(
+            sessionID: UUID(), layout: DisplayLayout(displays: []), shadow: true, showsCursor: false
+        ) {
+            loads += 1
+            if loads == 1 {
+                await withCheckedContinuation {
+                    releaseInitial = $0
+                    initialStarted.continuation.yield(())
+                }
+            }
+            return []
+        }
+
+        let prefetch = Task { try await source.availableWindows() }
+        for await _ in initialStarted.stream { break }
+        let initialLoad = Task { try await source.availableWindows() }
+        let refresh = Task {
+            refreshStarted.continuation.yield(())
+            return try await source.availableWindows(refreshing: true)
+        }
+        for await _ in refreshStarted.stream { break }
+        refresh.cancel()
+        releaseInitial?.resume()
+
+        do {
+            _ = try await refresh.value
+            Issue.record("The cancelled refresh should throw")
+        } catch is CancellationError {}
+        let prefetched = try await prefetch.value
+        let loaded = try await initialLoad.value
+        #expect(prefetched.isEmpty && loaded.isEmpty)
+        #expect(loads == 1)
+
+        _ = try await source.availableWindows(refreshing: true)
+        #expect(loads == 2)
+    }
+
+    @Test func explicitSnapshotCatalogRefreshRecoversAfterFailedLoad() async throws {
+        enum LoadError: Error { case unavailable }
+        var loads = 0
+        let source = ScreenCapturer.WindowSnapshotSource(
+            sessionID: UUID(), layout: DisplayLayout(displays: []), shadow: true, showsCursor: false
+        ) {
+            loads += 1
+            if loads == 1 { throw LoadError.unavailable }
+            return []
+        }
+
+        do {
+            _ = try await source.availableWindows()
+            Issue.record("The initial load should fail")
+        } catch LoadError.unavailable {}
+        try await source.refreshWindowCatalog()
+        let reloaded = try await source.availableWindows()
+        #expect(reloaded.isEmpty)
+        let target = WindowTarget(id: 42, frame: .zero, ownerName: "Test", title: nil)
+        await #expect(throws: CaptureError.windowNotFound(target.id)) { try await source.capture(target) }
+        #expect(loads == 2)
+    }
+
+    @Test func snapshotSourceMatchesBothKnownWindowIDAndOwner() {
+        let target = WindowTarget(id: 42, frame: .zero, ownerName: "Test", title: nil, pid: 17)
+        #expect(ScreenCapturer.WindowSnapshotSource.matches(target, id: 42, pid: 17))
+        #expect(!ScreenCapturer.WindowSnapshotSource.matches(target, id: 42, pid: 18))
+        #expect(!ScreenCapturer.WindowSnapshotSource.matches(target, id: 42, pid: nil))
+        #expect(!ScreenCapturer.WindowSnapshotSource.matches(target, id: 43, pid: 17))
+    }
+
+    @Test func snapshotGeometryMustStayStableAcrossCapture() {
+        let initial = CGRect(x: -240, y: 80, width: 640, height: 480)
+        #expect(ScreenCapturer.WindowSnapshotSource.sameGeometry(initial, initial.offsetBy(dx: 0.25, dy: -0.25)))
+        #expect(!ScreenCapturer.WindowSnapshotSource.sameGeometry(initial, initial.offsetBy(dx: 1, dy: 0)))
+        #expect(!ScreenCapturer.WindowSnapshotSource.sameGeometry(initial, CGRect(x: -240, y: 80, width: 641, height: 480)))
+    }
+
+    @Test func snapshotGeometryUsesCurrentBoundsOnlyForTheVerifiedOwner() throws {
+        let target = WindowTarget(id: 42, frame: .zero, ownerName: "Test", title: nil, pid: 17)
+        let entry: [String: Any] = [
+            kCGWindowNumber as String: CGWindowID(42),
+            kCGWindowOwnerPID as String: pid_t(17),
+            kCGWindowBounds as String: ["X": CGFloat(-240), "Y": 80, "Width": 640, "Height": 480],
+        ]
+        let bounds = try ScreenCapturer.WindowSnapshotSource.currentBounds(of: target, expectedPID: 17, in: [entry])
+        #expect(bounds == CGRect(x: -240, y: 80, width: 640, height: 480))
+        let layout = DisplayLayout(displays: [Self.display(CGRect(x: 0, y: 0, width: 1440, height: 900))])
+        #expect(layout.flipped(try #require(bounds)) == CGRect(x: -240, y: 340, width: 640, height: 480))
+        #expect(throws: CaptureError.self) {
+            try ScreenCapturer.WindowSnapshotSource.currentBounds(of: target, expectedPID: 18, in: [entry])
+        }
+    }
+
+    @Test func snapshotCompositionRejectsTooWideAndTooLargeCanvases() throws {
+        let image = try Self.solid(width: 1, height: 1, red: 1, blue: 0)
+        let origin = CGRect(x: 0, y: 0, width: 1, height: 1)
+        for remote in [origin.offsetBy(dx: 20_000, dy: 0), origin.offsetBy(dx: 10_000, dy: 10_000)] {
+            let composite = ScreenCapturer.compositeWindowPictures(
+                [(image, origin, origin), (image, remote, remote)], scale: 1, displayID: 9
+            )
+            #expect(composite == nil)
+        }
+    }
+
+    @Test func compositeWindowPicturesUsesStoredPlacementAndDrawsFrontWindowLast() throws {
+        let back = try Self.solid(width: 20, height: 20, red: 1, blue: 0)
+        let front = try Self.solid(width: 10, height: 10, red: 0, blue: 1)
+        let frame = try #require(ScreenCapturer.compositeWindowPictures(
+            [
+                (back, CGRect(x: 5, y: 5, width: 10, height: 10), CGRect(x: 0, y: 0, width: 20, height: 20)),
+                (front, CGRect(x: 15, y: 15, width: 10, height: 10), CGRect(x: 15, y: 15, width: 10, height: 10)),
+            ],
+            scale: 1, displayID: 9
+        ))
+        #expect(frame.frame == CGRect(x: 5, y: 5, width: 20, height: 20))
+        #expect(frame.image.width == 25 && frame.image.height == 25)
+        let overlap = try Self.pixel(of: frame.image, x: 17, y: 7)
+        #expect(overlap.blue > 200 && overlap.red < 50)
     }
 
     @Test func regionOnThePrimaryDisplayIsMeasuredFromItsTopLeft() {

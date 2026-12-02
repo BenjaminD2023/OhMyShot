@@ -70,11 +70,14 @@ public final class TextRecognition: Sendable {
         request.recognitionLevel = .accurate
         // Correction would "fix" keys and addresses into words, and changes nothing about where text lies.
         request.usesLanguageCorrection = false
-        request.recognitionLanguages = resolvedLanguages(for: model, configured: configuredLanguages)
+        let languages = resolvedLanguages(for: model, configured: configuredLanguages)
+        request.recognitionLanguages = languages
         let configured = request
-        return try await withTimeout(timeout) {
+        let observations = try await withTimeout(timeout) {
             try await RecognitionSlots.shared.run { try await configured.perform(on: image) }
         }
+        await RecognitionWarmup.shared.markCompleted(for: languages.map(\.minimalIdentifier))
+        return observations
     }
 
     static func parsedLanguages(_ identifiers: [String]) -> [Locale.Language] {

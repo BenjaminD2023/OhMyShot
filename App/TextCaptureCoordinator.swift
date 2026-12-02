@@ -57,6 +57,12 @@ final class TextCaptureCoordinator {
     private var selectingRequest: UUID?
     var hud: TextResultHUD { selection.resultCard }
     private var warmup: Task<Void, Never>?
+    private var formulaWarmup: Task<Void, Never>?
+    private var translatorRelease: Task<Void, Never>?
+    private var lensOpen = false
+    /// How long loaded on-device Translation sessions stay warm after the last panel or Translation Lens closes,
+    /// avoiding ~0.8 s model reloads between consecutive translations while still returning to zero idle memory.
+    private static let translatorIdleTimeout: Duration = .seconds(60)
     var panel: TextRecognitionWindowController?
     /// Additional OCR panel windows opened for multi-image Share hand-overs so images never clobber one another.
     var extraPanels: [TextRecognitionWindowController] = []
@@ -140,16 +146,45 @@ final class TextCaptureCoordinator {
         highlight.onCancel = { [weak self] in self?.cancelInteractiveCapture() }
         lens.onClose = { [weak self] in
             guard let self else { return }
+            self.lensOpen = false
             self.lensRetranslation?.cancel()
             self.lensRetranslation = nil
             self.lensGeneration &+= 1
-            if self.panel == nil && self.extraPanels.isEmpty {
-                Task { await self.translator.releaseSessions() }
-            }
+            self.scheduleTranslatorRelease()
         }
     }
 
-    deinit { resultSetting.cancel() }
+    deinit {
+        resultSetting.cancel()
+        translatorRelease?.cancel()
+        formulaWarmup?.cancel()
+    }
+
+    func cancelTranslatorRelease() {
+        translatorRelease?.cancel()
+        translatorRelease = nil
+    }
+
+    func scheduleTranslatorRelease() {
+        guard !lensOpen, panel == nil, extraPanels.isEmpty else { return }
+        translatorRelease?.cancel()
+        translatorRelease = Task { [weak self] in
+            do { try await Task.sleep(for: Self.translatorIdleTimeout) } catch { return }
+            guard let self, !self.lensOpen, self.panel == nil, self.extraPanels.isEmpty else { return }
+            self.translatorRelease = nil
+            await self.translator.releaseSessions()
+        }
+    }
+
+    /// Releases idle on-device Translation sessions immediately (e.g. on system sleep, memory pressure, or quit).
+    func releaseIdleModels(force: Bool = false) {
+        translatorRelease?.cancel()
+        translatorRelease = nil
+        guard force || (!lensOpen && panel == nil && extraPanels.isEmpty) else { return }
+        Task { [translator] in
+            await translator.releaseSessions()
+        }
+    }
 
     /// Cancels an active text/formula selection overlay or in-flight reading (e.g. when a Shortcuts intent is cancelled).
     func cancelInteractiveCapture(requestID: UUID) {
@@ -166,6 +201,8 @@ final class TextCaptureCoordinator {
         waitingForCloud = nil
         warmup?.cancel()
         warmup = nil
+        formulaWarmup?.cancel()
+        formulaWarmup = nil
         highlight.cancel()
         if cancelOverlay { overlay.cancel() }
     }
@@ -340,7 +377,7 @@ final class TextCaptureCoordinator {
                     activeRequest = nil
                     done?(nil)
                 }
-            case .annotated, .color, .record, .scroll, .allInOne, .allInOneWindows, .cancelled:
+            case .annotated, .color, .record, .scroll, .allInOne, .allInOneWindows, .allInOneWindowSnapshots, .cancelled:
                 activeRequest = nil
                 done?(nil)
             }
@@ -350,13 +387,15 @@ final class TextCaptureCoordinator {
     /// Reads a region of a display, as the overlay does after a drag. Also used by scripted checks.
     /// - Parameters:
     ///   - frozen: the region as the overlay held it still; nil captures it now.
+    ///   - windows: selected windows whose app supplies accessible text when they share an owner.
     ///   - copiesToClipboard: false leaves the clipboard alone, so scripted checks never replace what
     ///     the user copied.
     ///   - allowsCloud: true for a person's own drag: it reads with the cloud model while Settings says Capture Text
     ///     does. The URL API never sends a capture to one.
     ///   - done: told the text copied, or nil when there was none (also when Escape stopped the reading).
     func recognize(
-        region rect: CGRect, frozen: CapturedFrame? = nil, joinLines: Bool, copiesToClipboard: Bool = true, allowsCloud: Bool = false,
+        region rect: CGRect, frozen: CapturedFrame? = nil, windows: [WindowTarget] = [],
+        joinLines: Bool, copiesToClipboard: Bool = true, allowsCloud: Bool = false,
         requestID: UUID? = nil, done: ((String?) -> Void)? = nil
     ) async {
         await runReading(continuing: requestID, done: done) { [self] in
@@ -364,9 +403,10 @@ final class TextCaptureCoordinator {
             do {
                 let frame = try await capture(rect, frozen: frozen)
                 try Task.checkCancellation()
+                let place = windows.isEmpty ? Self.place(of: frame) : Self.place(of: frame, windows: windows)
                 await recognize(
-                    frame.image, selection: rect, place: Self.place(of: frame), joinLines: joinLines, copiesToClipboard: copiesToClipboard,
-                    allowsCloud: allowsCloud, done: done
+                    frame.image, selection: rect, place: place, joinLines: joinLines, copiesToClipboard: copiesToClipboard,
+                    allowsCloud: allowsCloud, capturedScale: Self.scale(of: frame), done: done
                 )
             } catch {
                 guard !Task.isCancelled else { done?(nil); return }
@@ -518,7 +558,7 @@ final class TextCaptureCoordinator {
     /// Where a picture of the screen was, for asking the apps there for their text; a window's own app for a window.
     /// Nil for a window of OhMyShot's own (Settings, History, an editor): it isn't asked about its own text.
     private static func place(of frame: CapturedFrame, window: WindowTarget? = nil) -> AppTextPlace? {
-        let owner = window.flatMap { WindowCatalog.owner(of: $0.id) }
+        let owner = window?.pid ?? window.flatMap { WindowCatalog.owner(of: $0.id) }
         if window != nil, owner == nil || owner == ProcessInfo.processInfo.processIdentifier { return nil }
         return AppTextPlace(frame: frame.frame, scale: scale(of: frame), pid: owner)
     }
@@ -527,8 +567,8 @@ final class TextCaptureCoordinator {
     /// since the app in front at a line could be one whose window wasn't picked.
     private static func place(of frame: CapturedFrame, windows targets: [WindowTarget]) -> AppTextPlace? {
         guard let first = targets.first else { return nil }
-        let owner = WindowCatalog.owner(of: first.id)
-        guard targets.dropFirst().allSatisfy({ WindowCatalog.owner(of: $0.id) == owner }) else { return nil }
+        let owner = first.pid ?? WindowCatalog.owner(of: first.id)
+        guard targets.dropFirst().allSatisfy({ ($0.pid ?? WindowCatalog.owner(of: $0.id)) == owner }) else { return nil }
         return place(of: frame, window: first)
     }
 
@@ -545,13 +585,21 @@ final class TextCaptureCoordinator {
         done: ((String?) -> Void)? = nil
     ) {
         guard !overlay.isActive else { done?(nil); return }
-        guard readers?()?.formula != nil else {
+        guard let reader = readers?(), let formulaPack = reader.formula else {
             Log.capture.error("Capture Formula needs the formula pack, which isn't installed")
             NSSound.beep()
             done?(nil)
             return
         }
         beginRequest(requestID, selecting: true)
+        // Load the formula pack into the warm helper while the person drags, hiding model-load latency on the first
+        // capture or after idle eviction.
+        if !TextReaderTool.hasWarmWorker(forFormula: formulaPack, helper: reader.helper) {
+            formulaWarmup?.cancel()
+            formulaWarmup = Task {
+                try? await TextReaderTool.prewarm(formula: formulaPack, helper: reader.helper)
+            }
+        }
         overlay.freezesScreen = freezes ?? settings.freezeScreen
         overlay.begin(mode: .area, purpose: .text) { [weak self] outcome in
             guard let self, activeRequest == requestID else { done?(nil); return }
@@ -591,10 +639,14 @@ final class TextCaptureCoordinator {
                         }
                     }
                 } else {
+                    formulaWarmup?.cancel()
+                    formulaWarmup = nil
                     activeRequest = nil
                     done?(nil)
                 }
-            case .annotated, .color, .record, .scroll, .allInOne, .allInOneWindows, .cancelled:
+            case .annotated, .color, .record, .scroll, .allInOne, .allInOneWindows, .allInOneWindowSnapshots, .cancelled:
+                formulaWarmup?.cancel()
+                formulaWarmup = nil
                 activeRequest = nil
                 done?(nil)
             }
@@ -677,6 +729,17 @@ final class TextCaptureCoordinator {
         }
         let probe = LatencyProbe("ocr.formula")
         let started = ContinuousClock.now
+        // If selection prewarming is almost finished, let it park its warm worker so this reading reuses it instead of
+        // spawning a competing cold helper.
+        if let pendingWarmup = formulaWarmup {
+            formulaWarmup = nil
+            _ = await withTaskCancellationHandler {
+                await Self.first(pendingWarmup, within: .seconds(2))
+            } onCancel: {
+                pendingWarmup.cancel()
+            }
+            guard !Task.isCancelled else { done?(nil); return }
+        }
         let formula = await Self.formula(in: image, pack: pack, helper: reader.helper, onInvalidPack: reader.onInvalidPack)
         probe.end()
         // Escape stopped it: the highlight has gone, and nothing is said.
@@ -709,11 +772,13 @@ final class TextCaptureCoordinator {
     /// Option held when the drag ends opens the OCR panel, translated, instead.
     func translateArea(allowsCloud: Bool = true) {
         guard !overlay.isActive else { return }
+        cancelTranslatorRelease()
         let requestID = UUID()
         beginRequest(requestID, selecting: true)
         lensRetranslation?.cancel()
         lensRetranslation = nil
         lensGeneration &+= 1
+        lensOpen = false
         lens.close(animated: false)
         overlay.freezesScreen = settings.freezeScreen
         overlay.begin(mode: .area, purpose: .text) { [weak self] outcome in
@@ -742,8 +807,9 @@ final class TextCaptureCoordinator {
                 } else {
                     activeRequest = nil
                 }
-            case .annotated, .color, .record, .scroll, .allInOne, .allInOneWindows, .cancelled:
+            case .annotated, .color, .record, .scroll, .allInOne, .allInOneWindows, .allInOneWindowSnapshots, .cancelled:
                 activeRequest = nil
+                break
             }
         }
     }
@@ -787,6 +853,7 @@ final class TextCaptureCoordinator {
     /// the OCR panel, translated, which says why and offers a download or another language: a beep alone
     /// said nothing anyone could act on.
     func translate(_ image: CGImage, scale: CGFloat, over frame: CGRect, source: String, inPanel: Bool, allowsCloud: Bool = false) async {
+        cancelTranslatorRelease()
         lensRetranslation?.cancel()
         lensRetranslation = nil
         lensGeneration &+= 1
@@ -835,7 +902,10 @@ final class TextCaptureCoordinator {
                 }
                 let skipped = Dictionary(grouping: units.compactMap(\.skip), by: { "\($0)" }).map { "\($1.count) \($0)" }.sorted().joined(separator: ", ")
                 Log.capture.notice("Translate Area translated nothing into \(outcome.target.minimalIdentifier, privacy: .public): \(units.count, privacy: .public) units, skipped \(skipped, privacy: .public), \(outcome.inTarget.count, privacy: .public) already in it, to download \(outcome.needsDownload.map(\.minimalIdentifier), privacy: .public); opening the panel")
-                if isInitial { highlight.hide() } else { lens.close(animated: false) }
+                if isInitial { highlight.hide() } else {
+                    lensOpen = false
+                    lens.close(animated: false)
+                }
                 openPanel(image: image, scale: scale, source: source, translating: true, place: place, cachedLines: lines, allowsCloud: allowsCloud)
                 return
             }
@@ -863,6 +933,7 @@ final class TextCaptureCoordinator {
             let sources = ListFormatter.localizedString(byJoining: outcome.sources.map { Translator.name(of: $0) })
             let options = resolvedTargetOptions(base: targetOptions)
             lens.saveDirectory = settings.exportDirectory
+            lensOpen = true
             lens.show(
                 rendering.image, original: image, scale: scale, over: frame, text: text, translated: translated,
                 language: Translator.identifier(of: outcome.target), summary: "\(sources) → \(Translator.name(of: outcome.target))",
@@ -937,6 +1008,7 @@ final class TextCaptureCoordinator {
     func revealLensControls() { lens.revealControls() }
 
     func closeLens() {
+        lensOpen = false
         lensRetranslation?.cancel()
         lensRetranslation = nil
         lensGeneration &+= 1

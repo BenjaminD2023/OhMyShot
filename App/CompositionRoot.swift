@@ -383,6 +383,22 @@ final class CompositionRoot {
                 TextRecognition.setDefaultLanguages(languages)
             }
         })
+        observations.append(Task {
+            var initial = true
+            for await _ in Observations({ settings.disabledModelPacks }) {
+                if initial {
+                    initial = false
+                    continue
+                }
+                TextReaderTool.evictIdleProcesses()
+            }
+        })
+        observations.append(Task { [weak self] in
+            for await _ in NSWorkspace.shared.notificationCenter.notifications(named: NSWorkspace.willSleepNotification) {
+                TextReaderTool.evictIdleProcesses()
+                self?.textCapture.releaseIdleModels()
+            }
+        })
         observations.append(Task { [weak self] in
             for await format in Observations({ settings.colorFormat }) {
                 // Every overlay's magnifier reads in it, not only Pick Color's: C copies it while capturing.
@@ -583,12 +599,14 @@ final class CompositionRoot {
             self?.annotations.annotate(notKept: image, document: document, scale: scale, title: name, record: record, add: add)
         }
         // All-In-One hands on what it does not do itself.
-        captures.allInOneTextWithPolicy = { [weak self] area, frozen, copiesToClipboard, allowsCloud in
+        captures.allInOneTextWithPolicy = { [weak self] area, frozen, windows, copiesToClipboard, allowsCloud in
             guard let self else { return }
             let joinLines = !self.settings.textRecognitionKeepsLineBreaks
             Task {
-                await self.textCapture.recognize(region: area, frozen: frozen, joinLines: joinLines,
-                                                 copiesToClipboard: copiesToClipboard, allowsCloud: allowsCloud)
+                await self.textCapture.recognize(
+                    region: area, frozen: frozen, windows: windows, joinLines: joinLines,
+                    copiesToClipboard: copiesToClipboard, allowsCloud: allowsCloud
+                )
             }
         }
         captures.onCaptureWindowsTextWithPolicy = { [weak self] windows, copiesToClipboard, allowsCloud in
@@ -740,6 +758,7 @@ final class CompositionRoot {
         if guidesStorage?.isActive == true { guidesStorage?.stop() }
         textReader.stop()
         textCapture.stop()
+        textCapture.releaseIdleModels(force: true)
         TextReaderTool.terminateAllActiveProcesses()
     }
 

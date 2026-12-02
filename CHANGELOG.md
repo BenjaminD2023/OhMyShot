@@ -8,6 +8,13 @@ Each entry links its implementation commits or merged pull request and credits v
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-02
+
+- Add custom capture shortcuts and timed video redaction in Studio.
+- Improve All-In-One window snapshots, previews, and transparent-pixel hit testing.
+- Reuse lightweight OCR helpers while releasing heavy models after answers and discarding failed native contexts.
+- Retain fork capture controls, editable previews, update security and saved preferences.
+
 ## [0.10.0] - 2026-11-29
 
 ### OCR code accuracy

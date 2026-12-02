@@ -7,6 +7,10 @@ import UniformTypeIdentifiers
 /// becoming a flat inventory. The panel takes key focus without activating us or moving the target.
 final class WindowPickerController: NSWindowController, NSWindowDelegate, NSSearchFieldDelegate, NSMenuDelegate {
     var onChoose: ((WindowTarget, RecordingChoices?, NSEvent.ModifierFlags) -> Void)?
+    var previewSnapshot: ((WindowTarget) async throws -> WindowSnapshot)?
+    var onPreviewReset: (() -> Void)?
+    var refreshWindowList: (() async throws -> [WindowCatalog.Choice])?
+    private(set) var confirmedSnapshot: WindowSnapshot?
     var onCancel: (() -> Void)?
     var onBack: (() -> Void)?
     var onSelectOnScreen: (() -> Void)? {
@@ -122,7 +126,9 @@ final class WindowPickerController: NSWindowController, NSWindowDelegate, NSSear
         loading = nil
         previewTask = nil
         recordingBar?.stopLevelMonitoring()
+        confirmedSnapshot = nil
         picture.image = nil
+        onPreviewReset?()
         if let displayOptions { NSWorkspace.shared.notificationCenter.removeObserver(displayOptions) }
         displayOptions = nil
         super.close()
@@ -350,25 +356,31 @@ final class WindowPickerController: NSWindowController, NSWindowDelegate, NSSear
     func reload() -> Task<Void, Never> {
         loading?.cancel()
         previewTask?.cancel()
+        let refreshing = generation > 0
         generation += 1
         let generation = generation
         isLoading = true
         listFailed = false
         previewReady = false
+        confirmedSnapshot = nil
         picture.image = nil
+        onPreviewReset?()
         showStatus(String(localized: "Loading windows…", bundle: .module), busy: true)
         updateActions()
         let task = Task { [weak self] in
             guard let self else { return }
             do {
-                let fetched = try await load()
+                let fetched: [WindowCatalog.Choice]
+                if refreshing, let refreshWindowList { fetched = try await refreshWindowList() }
+                else { fetched = try await load() }
                 guard !hasClosed, !Task.isCancelled, generation == self.generation else { return }
                 if let panel = window as? WindowPickerPanel {
-                    let highest = fetched.lazy.filter(\.isOnScreen).map(\.layer).max() ?? 0
+                    let highest = fetched.lazy.filter { $0.isOnScreen && !$0.target.isOnScreenPopup }.map(\.layer).max() ?? 0
                     panel.minimumLevel = NSWindow.Level(rawValue: min(highest, Int(CGWindowLevelForKey(.maximumWindow)) - 1) + 1)
                     panel.level = OverlayPanel.annotationLevel
                 }
-                model.replace(fetched, preferredProcessID: preferredProcessID)
+                let eligible = recordingBar == nil ? fetched : fetched.filter { !$0.target.isOnScreenPopup }
+                model.replace(eligible, preferredProcessID: preferredProcessID)
             } catch {
                 guard !hasClosed, !Task.isCancelled, generation == self.generation else { return }
                 model.replace([], preferredProcessID: nil)
@@ -407,7 +419,9 @@ final class WindowPickerController: NSWindowController, NSWindowDelegate, NSSear
         previewGeneration += 1
         let revision = previewGeneration
         previewReady = false
+        confirmedSnapshot = nil
         picture.image = nil
+        onPreviewReset?()
         for (pid, button) in appButtons { button.selected = pid == model.selectedProcessID }
         windowSwitch.removeAllItems()
         for item in model.application?.windows ?? [] {
@@ -435,15 +449,21 @@ final class WindowPickerController: NSWindowController, NSWindowDelegate, NSSear
         let task = Task { [weak self] in
             guard let self else { return }
             do {
-                let image = try await preview(target)
+                let snapshot = try await previewSnapshot?(target)
+                let image: CGImage
+                if let snapshot { image = snapshot.frame.image } else { image = try await preview(target) }
                 guard !hasClosed, !Task.isCancelled, revision == previewGeneration, model.selectedWindowID == target.id else { return }
+                confirmedSnapshot = snapshot
                 picture.image = NSImage(cgImage: image, size: .zero)
                 picture.setAccessibilityValue(title(of: target))
                 previewReady = true
                 showStatus(nil)
             } catch {
                 guard !hasClosed, !Task.isCancelled, revision == previewGeneration else { return }
-                showStatus(String(localized: "This window is not available. Try another window or refresh.", bundle: .module), canRetry: true)
+                let message = (error as? WindowSnapshotStore.StoreError) == .budgetExceeded
+                    ? String(localized: "This window is too large to capture. Resize it or choose a smaller window.", bundle: .module)
+                    : String(localized: "This window is not available. Try another window or refresh.", bundle: .module)
+                showStatus(message, canRetry: true)
             }
             updateActions()
         }

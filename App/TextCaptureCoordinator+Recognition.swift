@@ -100,10 +100,11 @@ extension TextCaptureCoordinator {
     /// the card then says the text came from that app. The cloud model's text, when it comes, is copied as it reads.
     func recognize(
         _ image: CGImage, selection: CGRect, place: AppTextPlace? = nil, joinLines: Bool, copiesToClipboard: Bool, allowsCloud: Bool = false,
+        capturedScale: CGFloat? = nil,
         done: ((String?) -> Void)? = nil
     ) async {
         guard !Task.isCancelled else { done?(nil); return }
-        let capturedScale = selection.width > 0 ? CGFloat(image.width) / selection.width : 1
+        let capturedScale = capturedScale ?? (selection.width > 0 ? CGFloat(image.width) / selection.width : 1)
         var snapshot = CapturedSnapshot(
             image: image, scale: capturedScale, source: String(localized: "Screen Area"), place: place, allowsCloud: allowsCloud
         )
@@ -529,6 +530,7 @@ extension TextCaptureCoordinator {
         _ snapshot: CapturedSnapshot, translating: Bool = false, newWindow: Bool = false,
         in target: TextRecognitionWindowController? = nil
     ) {
+        cancelTranslatorRelease()
         let controller: TextRecognitionWindowController
         if let target {
             controller = target
@@ -661,8 +663,9 @@ extension TextCaptureCoordinator {
                 self.panel = nil
             }
             if self.panel == nil && self.extraPanels.isEmpty {
-                // Nothing translates until the next panel: the system's models need not stay loaded.
-                await self.translator.releaseSessions()
+                // Keep translation sessions warm briefly so consecutive panels or Translate Area calls skip reloading
+                // the on-device model (~0.8 s), then release them once idle.
+                self.scheduleTranslatorRelease()
             }
         }
         return controller

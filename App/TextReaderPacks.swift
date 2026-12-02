@@ -69,6 +69,7 @@ final class TextReaderPacks {
     }
 
     func invalidateInstalledPack(at folder: URL) {
+        TextReaderTool.evictIdleProcesses()
         guard let pack = center.packs.first(where: {
             center.installedFolder(of: $0)?.standardizedFileURL == folder.standardizedFileURL
         }) else { return }
@@ -163,7 +164,7 @@ final class TextReaderPacks {
             return
         }
         _ = try await TextReaderTool.elements(
-            ofPictureAt: file, vlm: folder, pressure: .critical, helper: helper, timeout: .seconds(120), ownsTemporaryInput: true
+            ofPictureAt: file, vlm: folder, pressure: .critical, helper: helper, timeout: .seconds(120), ownsTemporaryInput: true, keepAlive: false
         )
     }
 }

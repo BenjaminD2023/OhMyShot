@@ -1,5 +1,12 @@
 # Release notes
 
+## [0.11.0]
+
+- Atajos de captura personalizados y censura de vídeo con intervalos en Studio.
+- Selección de ventanas mejorada con instantáneas y detección de áreas transparentes.
+- OCR reutiliza procesos ligeros; libera modelos pesados tras responder y descarta procesos fallidos.
+- Conserva las funciones y preferencias del fork.
+
 ## [0.9.0]
 
 ### Novedades

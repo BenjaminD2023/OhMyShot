@@ -1,5 +1,12 @@
 # Release notes
 
+## [0.11.0]
+
+- Raccourcis de capture personnalisés et masques vidéo temporisés dans Studio.
+- Sélection des fenêtres améliorée avec instantanés et détection des zones transparentes.
+- OCR réutilise les processus légers, libère les modèles lourds après réponse et écarte les processus en échec.
+- Fonctions et préférences du fork conservées.
+
 ## [0.9.0]
 
 ### Nouveautés

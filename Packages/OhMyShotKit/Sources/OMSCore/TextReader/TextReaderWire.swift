@@ -53,11 +53,13 @@ public enum TextReaderWire {
 
         /// Explicit BCP-47 OCR recognition languages from Settings; nil or empty uses automatic preferred languages.
         public var languages: [String]?
+        /// When true, the caller intends to keep this helper process warm for subsequent jobs if the helper supports it.
+        public var keepAlive: Bool?
 
         public init(
             id: String, path: String? = nil, joinsWrappedLines: Bool? = nil, pack: String? = nil, lines: Bool? = nil, warm: Bool? = nil,
             formula: String? = nil, formulas: String? = nil, tidy: Bool? = nil, vlm: String? = nil, task: String? = nil, seconds: Double? = nil,
-            pressure: MemoryPressure? = nil, visionCompatibility: Bool? = nil, reusesProcess: Bool? = nil, visionFormulas: [TextReaderTool.FoundFormula]? = nil, visionInputLines: Data? = nil, languages: [String]? = nil
+            pressure: MemoryPressure? = nil, visionCompatibility: Bool? = nil, reusesProcess: Bool? = nil, visionFormulas: [TextReaderTool.FoundFormula]? = nil, visionInputLines: Data? = nil, languages: [String]? = nil, keepAlive: Bool? = nil
         ) {
             self.id = id
             self.path = path
@@ -78,6 +80,7 @@ public enum TextReaderWire {
             self.visionInputLines = visionInputLines
 
             self.languages = languages
+            self.keepAlive = keepAlive
         }
 
         /// What a job asks for, told by the fields it names. A job naming more than one of these is the first that
@@ -149,12 +152,18 @@ public enum TextReaderWire {
         public var error: String?
         public var invalidPack: String?
         public var memoryPressure: Bool?
+        /// Confirmed by the helper when it remains ready on stdin for subsequent jobs instead of exiting.
+        public var keepAlive: Bool?
+        /// True when the helper currently holds a VLM pack loaded in memory.
+        public var vlmLoaded: Bool?
+        /// True when this job actually loaded or ran inference with the VLM pack.
+        public var vlmUsed: Bool?
 
         public init(
             id: String, text: String? = nil, lines: [TextReaderTool.Line]? = nil, visionLines: Data? = nil, retire: Bool? = nil, latex: String? = nil, ending: Ending? = nil,
             found: Int? = nil, foundTables: Int? = nil, formulas: [TextReaderTool.FoundFormula]? = nil,
             tables: [TextReaderTool.FoundTable]? = nil, tablesLeft: Int? = nil, removed: Int? = nil, error: String? = nil,
-            invalidPack: String? = nil, memoryPressure: Bool? = nil
+            invalidPack: String? = nil, memoryPressure: Bool? = nil, keepAlive: Bool? = nil, vlmLoaded: Bool? = nil, vlmUsed: Bool? = nil
         ) {
             self.id = id
             self.text = text
@@ -172,6 +181,9 @@ public enum TextReaderWire {
             self.error = error
             self.invalidPack = invalidPack
             self.memoryPressure = memoryPressure
+            self.keepAlive = keepAlive
+            self.vlmLoaded = vlmLoaded
+            self.vlmUsed = vlmUsed
         }
 
         /// The line said before the formulas, tables, and charts in a picture are read, saying how many there are: the
@@ -227,7 +239,8 @@ extension TextReaderWire.Job {
             reusesProcess: try container.decodeIfPresent(Bool.self, forKey: .reusesProcess),
             visionFormulas: try container.decodeIfPresent([TextReaderTool.FoundFormula].self, forKey: .visionFormulas),
             visionInputLines: try container.decodeIfPresent(Data.self, forKey: .visionInputLines),
-            languages: try container.decodeIfPresent([String].self, forKey: .languages)
+            languages: try container.decodeIfPresent([String].self, forKey: .languages),
+            keepAlive: try container.decodeIfPresent(Bool.self, forKey: .keepAlive)
         )
     }
 }

@@ -12,9 +12,15 @@ actor RecognitionWarmup {
         guard running.insert(languages).inserted else { return false }
         defer { running.remove(languages) }
         let succeeded = try await operation()
-        try Task.checkCancellation()
         if succeeded { completed.insert(languages) }
+        try Task.checkCancellation()
         return succeeded
+    }
+
+    /// Notes that a real recognition already loaded and warmed `languages` in this process, so later
+    /// `prewarm()` calls skip redundant warmup work.
+    func markCompleted(for languages: [String]) {
+        completed.insert(languages)
     }
 
     /// Forgets the successful warmups, so each runs again: the models' compilation is gone.
