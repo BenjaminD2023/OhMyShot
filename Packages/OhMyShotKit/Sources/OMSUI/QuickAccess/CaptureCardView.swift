@@ -433,18 +433,19 @@ final class CaptureCardView: NSView, NSDraggingSource, NSMenuDelegate, NSSharing
             return
         }
         let isGIF = item.media == .gif
-        let isStudio = !isGIF && item.hasStudioProject
         durationBadge.isGIF = isGIF
-        durationBadge.isStudio = isStudio
-        if isGIF {
-            durationBadge.text = "GIF \(Self.format(duration))"
-        } else if isStudio {
-            durationBadge.text = "\(CaptureMedia.studioBadgeTitle) \(Self.format(duration))"
-        } else {
-            durationBadge.text = Self.format(duration)
-        }
+        durationBadge.isStudio = !isGIF && item.hasStudioProject
+        durationBadge.text = Self.durationTitle(for: item) ?? Self.format(duration)
         durationBadge.isHidden = false
         needsLayout = true
+    }
+
+    /// What a recording's badge reads: its length, after "Studio" for a Studio recording or "GIF" for a GIF.
+    static func durationTitle(for item: QuickAccessItem) -> String? {
+        guard item.kind == .recording, let duration = item.duration else { return nil }
+        if item.media == .gif { return "GIF \(format(duration))" }
+        if item.hasStudioProject { return "\(CaptureMedia.studioBadgeTitle) \(format(duration))" }
+        return format(duration)
     }
 
     /// A recording's length as cards show it: 0:42, 12:05, 1:02:09.
@@ -492,16 +493,20 @@ final class CaptureCardView: NSView, NSDraggingSource, NSMenuDelegate, NSSharing
         selectionRing.borderColor = Theme.cgColor(.keyboardFocusIndicatorColor, for: effectiveAppearance)
     }
 
-    private func updateAccessibility() {
-        let label = switch item.media {
+    /// What VoiceOver calls a capture, on its card or in the list of folded captures.
+    static func spokenLabel(for item: QuickAccessItem) -> String {
+        switch item.media {
         case .screenshot: String(localized: "Screenshot, \(item.pixelWidth) by \(item.pixelHeight) pixels", bundle: .module)
         case .movie:
             item.hasStudioProject
-                ? String(localized: "Studio recording, \(item.duration.map(Self.format) ?? ""), \(item.pixelWidth) by \(item.pixelHeight) pixels", bundle: .module)
-                : String(localized: "Recording, \(item.duration.map(Self.format) ?? ""), \(item.pixelWidth) by \(item.pixelHeight) pixels", bundle: .module)
-        case .gif: String(localized: "GIF, \(item.duration.map(Self.format) ?? ""), \(item.pixelWidth) by \(item.pixelHeight) pixels", bundle: .module)
+                ? String(localized: "Studio recording, \(item.duration.map(format) ?? ""), \(item.pixelWidth) by \(item.pixelHeight) pixels", bundle: .module)
+                : String(localized: "Recording, \(item.duration.map(format) ?? ""), \(item.pixelWidth) by \(item.pixelHeight) pixels", bundle: .module)
+        case .gif: String(localized: "GIF, \(item.duration.map(format) ?? ""), \(item.pixelWidth) by \(item.pixelHeight) pixels", bundle: .module)
         }
-        setAccessibilityLabel(label)
+    }
+
+    private func updateAccessibility() {
+        setAccessibilityLabel(Self.spokenLabel(for: item))
         if isTrashing {
             setAccessibilityValue(String(localized: "Moved to Trash", bundle: .module))
             return
@@ -988,7 +993,7 @@ final class CaptureCardView: NSView, NSDraggingSource, NSMenuDelegate, NSSharing
                     add(String(localized: "Export All as PDF…", bundle: .module), "doc.richtext", #selector(exportAllPDFClicked))
                 }
             }
-            add(String(localized: "Save All", bundle: .module), "square.and.arrow.down.on.square", #selector(saveAllClicked), .saveAll)
+            add(String(localized: "Save All", bundle: .module), "tray.and.arrow.down", #selector(saveAllClicked), .saveAll)
             add(String(localized: "Close All", bundle: .module), "xmark.square", #selector(closeAllClicked), .closeAll)
         }
         return menu

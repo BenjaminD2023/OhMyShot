@@ -706,9 +706,10 @@ final class CaptureCoordinator {
         }
     }
 
+    /// Says the failure by the pointer, which VoiceOver hears read; the beep alone told a sighted user nothing.
     func reportCaptureFailure() {
         NSSound.beep()
-        VoiceOver.announce(String(localized: "The capture failed."))
+        notice.show(String(localized: "The capture failed."), near: NSEvent.mouseLocation, duration: .milliseconds(2500))
     }
 
     /// Whether a capture asks for the extended-range copy of the screen: only a HEIC kept as the display shows it can

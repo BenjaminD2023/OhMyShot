@@ -619,6 +619,35 @@ struct AllInOneBarTests {
         #expect(bar.help(for: .fullscreen) == "Capture this whole screen")
     }
 
+    /// Record Screen's and Annotate Area's bars say what a drag, a window, or the screen is taken for.
+    @Test func theHelpNamesWhatTheSessionDoes() {
+        let bar = AllInOneBar()
+        bar.taking = .record
+        bar.showModes(false)
+        bar.usesWindowPreview(true, allInOne: false)
+        #expect(bar.help(for: .area) == "Drag to record an area")
+        #expect(bar.help(for: .fullscreen) == "Record this whole screen")
+        #expect(bar.help(for: .window) == "All Windows (W) · Space selects on screen")
+        bar.taking = .annotate
+        bar.showModes(false)
+        bar.usesWindowPreview(false, allInOne: false)
+        #expect(bar.help(for: .area) == "Drag to annotate an area")
+        #expect(bar.help(for: .fullscreen) == "Annotate this whole screen")
+        #expect(bar.help(for: .window) == "Click a window to annotate it (Space)")
+    }
+
+    /// The bars stand over the screen, where the system's tooltip never shows: a titled chip says its help, and with
+    /// it its key, in a hover tag as a symbol alone does.
+    @Test func titledChipsSayTheirHelpInAHoverTag() {
+        let titled = CapsuleBar().addChip(symbol: "checkmark", title: "Done", help: "Keep the picture", target: nil, action: #selector(NSResponder.cancelOperation(_:)))
+        #expect(titled.imagePosition == .imageLeading)
+        #expect(titled.showsHoverTag)
+        #expect(titled.toolTip == "Keep the picture")
+
+        let unnamed = CapsuleBar().addChip(symbol: nil, title: "", help: "", target: nil, action: #selector(NSResponder.cancelOperation(_:)))
+        #expect(!unnamed.showsHoverTag)
+    }
+
     @Test func aPurposeIsNeverHowAnAreaIsChosen() {
         let bar = AllInOneBar()
         bar.select(.area)

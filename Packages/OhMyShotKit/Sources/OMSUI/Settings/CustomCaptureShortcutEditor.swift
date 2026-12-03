@@ -298,10 +298,10 @@ private struct CustomShortcutCaptureSection: View {
             }
         }
         if draft.mode.supportsFreeze && draft.afterCapture.annotate != .inPlace {
-            EditorRow(Text("Freeze screen", bundle: .module), fills: false) {
+            EditorRow(Text("Freeze the screen", bundle: .module), fills: false) {
                 OptionalBoolPicker(
                     selection: $draft.capture.freezeScreen,
-                    label: Text("Freeze screen", bundle: .module),
+                    label: Text("Freeze the screen", bundle: .module),
                     defaultIsOn: settings.freezeScreen,
                     onTitle: String(localized: "Freeze", bundle: .module),
                     offTitle: String(localized: "Live", bundle: .module)

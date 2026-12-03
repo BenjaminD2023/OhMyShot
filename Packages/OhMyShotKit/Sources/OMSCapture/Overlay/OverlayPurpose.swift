@@ -1,3 +1,5 @@
+import Foundation
+
 /// What each purpose of the overlay does differently, said once: the controller and each display's view ask these,
 /// never which purposes they are, so a purpose added later is asked about each of them where it is declared.
 extension OverlayController.Purpose {
@@ -43,6 +45,28 @@ extension OverlayController.Purpose {
         switch self {
         case .screenshot, .annotate, .record, .scroll: true
         case .text, .color, .measure: false
+        }
+    }
+
+    /// The command's name, said in the hint at the foot of the pointer's display before an area is chosen. Record
+    /// Screen's and Annotate Area's overlays look like Capture Area's, and Capture Text's and Scrolling Capture's show
+    /// only a crosshair, so nothing else says which one is open or that ? lists its keys.
+    var hintName: String? {
+        switch self {
+        case .record: String(localized: "Record Screen", bundle: .module)
+        case .annotate: String(localized: "Annotate Area", bundle: .module)
+        case .text: String(localized: "Capture Text", bundle: .module)
+        case .scroll: String(localized: "Scrolling Capture", bundle: .module)
+        case .screenshot, .color, .measure: nil
+        }
+    }
+
+    /// What the bar's Area, Window, and Screen chips say is done with what is chosen.
+    var barTaking: AllInOneBar.Taking {
+        switch self {
+        case .record: .record
+        case .annotate: .annotate
+        case .screenshot, .text, .color, .measure, .scroll: .capture
         }
     }
 

@@ -680,34 +680,94 @@
     },
     "%lld suggestions to redact. Scan incomplete." : {
       "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld suggestion to redact. Scan incomplete."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld suggestions to redact. Scan incomplete."
+                }
+              }
+            }
+          }
+        },
         "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld sugerencias para ocultar. Análisis incompleto."
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld sugerencia para ocultar. Análisis incompleto."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld sugerencias para ocultar. Análisis incompleto."
+                }
+              }
+            }
           }
         },
         "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld suggestions de masquage. Analyse incomplète."
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld suggestion de masquage. Analyse incomplète."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld suggestions de masquage. Analyse incomplète."
+                }
+              }
+            }
           }
         },
         "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "墨消しの候補が%lld件あります。スキャンは未完了です。"
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "墨消しの候補が%lld件あります。スキャンは未完了です。"
+                }
+              }
+            }
           }
         },
         "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "找到 %lld 处建议遮盖，扫描未完成。"
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "找到 %lld 处建议遮盖，扫描未完成。"
+                }
+              }
+            }
           }
         },
         "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "找到 %lld 處建議遮蔽，掃描未完成。"
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "找到 %lld 處建議遮蔽，掃描未完成。"
+                }
+              }
+            }
           }
         }
       }
@@ -917,7 +977,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "12 列 (1280)"
+            "value" : "12 列（1280）"
           }
         },
         "zh-Hant" : {
@@ -985,7 +1045,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "4 列 (390)"
+            "value" : "4 列（390）"
           }
         },
         "zh-Hant" : {
@@ -2856,7 +2916,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "截图"
+            "value" : "截取"
           }
         },
         "zh-Hant" : {
@@ -3297,7 +3357,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "选择一个工具，在选区上绘制。按下返回键拷贝，或按下 Esc 键取消。"
+            "value" : "选择一个工具，在选区上绘制。按下 Return 键拷贝，或按下 Esc 键取消。"
           }
         },
         "zh-Hant" : {
@@ -3406,40 +3466,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "清空"
-          }
-        }
-      }
-    },
-    "Clear All Guides" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Borrar todas las guías"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Effacer tous les repères"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "すべてのガイドを消去"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "清除所有参考线"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "清除所有參考線"
           }
         }
       }
@@ -3604,7 +3630,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "点击此处继续编辑参考线"
+            "value" : "点按此处继续编辑参考线"
           }
         },
         "zh-Hant" : {
@@ -3649,36 +3675,104 @@
         }
       }
     },
-    "Clicks go through to the apps" : {
+    "Clicks and keys go to the apps until you pick a tool again." : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Los clics pasan a las apps"
+            "value" : "Los clics y las teclas pasan a las apps hasta que vuelvas a elegir una herramienta."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Les clics passent aux apps"
+            "value" : "Les clics et les touches passent aux apps jusqu’à ce que vous choisissiez de nouveau un outil."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "クリックはアプリに届きます"
+            "value" : "もう一度ツールを選ぶまで、クリックとキー操作はアプリに届きます。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "点击会传给下面的应用"
+            "value" : "在重新选择工具之前，点按和按键都会传给下面的应用。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "點按會傳給下面的 App"
+            "value" : "在重新選擇工具之前，點按和按鍵都會傳給下面的 App。"
+          }
+        }
+      }
+    },
+    "Clicks and keys go to the apps. Pick a tool to draw again." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Los clics y las teclas pasan a las apps. Elige una herramienta para volver a dibujar."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les clics et les touches passent aux apps. Choisissez un outil pour reprendre le dessin."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "クリックとキー操作はアプリに届きます。ツールを選ぶと描画に戻ります。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "点按和按键会传给下面的应用。选一个工具即可继续绘制。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "點按和按鍵會傳給下面的 App。選一個工具即可繼續繪製。"
+          }
+        }
+      }
+    },
+    "Clicks and keys go to the apps. Pick a tool to edit guides again." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Los clics y las teclas pasan a las apps. Elige una herramienta para volver a editar las guías."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les clics et les touches passent aux apps. Choisissez un outil pour reprendre l’édition des repères."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "クリックとキー操作はアプリに届きます。ツールを選ぶとガイドの編集に戻ります。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "点按和按键会传给下面的应用。选一个工具即可继续编辑参考线。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "點按和按鍵會傳給下面的 App。選一個工具即可繼續編輯參考線。"
           }
         }
       }
@@ -3978,7 +4072,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "拷贝但不关闭 (⌘C)"
+            "value" : "拷贝但不关闭（⌘C）"
           }
         },
         "zh-Hant" : {
@@ -4012,7 +4106,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "拷贝并完成（返回）"
+            "value" : "拷贝并完成（Return）"
           }
         },
         "zh-Hant" : {
@@ -4081,7 +4175,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "拷贝编辑后的截图并关闭此窗口 (Return)。按 ⌘C 仅拷贝不关闭。"
+            "value" : "拷贝编辑后的截图并关闭此窗口（Return）。按 ⌘C 仅拷贝不关闭。"
           }
         },
         "zh-Hant" : {
@@ -4905,6 +4999,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "雙向箭頭"
+          }
+        }
+      }
+    },
+    "Double-click to keep it in hand." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Haz doble clic para mantenerla seleccionada."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Double-cliquez pour garder l’outil en main."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ダブルクリックすると選択したままになります。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "连按可保持选中，连续使用。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按兩下可保持選取，連續使用。"
           }
         }
       }
@@ -6032,36 +6160,36 @@
         }
       }
     },
-    "Guide Sets & Presets" : {
+    "Guide Sets, Presets & Units" : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Conjuntos y preajustes"
+            "value" : "Conjuntos, preajustes y unidades"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Jeux de repères et préréglages"
+            "value" : "Jeux de repères, préréglages et unités"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ガイドセットとプリセット"
+            "value" : "ガイドセット、プリセット、単位"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "参考线组与预设"
+            "value" : "参考线组、预设与单位"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "參考線組與預設集"
+            "value" : "參考線組、預設集與單位"
           }
         }
       }
@@ -6157,13 +6285,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "参考线与布局已开启。按 Escape 隐藏。"
+            "value" : "参考线与布局已开启。按 Esc 隐藏。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "參考線與版面已開啟。按 Escape 隱藏。"
+            "value" : "參考線與版面已開啟。按 Esc 隱藏。"
           }
         }
       }
@@ -6225,7 +6353,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "极细 (1 px)"
+            "value" : "极细（1 px）"
           }
         },
         "zh-Hant" : {
@@ -7551,7 +7679,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "标注选区。按下返回键拷贝，或按下 Esc 键取消。"
+            "value" : "标注选区。按下 Return 键拷贝，或按下 Esc 键取消。"
           }
         },
         "zh-Hant" : {
@@ -7687,7 +7815,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "中等 (2 pt)"
+            "value" : "中等（2 pt）"
           }
         },
         "zh-Hant" : {
@@ -9054,7 +9182,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "贴在所选区域上（⇧⌘P）"
+            "value" : "贴到选区上（⇧⌘P）"
           }
         },
         "zh-Hant" : {
@@ -9190,7 +9318,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "像素 (px)"
+            "value" : "像素（px）"
           }
         },
         "zh-Hant" : {
@@ -9224,13 +9352,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "放置或拖动对齐参考线。按 1 至 4 切换工具，Option 切换方向，方向键微调，G 开关布局叠加层，L 开关标注，T 切换点击穿透，Escape 隐藏。"
+            "value" : "放置或拖移对齐参考线。按 1 至 4 切换工具，Option 切换方向，方向键微调，G 开关布局叠加层，L 开关标注，T 开启鼠标穿透，Esc 隐藏。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "放置或拖曳對齊參考線。按 1 至 4 切換工具，Option 切換方向，方向鍵微調，G 開關版面疊加層，L 開關標註，T 切換點擊穿透，Escape 隱藏。"
+            "value" : "放置或拖移對齊參考線。按 1 至 4 切換工具，Option 切換方向，方向鍵微調，G 開關版面疊加層，L 開關標註，T 開啟滑鼠穿透，Esc 隱藏。"
           }
         }
       }
@@ -9292,7 +9420,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "点 (pt)"
+            "value" : "点（pt）"
           }
         },
         "zh-Hant" : {
@@ -10176,7 +10304,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "复位"
+            "value" : "重置"
           }
         },
         "zh-Hant" : {
@@ -10522,7 +10650,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "恢复为原图"
+            "value" : "恢复为原始版本"
           }
         },
         "zh-Hant" : {
@@ -10556,7 +10684,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已恢复为原图"
+            "value" : "已恢复为原始版本"
           }
         },
         "zh-Hant" : {
@@ -11010,36 +11138,36 @@
         }
       }
     },
-    "Save As… (⌥⇧⌘S)" : {
+    "Save As… (⇧⌘S)" : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Guardar como… (⌥⇧⌘S)"
+            "value" : "Guardar como… (⇧⌘S)"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Enregistrer sous… (⌥⇧⌘S)"
+            "value" : "Enregistrer sous… (⇧⌘S)"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "別名で保存…（⌥⇧⌘S）"
+            "value" : "別名で保存…（⇧⌘S）"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "存储为…（⌥⇧⌘S）"
+            "value" : "存储为…（⇧⌘S）"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "另存新檔…（⌥⇧⌘S）"
+            "value" : "另存新檔…（⇧⌘S）"
           }
         }
       }
@@ -11135,7 +11263,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "保存当前参考线组…"
+            "value" : "存储当前参考线组…"
           }
         },
         "zh-Hant" : {
@@ -11169,7 +11297,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "保存参考线组"
+            "value" : "存储参考线组"
           }
         },
         "zh-Hant" : {
@@ -11283,36 +11411,36 @@
         }
       }
     },
-    "Save a Copy as Project… (⇧⌘S)" : {
+    "Save a Copy as Project… (⌥⇧⌘S)" : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Guardar una copia como proyecto… (⇧⌘S)"
+            "value" : "Guardar una copia como proyecto… (⌥⇧⌘S)"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Enregistrer une copie en tant que projet… (⇧⌘S)"
+            "value" : "Enregistrer une copie en tant que projet… (⌥⇧⌘S)"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "コピーをプロジェクトとして保存…（⇧⌘S）"
+            "value" : "コピーをプロジェクトとして保存…（⌥⇧⌘S）"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "将副本存储为项目…（⇧⌘S）"
+            "value" : "将副本存储为项目…（⌥⇧⌘S）"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "將拷貝儲存為專案…（⇧⌘S）"
+            "value" : "將拷貝儲存為專案…（⌥⇧⌘S）"
           }
         }
       }
@@ -11374,7 +11502,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "保存当前的参考线和布局叠加层，以便随时重新加载。"
+            "value" : "存储当前的参考线和布局叠加层，以便随时重新加载。"
           }
         },
         "zh-Hant" : {
@@ -11510,7 +11638,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已保存的参考线组"
+            "value" : "已存储的参考线组"
           }
         },
         "zh-Hant" : {
@@ -12463,7 +12591,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "实线或虚线 (D)"
+            "value" : "实线或虚线（D）"
           }
         },
         "zh-Hant" : {
@@ -12985,6 +13113,210 @@
         }
       }
     },
+    "The picture couldn’t be pinned." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se ha podido fijar la imagen en pantalla."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible d’épingler l’image à l’écran."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "画像を画面にピン留めできませんでした。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法把图片贴到屏幕上。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法將圖片釘選到螢幕。"
+          }
+        }
+      }
+    },
+    "The picture couldn’t be printed." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se ha podido imprimir la imagen."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible d’imprimer l’image."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "画像をプリントできませんでした。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法打印图片。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法列印圖片。"
+          }
+        }
+      }
+    },
+    "The picture couldn’t be saved." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se ha podido guardar la imagen."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible d’enregistrer l’image."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "画像を保存できませんでした。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法存储图片。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法儲存圖片。"
+          }
+        }
+      }
+    },
+    "The picture couldn’t be shared." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se ha podido compartir la imagen."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible de partager l’image."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "画像を共有できませんでした。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法共享图片。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法分享圖片。"
+          }
+        }
+      }
+    },
+    "The picture couldn’t be uploaded." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se ha podido subir la imagen."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible de téléverser l’image."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "画像をアップロードできませんでした。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法上传图片。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法上傳圖片。"
+          }
+        }
+      }
+    },
+    "The picture’s text couldn’t be read." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se ha podido leer el texto de la imagen."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible de lire le texte de l’image."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "画像のテキストを読み取れませんでした。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法识别图片中的文字。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法辨識圖片中的文字。"
+          }
+        }
+      }
+    },
     "Thick" : {
       "localizations" : {
         "es" : {
@@ -13076,13 +13408,47 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "细线 (1 pt)"
+            "value" : "细线（1 pt）"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "細線 (1 pt)"
+          }
+        }
+      }
+    },
+    "This capture is already uploading." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta captura ya se está subiendo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cette capture est déjà en cours de téléversement."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このキャプチャはすでにアップロード中です。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此截图正在上传。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此擷取內容正在上傳。"
           }
         }
       }
@@ -14301,7 +14667,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "X 坐标 (%@)"
+            "value" : "X 坐标（%@）"
           }
         },
         "zh-Hant" : {
@@ -14335,7 +14701,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Y 坐标 (%@)"
+            "value" : "Y 坐标（%@）"
           }
         },
         "zh-Hant" : {
@@ -14437,7 +14803,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "无法保存你的更改。"
+            "value" : "无法存储你的更改。"
           }
         },
         "zh-Hant" : {

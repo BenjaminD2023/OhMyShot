@@ -33,6 +33,8 @@ final class TextCaptureCoordinator {
     let translator = Translator()
     let highlight = TextSelectionHighlight()
     private let lens = TranslationLens()
+    /// What a shortcut that can't run says by the pointer.
+    private lazy var notice = CopiedHUD()
     private let selection = TextSelectionSession()
     private var activeRequest: UUID?
     private var selectingRequest: UUID?
@@ -417,7 +419,7 @@ final class TextCaptureCoordinator {
     /// around it). The selection stays highlighted while the formula pack reads it in the text reader, on the CPU, and
     /// fades once the LaTeX is copied; the card, when it is on, shows it. Option held as the drag ends opens the area
     /// in the OCR panel instead, its text with each formula in it as LaTeX. Without the pack there is nothing to read
-    /// with: a beep. `done` is told the raw LaTeX, or nil. Scripted checks leave the clipboard alone
+    /// with: a notice by the pointer says which pack. `done` is told the raw LaTeX, or nil. Scripted checks leave the clipboard alone
     /// (`copiesToClipboard`) and choose whether the screen freezes (`freezes`, else Settings').
     func captureFormula(
         copiesToClipboard: Bool = true, freezes: Bool? = nil, allowsCloud: Bool = true, requestID: UUID = UUID(),
@@ -426,7 +428,7 @@ final class TextCaptureCoordinator {
         guard !overlay.isActive else { done?(nil); return }
         guard let reader = readers?(), let formulaPack = reader.formula else {
             Log.capture.error("Capture Formula needs the formula pack, which isn't installed")
-            NSSound.beep()
+            notice.show(String(localized: "Reading formulas needs the Math Formulas model pack. Download it in OhMyShot’s Settings › Text › Model packs."), near: NSEvent.mouseLocation)
             done?(nil)
             return
         }
@@ -732,6 +734,14 @@ final class TextCaptureCoordinator {
         let generation = lensGeneration
         let targetIdentifier = overrideTargetIdentifier ?? settings.translationTarget
         let target: Locale.Language? = targetIdentifier.isEmpty ? nil : Locale.Language(identifier: targetIdentifier)
+        // A change of language that fails opens the area in the panel, in that language, which says why and offers
+        // Try Again or the download: a beep under a lens still in the old language said nothing.
+        func openPanelInstead() {
+            if let overrideTargetIdentifier { settings.translationTarget = overrideTargetIdentifier }
+            lensOpen = false
+            lens.close(animated: false)
+            openPanel(image: image, scale: scale, source: source, translating: true, place: place, cachedLines: lines, allowsCloud: allowsCloud)
+        }
         do {
             let outcome = try await translator.translate(units, to: target)
             // Escape stopped it (the highlight has gone): nothing is laid over the area, nor the panel opened.
@@ -761,8 +771,7 @@ final class TextCaptureCoordinator {
                 if isInitial {
                     highlight.finish(copied: nil, announces: true)
                 } else {
-                    lens.setTranslating(false)
-                    NSSound.beep()
+                    openPanelInstead()
                 }
                 return
             }
@@ -803,8 +812,7 @@ final class TextCaptureCoordinator {
             if isInitial {
                 highlight.finish(copied: nil, announces: true)
             } else {
-                lens.setTranslating(false)
-                NSSound.beep()
+                openPanelInstead()
             }
         }
     }

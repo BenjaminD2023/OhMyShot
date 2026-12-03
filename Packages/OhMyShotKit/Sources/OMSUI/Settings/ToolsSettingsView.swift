@@ -98,6 +98,8 @@ struct ToolsSettingsView: View {
                     Toggle(isOn: $settings.pinsComeBack) {
                         Text("Bring pins back after relaunch", bundle: .module)
                     }
+                    // Its own width: beside the slider's row the label was broken in two with room to spare.
+                    .fixedSize()
                 }
             }
 

@@ -10,9 +10,17 @@ final class LayoutPopoverModel {
     var config: LayoutOverlayConfig
     var onChange: ((LayoutOverlayConfig, Bool) -> Void)?
     var onApplyPreset: ((LayoutPreset) -> Void)?
+    /// The unit the guides read in and the display's pixels per point, so the popover's lengths read as the guides'
+    /// labels do: "16 pt", or "32 px" once U or the Sets menu has switched to pixels.
+    var unit: MeasureUnit = .points
+    var backingScale: CGFloat = 2
 
     init(config: LayoutOverlayConfig) {
         self.config = config
+    }
+
+    func reading(_ points: CGFloat) -> String {
+        ScreenGuidesGeometry.format(points, unit: unit, backingScale: backingScale)
     }
 
     func update(_ mutation: (inout LayoutOverlayConfig) -> Void, recordUndo: Bool = true) {
@@ -22,6 +30,22 @@ final class LayoutPopoverModel {
         guard next != config else { return }
         config = next
         onChange?(next, recordUndo)
+    }
+
+    /// A slider's drag is one undo step: its first change records it and the rest of the drag does not. A change made
+    /// outside a drag (the arrow keys on the slider) is a step of its own.
+    @ObservationIgnored private var isSliding = false
+    @ObservationIgnored private var slideRecorded = false
+
+    func sliding(_ editing: Bool) {
+        isSliding = editing
+        slideRecorded = false
+    }
+
+    func slide(_ mutation: (inout LayoutOverlayConfig) -> Void) {
+        let before = config
+        update(mutation, recordUndo: !(isSliding && slideRecorded))
+        if isSliding, config != before { slideRecorded = true }
     }
 
     func apply(_ preset: LayoutPreset) {
@@ -58,7 +82,7 @@ struct ScreenGuidesLayoutPopoverView: View {
 
     private static let gridSpacingPresets: [CGFloat] = [4, 8, 12, 16, 24, 32, 64]
 
-    private static let layoutColors: [RGBA] = [.red, .blue, .green, .orange, .purple, .black]
+    private static let layoutColors = ScreenGuidesController.colors
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -150,7 +174,7 @@ struct ScreenGuidesLayoutPopoverView: View {
                 )
                 stepperRow(
                     title: String(localized: "Gutter", bundle: .module),
-                    valueText: "\(Int(model.config.columnGutter)) pt",
+                    valueText: model.reading(model.config.columnGutter),
                     value: Binding(
                         get: { Int(model.config.columnGutter) },
                         set: { value in model.update { $0.columnGutter = CGFloat(value); $0.isEnabled = true } }
@@ -160,7 +184,7 @@ struct ScreenGuidesLayoutPopoverView: View {
                 )
                 stepperRow(
                     title: String(localized: "Margin", bundle: .module),
-                    valueText: "\(Int(model.config.columnMargin)) pt",
+                    valueText: model.reading(model.config.columnMargin),
                     value: Binding(
                         get: { Int(model.config.columnMargin) },
                         set: { value in model.update { $0.columnMargin = CGFloat(value); $0.isEnabled = true } }
@@ -214,7 +238,7 @@ struct ScreenGuidesLayoutPopoverView: View {
                 Text("Max width", bundle: .module)
                     .font(.callout)
                 Spacer()
-                Text(model.config.maxContainerWidth.map { "\(Int($0)) pt" } ?? String(localized: "Full", bundle: .module))
+                Text(model.config.maxContainerWidth.map(model.reading) ?? String(localized: "Full", bundle: .module))
                     .font(.callout.monospacedDigit())
                     .foregroundStyle(.secondary)
             }
@@ -244,7 +268,7 @@ struct ScreenGuidesLayoutPopoverView: View {
         VStack(alignment: .leading, spacing: 5) {
             stepperRow(
                 title: String(localized: "Spacing", bundle: .module),
-                valueText: "\(Int(model.config.gridSpacing)) pt",
+                valueText: model.reading(model.config.gridSpacing),
                 value: Binding(
                     get: { Int(model.config.gridSpacing) },
                     set: { value in model.update { $0.gridSpacing = CGFloat(value); $0.isEnabled = true } }
@@ -306,12 +330,12 @@ struct ScreenGuidesLayoutPopoverView: View {
                 Slider(
                     value: Binding(
                         get: { Double(model.config.opacity) },
-                        set: { value in model.update({ $0.opacity = CGFloat(value) }, recordUndo: false) }
+                        set: { value in model.slide { $0.opacity = CGFloat(value) } }
                     ),
-                    in: 0.05...0.80
-                ) {
-                    Text("Opacity", bundle: .module)
-                }
+                    in: 0.05...0.80,
+                    label: { Text("Opacity", bundle: .module) },
+                    onEditingChanged: { model.sliding($0) }
+                )
                 .labelsHidden()
                 .controlSize(.small)
                 Text("\(Int((model.config.opacity * 100).rounded()))%")

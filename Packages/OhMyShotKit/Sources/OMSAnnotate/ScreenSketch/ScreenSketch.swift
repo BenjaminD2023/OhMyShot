@@ -271,11 +271,17 @@ public final class ScreenSketchController {
         setClicksThrough(on, selectCanvasWhenResuming: true)
     }
 
+    /// What the toolbar's note and VoiceOver say while Click Through is on: the canvas has given the keyboard up with
+    /// the clicks, so T and Escape cannot bring drawing back, and a click on the toolbar does.
+    static var clickThroughNote: String {
+        String(localized: "Clicks and keys go to the apps. Pick a tool to draw again.", bundle: .module)
+    }
+
     private func setClicksThrough(_ on: Bool, selectCanvasWhenResuming: Bool) {
         let shouldSelectCanvas = shouldSelectCanvasWhenResuming(on, allowed: selectCanvasWhenResuming)
         updateClickThroughState(on)
         toolbar?.refresh()
-        VoiceOver.announce(on ? String(localized: "Clicks go through to the apps", bundle: .module) : String(localized: "Drawing", bundle: .module))
+        VoiceOver.announce(on ? Self.clickThroughNote : String(localized: "Drawing", bundle: .module))
         if shouldSelectCanvas { onToolSelected?() }
     }
 
@@ -404,8 +410,9 @@ public final class ScreenSketchController {
         boards.first { NSMouseInRect(point, $0.panel.frame, false) }
     }
 
-    /// The keys a canvas answers while it has the keyboard: Escape cancels text editing or stops, ⌘Z undoes,
-    /// ⇧⌘Z redoes, Delete clears, 1 to 9 choose a tool (on the keypad too), [ / ] step line width, T clicks through.
+    /// The keys a canvas answers while it has the keyboard: Escape finishes the text being typed, keeping it as the
+    /// editor does, or stops; ⌘Z undoes, ⇧⌘Z redoes, Delete clears (⌘Delete too, the key that clears in Guides),
+    /// 1 to 9 choose a tool (on the keypad too), [ / ] step line width, T clicks through.
     func handle(_ event: NSEvent) -> Bool {
         // Forward Delete and the keypad's digits carry these flags of their own; they are not modifiers held down.
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting([.function, .numericPad, .capsLock])
@@ -413,11 +420,11 @@ public final class ScreenSketchController {
         switch (event.keyCode, flags) {
         case (53, []):
             if isEditingText {
-                for board in boards { board.view.cancelTextEditing() }
+                commitActiveText()
             } else {
                 stop()
             }
-        case (51, []), (117, []):
+        case (51, []), (117, []), (51, .command), (117, .command):
             clear()
         case (_, .command) where key == "z":
             undo()
@@ -452,7 +459,8 @@ public final class ScreenSketchController {
     }
 
     /// The toolbar alone in a window behind the desktop picture, for scripted renders that show nothing: `tool` in hand,
-    /// or none while clicking through, the ink at `colorIndex` chosen, and Undo lit when `canUndo`.
+    /// or none while clicking through, with the note under it, the ink at `colorIndex` chosen, and Undo lit when
+    /// `canUndo`.
     public static func debugToolbarWindow(dark: Bool, tool: Tool, colorIndex: Int, clicksThrough: Bool, canUndo: Bool) -> NSWindow {
         let controller = ScreenSketchController(defaults: UserDefaults(suiteName: "ohmyshot.sketch-render") ?? .standard)
         controller.tool = tool
@@ -480,10 +488,17 @@ public final class ScreenSketchController {
         // Kept for as long as the app runs: the bar holds its controller weakly.
         debugControllers.append(controller)
         window.orderFront(nil)
+        if clicksThrough {
+            let note = ScreenCanvasToolbarNote()
+            note.show(clickThroughNote, beside: window) { [weak window] in window?.frame.insetBy(dx: room, dy: room) ?? .zero }
+            note.debugLetIntoCaptures()
+            debugNotes.append(note)
+        }
         return window
     }
 
     private static var debugControllers: [ScreenSketchController] = []
+    private static var debugNotes: [ScreenCanvasToolbarNote] = []
     #endif
 }
 
@@ -856,7 +871,7 @@ final class SketchView: NSView, NSTextFieldDelegate {
             return true
         }
         if commandSelector == #selector(NSResponder.cancelOperation(_:)) {
-            cancelTextEditing()
+            commitTextEditing()
             return true
         }
         return false
@@ -983,8 +998,12 @@ final class SketchView: NSView, NSTextFieldDelegate {
 @MainActor
 final class SketchToolbar: NSPanel, ScreenCanvasToolbarFrameSource {
     private let bar: SketchToolbarView
+    private weak var controller: ScreenSketchController?
+    /// Under the capsule while Click Through is on: where clicks and keys go, and how to draw again.
+    let note = ScreenCanvasToolbarNote()
 
     init(controller: ScreenSketchController) {
+        self.controller = controller
         bar = SketchToolbarView(controller: controller)
         let size = bar.fittingSize
         let room = SketchToolbarView.shadowRoom
@@ -1049,10 +1068,27 @@ final class SketchToolbar: NSPanel, ScreenCanvasToolbarFrameSource {
 
     func refresh() {
         bar.refresh()
+        syncNote()
+    }
+
+    /// With Click Through on, the note says where clicks and keys go and how to draw again; the chips' hover tags
+    /// stand clear of it.
+    private func syncNote() {
+        if controller?.clicksThrough == true {
+            note.show(ScreenSketchController.clickThroughNote, beside: self) { [weak self] in self?.capsuleFrame ?? .zero }
+        } else {
+            note.hide()
+        }
+        bar.hoverTagGap = note.hoverTagGap
+    }
+
+    override func orderOut(_ sender: Any?) {
+        note.hide()
+        super.orderOut(sender)
     }
 
     func refreshAndResize() {
-        bar.refresh()
+        refresh()
         let room = SketchToolbarView.shadowRoom
         let target = CGSize(width: bar.fittingSize.width + room * 2, height: bar.fittingSize.height + room * 2)
         guard frame.size != target else { return }
@@ -1092,6 +1128,14 @@ final class SketchToolbarView: NSView {
     private var inkChips: [RailChip] = []
     private var actionChips: [Action: RailChip] = [:]
 
+    /// How far off their chips the hover tags stand: past the toolbar's note while it is up.
+    var hoverTagGap: CGFloat = 12 {
+        didSet {
+            guard hoverTagGap != oldValue else { return }
+            for chip in Array(toolChips.values) + inkChips + Array(actionChips.values) { chip.hoverTagGap = hoverTagGap }
+        }
+    }
+
     init(controller: ScreenSketchController) {
         self.controller = controller
         super.init(frame: .zero)
@@ -1129,8 +1173,7 @@ final class SketchToolbarView: NSView {
         let clear = String(localized: "Clear", bundle: .module)
         add(.clear, symbol: "trash", name: clear, help: "\(clear) (⌫)")
         addDivider()
-        let through = String(localized: "Click Through", bundle: .module)
-        add(.clickThrough, symbol: "cursorarrow.click.2", name: through, help: "\(through) (T)")
+        add(.clickThrough, symbol: "cursorarrow.click.2", name: String(localized: "Click Through", bundle: .module), help: ScreenCanvasToolbarNote.clickThroughHelp)
         actionChips[.clickThrough]?.setButtonType(.onOff)
         add(.capture, symbol: "camera", name: String(localized: "Capture", bundle: .module), help: String(localized: "Capture screen with drawings", bundle: .module))
         actionChips[.capture]?.isHidden = controller.onCapture == nil
@@ -1275,10 +1318,9 @@ final class SketchToolbarView: NSView {
             paint(throughChip, fills: fills, on: controller.clicksThrough)
             throughChip.layer?.borderWidth = controller.clicksThrough ? (contrast ? 2 : 1.5) : 0
             throughChip.layer?.borderColor = controller.clicksThrough ? accent : nil
-            let throughTitle = String(localized: "Click Through", bundle: .module)
             throughChip.toolTip = controller.clicksThrough
                 ? String(localized: "Click here to resume drawing", bundle: .module)
-                : "\(throughTitle) (T)"
+                : ScreenCanvasToolbarNote.clickThroughHelp
             throughChip.setAccessibilityValue(controller.clicksThrough ? String(localized: "On", bundle: .module) : String(localized: "Off", bundle: .module))
         }
         if let captureChip = actionChips[.capture] {

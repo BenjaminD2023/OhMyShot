@@ -4,13 +4,16 @@ import AVFoundation
 extension StudioWindowController {
     /// Window-level timeline shortcuts active whenever focus is not in a text field, so clicking transport
     /// or inspector controls never breaks arrow seeking, Option-arrow edit navigation, J/K/L shuttle,
-    /// comma/period frame stepping, Command zoom, or I/O marking. Delete belongs only to the focused editing surface.
+    /// comma/period frame stepping, Command zoom, or I/O marking. Delete is the focused editing surface's; only with
+    /// nothing holding the keys does it remove what is chosen on the timeline, so an inspector control keeps its own.
     func handleKeyDown(_ event: NSEvent) -> Bool {
         guard let window, window.attachedSheet == nil else { return false }
         if model.progress != nil { return handleProgressKey(event) }
         guard !(window.firstResponder is NSText) else { return false }
         let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
-        if modifiers.contains(.command) { return handleZoomKey(event, modifiers: modifiers) }
+        if modifiers.contains(.command) {
+            return nudgeRedactionStart(event, modifiers: modifiers) || handleZoomKey(event, modifiers: modifiers)
+        }
         guard !modifiers.contains(.control) else { return false }
 
         switch event.keyCode {
@@ -20,9 +23,25 @@ extension StudioWindowController {
             guard modifiers.isEmpty, studio.selection != .none else { return false }
             if !event.isARepeat { studio.selection = .none }
             return true
+        case 51, 117:
+            guard modifiers.isEmpty, window.firstResponder === window, studio.selection != .none else { return false }
+            if !event.isARepeat { studio.deleteSelection() }
+            return true
         default:
             return handleTransportKey(event, modifiers: modifiers)
         }
+    }
+
+    /// ⌘← and ⌘→ move the start of the redaction whose segment has the keys by a frame. Control, which the segment
+    /// takes too, is the system's for changing Spaces unless that is turned off, so it seldom arrives.
+    private func nudgeRedactionStart(_ event: NSEvent, modifiers: NSEvent.ModifierFlags) -> Bool {
+        guard modifiers == .command, event.keyCode == 123 || event.keyCode == 124, model.redactionSegmentFocused,
+              let mask = studio.project.redactions.first(where: { $0.id == studio.selectedRedaction }) else { return false }
+        let frame = 1 / Double(studio.project.resolvedFramesPerSecond)
+        studio.updateRedaction(StudioRedactionLane.edited(
+            mask, edge: .start, shift: event.keyCode == 123 ? -frame : frame, duration: studio.duration
+        ))
+        return true
     }
 
     private func handleProgressKey(_ event: NSEvent) -> Bool {

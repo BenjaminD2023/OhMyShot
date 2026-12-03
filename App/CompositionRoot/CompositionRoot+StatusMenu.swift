@@ -49,7 +49,7 @@ extension CompositionRoot {
             },
             .init(
                 title: String(localized: "Scrolling Capture"),
-                systemImage: "scroll",
+                systemImage: "arrow.up.and.down.text.horizontal",
                 shortcut: .scrollingCapture,
                 currentTitle: { [weak self] in self?.scrolling.menuTitle ?? String(localized: "Scrolling Capture") },
                 isActiveStatus: { [weak self] in self?.scrolling.isCapturing == true }
@@ -103,7 +103,8 @@ extension CompositionRoot {
             .init(title: String(localized: "Measure"), systemImage: "ruler", shortcut: .measure) { [weak self] in self?.handle(.measure, from: .menu) },
             .init(
                 title: String(localized: "Draw on Screen"),
-                systemImage: "pencil.and.scribble",
+                // Its own symbol: `pencil.and.scribble` is Annotate's everywhere, and Annotate Area is a tile beside this one.
+                systemImage: "hand.draw",
                 shortcut: .drawOnScreen,
                 currentTitle: { [weak self] in
                     self?.sketch.isActive == true ? String(localized: "Stop Drawing on Screen") : String(localized: "Draw on Screen")

@@ -593,13 +593,15 @@ final class GuidesCanvasView: NSView {
         let point = convert(event.locationInWindow, from: nil)
         pointer = point
         let menu = NSMenu()
+        // What a locked guide cannot do stays dimmed: the menu would otherwise light every item that has a target.
+        menu.autoenablesItems = false
         if let hit = ScreenGuidesGeometry.hitTest(at: point, guides: guides) {
             controller.selectGuide(hit.id, on: display)
             menu.addItem(makeMenuItem(String(localized: "Flip Orientation", bundle: .module), action: #selector(contextFlipGuide(_:)), representedObject: hit.id, enabled: !hit.isLocked))
             let lockTitle = hit.isLocked ? String(localized: "Unlock Guide", bundle: .module) : String(localized: "Lock Guide", bundle: .module)
             menu.addItem(makeMenuItem(lockTitle, action: #selector(contextToggleLockGuide(_:)), representedObject: hit.id))
             menu.addItem(makeMenuItem(String(localized: "Set Exact Position…", bundle: .module), action: #selector(contextSetExactPosition(_:)), representedObject: hit.id, enabled: !hit.isLocked))
-            menu.addItem(makeMenuItem(String(localized: "Duplicate", bundle: .module), action: #selector(contextDuplicateGuide(_:)), representedObject: hit.id))
+            menu.addItem(makeMenuItem(String(localized: "Duplicate", bundle: .module), action: #selector(contextDuplicateGuide(_:)), representedObject: hit.id, key: "d", modifiers: .command))
             menu.addItem(.separator())
 
             let styleMenu = NSMenu()
@@ -617,7 +619,8 @@ final class GuidesCanvasView: NSView {
             menu.addItem(styleParent)
 
             menu.addItem(.separator())
-            menu.addItem(makeMenuItem(String(localized: "Delete Guide", bundle: .module), action: #selector(contextDeleteGuide(_:)), representedObject: hit.id))
+            // A locked guide stays, as the Delete key leaves it.
+            menu.addItem(makeMenuItem(String(localized: "Delete Guide", bundle: .module), action: #selector(contextDeleteGuide(_:)), representedObject: hit.id, enabled: !hit.isLocked, key: "\u{8}"))
         } else {
             menu.addItem(makeMenuItem(String(localized: "Add Horizontal Guide Here", bundle: .module), action: #selector(contextAddHorizontal(_:)), representedObject: NSValue(point: point)))
             menu.addItem(makeMenuItem(String(localized: "Add Vertical Guide Here", bundle: .module), action: #selector(contextAddVertical(_:)), representedObject: NSValue(point: point)))
@@ -626,23 +629,29 @@ final class GuidesCanvasView: NSView {
             menu.addItem(makeMenuItem(String(localized: "Add Center Guides", bundle: .module), action: #selector(contextAddCenterGuides(_:))))
             menu.addItem(makeMenuItem(String(localized: "Add Rule of Thirds", bundle: .module), action: #selector(contextAddRuleOfThirds(_:))))
             menu.addItem(.separator())
-            let layoutItem = makeMenuItem(String(localized: "Show Layout Overlay", bundle: .module), action: #selector(contextToggleLayout(_:)))
+            let layoutItem = makeMenuItem(String(localized: "Show Layout Overlay", bundle: .module), action: #selector(contextToggleLayout(_:)), key: "g")
             layoutItem.state = controller.layout.isEnabled ? .on : .off
             menu.addItem(layoutItem)
-            let labelsItem = makeMenuItem(String(localized: "Show Labels & Spacing", bundle: .module), action: #selector(contextToggleLabels(_:)))
+            let labelsItem = makeMenuItem(String(localized: "Show Labels & Spacing", bundle: .module), action: #selector(contextToggleLabels(_:)), key: "l")
             labelsItem.state = controller.showsLabels ? .on : .off
             menu.addItem(labelsItem)
-            menu.addItem(makeMenuItem(String(localized: "Click Through", bundle: .module), action: #selector(contextToggleClickThrough(_:))))
+            menu.addItem(makeMenuItem(String(localized: "Click Through", bundle: .module), action: #selector(contextToggleClickThrough(_:)), key: "t"))
             if controller.hasGuides {
                 menu.addItem(.separator())
-                menu.addItem(makeMenuItem(String(localized: "Clear All Guides", bundle: .module), action: #selector(contextClearAll(_:))))
+                // Named as the toolbar names it, with its key.
+                menu.addItem(makeMenuItem(String(localized: "Clear Guides", bundle: .module), action: #selector(contextClearAll(_:)), key: "\u{8}", modifiers: .command))
             }
         }
         return menu
     }
 
-    private func makeMenuItem(_ title: String, action: Selector, representedObject: Any? = nil, enabled: Bool = true) -> NSMenuItem {
-        let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
+    /// `key` is the key the canvas answers for the same thing, shown beside the title as the toolbar's tags show it.
+    private func makeMenuItem(
+        _ title: String, action: Selector, representedObject: Any? = nil, enabled: Bool = true, key: String = "",
+        modifiers: NSEvent.ModifierFlags = []
+    ) -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
+        item.keyEquivalentModifierMask = modifiers
         item.target = self
         item.representedObject = representedObject
         item.isEnabled = enabled

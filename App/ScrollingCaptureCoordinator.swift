@@ -469,7 +469,8 @@ final class ScrollingCaptureCoordinator {
     private func failed(_ error: any Error) {
         Log.capture.error("Scrolling capture couldn't start: \(String(describing: error), privacy: .public)")
         NSSound.beep()
-        VoiceOver.announce(String(localized: "The scrolling capture couldn’t start."))
+        // Said by the pointer, which VoiceOver hears read.
+        notice.show(String(localized: "The scrolling capture couldn’t start."), near: NSEvent.mouseLocation, duration: .milliseconds(2500))
     }
 
     private func makePanel() -> ScrollingPanel {

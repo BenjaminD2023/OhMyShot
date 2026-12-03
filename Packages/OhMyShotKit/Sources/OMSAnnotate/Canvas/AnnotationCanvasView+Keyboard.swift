@@ -56,6 +56,9 @@ extension AnnotationCanvasView {
             session.leavePictureMode()
         } else if !session.selection.isEmpty {
             session.select([])
+        } else if !isInPlace, session.tool != .select {
+            // In place, the view around the canvas puts the tool down in its own order (InPlaceAnnotationView.keyDown).
+            session.putToolDownToSelect()
         } else {
             return false
         }

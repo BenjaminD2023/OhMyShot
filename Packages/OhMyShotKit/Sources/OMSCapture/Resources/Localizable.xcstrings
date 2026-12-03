@@ -1,6 +1,40 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "%@ · ? Keys · Esc Cancel" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ · ?: teclas · Esc: cancelar"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ · ? Touches · Échap Annuler"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ · ?でキー一覧 · escでキャンセル"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ · ? 查看按键 · Esc 取消"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ · ? 查看按鍵 · Esc 取消"
+          }
+        }
+      }
+    },
     "%@ · Finding edges…" : {
       "localizations" : {
         "es" : {
@@ -185,34 +219,94 @@
     },
     "%lld seconds remaining" : {
       "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld second remaining"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld seconds remaining"
+                }
+              }
+            }
+          }
+        },
         "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld segundos restantes"
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld segundo restante"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld segundos restantes"
+                }
+              }
+            }
           }
         },
         "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld secondes restantes"
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld seconde restante"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld secondes restantes"
+                }
+              }
+            }
           }
         },
         "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "残り%lld秒"
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "残り%lld秒"
+                }
+              }
+            }
           }
         },
         "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "剩余 %lld 秒"
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "剩余 %lld 秒"
+                }
+              }
+            }
           }
         },
         "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "剩餘 %lld 秒"
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "剩餘 %lld 秒"
+                }
+              }
+            }
           }
         }
       }
@@ -529,6 +623,40 @@
         }
       }
     },
+    "Annotate Area" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anotar área"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Annoter une zone"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "範囲に注釈を付ける"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "标注区域"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "標註區域"
+          }
+        }
+      }
+    },
     "Annotate the area (Return)" : {
       "localizations" : {
         "es" : {
@@ -552,13 +680,47 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "标注该区域（返回）"
+            "value" : "标注该区域（Return）"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "標註區域（Return）"
+          }
+        }
+      }
+    },
+    "Annotate this whole screen" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anotar toda esta pantalla"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Annoter tout cet écran"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この画面全体に注釈を付ける"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "标注整个屏幕"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "標註整個螢幕"
           }
         }
       }
@@ -722,7 +884,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "仅选区域。按空格键或点击“自动”返回自动选择。"
+            "value" : "仅选区域。按空格键或点按“自动”返回自动选择。"
           }
         },
         "zh-Hant" : {
@@ -790,7 +952,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "长宽比"
+            "value" : "宽高比"
           }
         },
         "zh-Hant" : {
@@ -1608,7 +1770,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "截图"
+            "value" : "截取"
           }
         },
         "zh-Hant" : {
@@ -1755,70 +1917,70 @@
         }
       }
     },
-    "Capture and copy (Command-C)" : {
+    "Capture and copy (⌘C)" : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Capturar y copiar (Comando + C)"
+            "value" : "Capturar y copiar (⌘C)"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Capturer et copier (Commande-C)"
+            "value" : "Capturer et copier (⌘C)"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "キャプチャしてコピー（command + C）"
+            "value" : "キャプチャしてコピー（⌘C）"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "截图并拷贝（Command-C）"
+            "value" : "截图并拷贝（⌘C）"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "擷取並拷貝（Command-C）"
+            "value" : "擷取並拷貝（⌘C）"
           }
         }
       }
     },
-    "Capture and copy the area (Return or Command-C)" : {
+    "Capture and copy the area (Return or ⌘C)" : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Capturar y copiar el área (Retorno o Comando-C)"
+            "value" : "Capturar y copiar el área (Retorno o ⌘C)"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Capturer et copier la zone (Retour ou Commande-C)"
+            "value" : "Capturer et copier la zone (Retour ou ⌘C)"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "範囲をキャプチャしてコピー（return または command-C）"
+            "value" : "範囲をキャプチャしてコピー（return または ⌘C）"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "截取并拷贝该区域（返回键或 Command-C）"
+            "value" : "截取并拷贝该区域（Return 或 ⌘C）"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "擷取並拷貝區域（Return 或 Command-C）"
+            "value" : "擷取並拷貝區域（Return 或 ⌘C）"
           }
         }
       }
@@ -1857,36 +2019,36 @@
         }
       }
     },
-    "Capture and save to the export folder (Command-S)" : {
+    "Capture and save to the export folder (⌘S)" : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Capturar y guardar en la carpeta de exportación (Comando + S)"
+            "value" : "Capturar y guardar en la carpeta de exportación (⌘S)"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Capturer et enregistrer dans le dossier d’exportation (Commande-S)"
+            "value" : "Capturer et enregistrer dans le dossier d’exportation (⌘S)"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "キャプチャして書き出しフォルダに保存（command + S）"
+            "value" : "キャプチャして書き出しフォルダに保存（⌘S）"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "截图并存储到导出文件夹（Command-S）"
+            "value" : "截图并存储到导出文件夹（⌘S）"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "擷取並儲存到輸出檔案夾（Command-S）"
+            "value" : "擷取並儲存到輸出檔案夾（⌘S）"
           }
         }
       }
@@ -2050,7 +2212,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "截取该区域（返回）"
+            "value" : "截取该区域（Return）"
           }
         },
         "zh-Hant" : {
@@ -2402,6 +2564,40 @@
         }
       }
     },
+    "Click a window to annotate it (Space)" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Haz clic en una ventana para anotarla (Espacio)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cliquer sur une fenêtre pour l’annoter (Espace)"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ウインドウをクリックして注釈を付ける（スペース）"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "点按一个窗口以标注（空格键）"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按一下視窗以標註（空白鍵）"
+          }
+        }
+      }
+    },
     "Click a window to capture it (Space)" : {
       "localizations" : {
         "es" : {
@@ -2529,7 +2725,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "点按一个窗口以选择它，或按下 Tab 键在窗口之间切换，再按下返回键选择。按下空格键改为拖移选择区域。按下 Esc 键取消。"
+            "value" : "点按一个窗口以选择它，或按下 Tab 键在窗口之间切换，再按下 Return 键选择。按下空格键改为拖移选择区域。按下 Esc 键取消。"
           }
         },
         "zh-Hant" : {
@@ -2631,7 +2827,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "点按或按下返回键以拷贝十字准线下的颜色。方向键可将其移动一个像素。"
+            "value" : "点按或按下 Return 键以拷贝十字准线下的颜色。方向键可将其移动一个像素。"
           }
         },
         "zh-Hant" : {
@@ -2665,7 +2861,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "点按或按下返回键以拷贝十字准线下的颜色；按住 Option 键可查看所有表示法。按 Tab 键切换表示法。方向键可将十字准线移动一个像素，按住 Shift 键则移动十个像素。按下 Esc 键取消。"
+            "value" : "点按或按下 Return 键以拷贝十字准线下的颜色；按住 Option 键可查看所有表示法。按 Tab 键切换表示法。方向键可将十字准线移动一个像素，按住 Shift 键则移动十个像素。按下 Esc 键取消。"
           }
         },
         "zh-Hant" : {
@@ -2700,7 +2896,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "点按或按下返回键以拷贝十字准线下的颜色；按住 Option 键可查看所有表示法。方向键可将十字准线移动一个像素，按住 Shift 键则移动十个像素。按下 Esc 键取消。"
+            "value" : "点按或按下 Return 键以拷贝十字准线下的颜色；按住 Option 键可查看所有表示法。方向键可将十字准线移动一个像素，按住 Shift 键则移动十个像素。按下 Esc 键取消。"
           }
         },
         "zh-Hant" : {
@@ -3431,6 +3627,40 @@
         }
       }
     },
+    "Drag to annotate an area" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arrastra para anotar un área"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Faites glisser pour annoter une zone"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ドラッグして範囲に注釈を付ける"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "拖移以标注区域"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "拖移以標註區域"
+          }
+        }
+      }
+    },
     "Drag to capture an area" : {
       "localizations" : {
         "es" : {
@@ -3567,6 +3797,40 @@
         }
       }
     },
+    "Drag to record an area" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arrastra para grabar un área"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Faites glisser pour enregistrer une zone"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ドラッグして範囲を収録"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "拖移以录制区域"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "拖移以錄製區域"
+          }
+        }
+      }
+    },
     "Drag to select an area. In Auto, you can also click a window. Press W to choose a window, F to capture the whole screen, O to copy text, S for a scrolling capture, R to record, or M to measure. Press Escape to cancel." : {
       "localizations" : {
         "es" : {
@@ -3584,19 +3848,19 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ドラッグして範囲を選択します。「自動」ではウインドウもクリックできます。W でウインドウを選択、F で全画面を撮影、O でテキストをコピー、S でスクロール撮影、R で録画、M で計測します。Esc でキャンセルします。"
+            "value" : "ドラッグして範囲を選択します。「自動」ではウインドウもクリックできます。W でウインドウを選択、F で画面全体をキャプチャ、O でテキストをコピー、S でスクロールキャプチャ、R で収録、M で計測します。Esc でキャンセルします。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "拖动以选择区域。在“自动”模式下也可点击窗口。按 W 选择窗口，按 F 截取整个屏幕，按 O 复制文本，按 S 滚动截图，按 R 录制，按 M 测量。按 Esc 取消。"
+            "value" : "拖移以选择区域。在“自动”模式下也可点按窗口。按 W 选择窗口，按 F 截取整个屏幕，按 O 拷贝文字，按 S 滚动截图，按 R 录制，按 M 测量。按 Esc 取消。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "拖曳以選取區域。在「自動」模式下也可點按視窗。按 W 選擇視窗，按 F 擷取整個螢幕，按 O 拷貝文字，按 S 捲動截圖，按 R 錄製，按 M 測量。按 Esc 取消。"
+            "value" : "拖移以選取區域。在「自動」模式下也可點按視窗。按 W 選擇視窗，按 F 擷取整個螢幕，按 O 拷貝文字，按 S 捲動截圖，按 R 錄製，按 M 測量。按 Esc 取消。"
           }
         }
       }
@@ -4725,6 +4989,40 @@
         }
       }
     },
+    "No last area to bring back yet." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aún no hay una última área que recuperar."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucune dernière zone à rappeler pour l’instant."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "呼び戻せる前回の範囲はまだありません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "还没有可找回的上次区域。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "還沒有可找回的上次區域。"
+          }
+        }
+      }
+    },
     "No matching apps or windows." : {
       "localizations" : {
         "es" : {
@@ -4789,6 +5087,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "找不到麥克風"
+          }
+        }
+      }
+    },
+    "No upload destination is set up. Add one in Settings › Sharing." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No hay ningún destino de subida configurado. Añade uno en Ajustes › Compartir."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucune destination de téléversement n’est configurée. Ajoutez-en une dans Réglages › Partage."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アップロード先が設定されていません。「設定」›「共有」で追加してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "尚未设置上传目标。请在“设置 › 共享”中添加一个。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "尚未設定上傳目的地。請在「設定」›「分享」中加入一個。"
           }
         }
       }
@@ -4952,13 +5284,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "按 Option-Return 保持所画选框不变；再次按 Return 复制测量结果并关闭。"
+            "value" : "按 Option-Return 保持所画选框不变；再次按 Return 拷贝测量结果并关闭。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "按 Option-Return 保持所繪框線不變；再次按 Return 複製測量結果並關閉。"
+            "value" : "按 Option-Return 保持所繪框線不變；再次按 Return 拷貝測量結果並關閉。"
           }
         }
       }
@@ -5190,7 +5522,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "指向某个对象进行测量，或拖出一个框将其围住。Command-C 拷贝测量结果，返回键拷贝并关闭，F 键截取带有测量结果的屏幕，Tab 键在点和像素之间切换。T 键循环切换边缘容差，加号和减号键调整容差。方向键可移动一个像素。按下 Esc 键取消。"
+            "value" : "指向某个对象进行测量，或拖出一个框将其围住。Command-C 拷贝测量结果，Return 键拷贝并关闭，F 键截取带有测量结果的屏幕，Tab 键在点和像素之间切换。T 键循环切换边缘容差，加号和减号键调整容差。方向键可移动一个像素。按下 Esc 键取消。"
           }
         },
         "zh-Hant" : {
@@ -5225,7 +5557,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "指向某个对象进行测量，或拖出一个框将其围住。Command-C 拷贝测量结果，返回键拷贝并关闭，Tab 键在点和像素之间切换。方向键可移动一个像素。按下 Esc 键取消。"
+            "value" : "指向某个对象进行测量，或拖出一个框将其围住。Command-C 拷贝测量结果，Return 键拷贝并关闭，Tab 键在点和像素之间切换。方向键可移动一个像素。按下 Esc 键取消。"
           }
         },
         "zh-Hant" : {
@@ -5361,7 +5693,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "按下返回键标注该区域。方向键移动区域；按住 Option 键则调整其大小。Tab 键跳到以像素为单位的宽度和高度，以便输入；长宽比按钮可保持形状。按下 Esc 键取消。"
+            "value" : "按下 Return 键标注该区域。方向键移动区域；按住 Option 键则调整其大小。Tab 键跳到以像素为单位的宽度和高度，以便输入；宽高比按钮可保持形状。按下 Esc 键取消。"
           }
         },
         "zh-Hant" : {
@@ -5395,7 +5727,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "按下返回键截取该区域，Command-C 拷贝，Command-S 存储。E 标注，P 贴图，O 拷贝其中文字，S 开始滚动截图，R 录制，F 截取整个屏幕。按 Delete 清除区域，或按 W、空格键选择窗口。方向键移动区域；按住 Option 键则调整其大小。Tab 键跳到以像素为单位的宽度和高度，以便输入。按下 Esc 键取消。"
+            "value" : "按下 Return 键截取该区域，Command-C 拷贝，Command-S 存储。E 标注，P 贴图，O 拷贝其中文字，S 开始滚动截图，R 录制，F 截取整个屏幕。按 Delete 清除区域，或按 W、空格键选择窗口。方向键移动区域；按住 Option 键则调整其大小。Tab 键跳到以像素为单位的宽度和高度，以便输入。按下 Esc 键取消。"
           }
         },
         "zh-Hant" : {
@@ -5430,7 +5762,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "按下返回键截取该区域，Command-C 拷贝，Command-S 存储。E 标注，P 贴图，O 拷贝其中文字，S 开始滚动截图，R 录制，F 截取整个屏幕。方向键移动区域；按住 Option 键则调整其大小。Tab 键跳到以像素为单位的宽度和高度，以便输入。按下 Esc 键取消。"
+            "value" : "按下 Return 键截取该区域，Command-C 拷贝，Command-S 存储。E 标注，P 贴图，O 拷贝其中文字，S 开始滚动截图，R 录制，F 截取整个屏幕。方向键移动区域；按住 Option 键则调整其大小。Tab 键跳到以像素为单位的宽度和高度，以便输入。按下 Esc 键取消。"
           }
         },
         "zh-Hant" : {
@@ -5464,7 +5796,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "按下返回键截取该区域，Command-C 拷贝，Command-S 存储。E 标注，P 贴图，U 上传，O 拷贝其中文字，S 开始滚动截图，R 录制，F 截取整个屏幕。按 Delete 清除区域，或按 W、空格键选择窗口。方向键移动区域；按住 Option 键则调整其大小。Tab 键跳到以像素为单位的宽度和高度，以便输入。按下 Esc 键取消。"
+            "value" : "按下 Return 键截取该区域，Command-C 拷贝，Command-S 存储。E 标注，P 贴图，U 上传，O 拷贝其中文字，S 开始滚动截图，R 录制，F 截取整个屏幕。按 Delete 清除区域，或按 W、空格键选择窗口。方向键移动区域；按住 Option 键则调整其大小。Tab 键跳到以像素为单位的宽度和高度，以便输入。按下 Esc 键取消。"
           }
         },
         "zh-Hant" : {
@@ -5499,7 +5831,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "按下返回键截取该区域，Command-C 拷贝，Command-S 存储。E 标注，P 贴图，U 上传，O 拷贝其中文字，S 开始滚动截图，R 录制，F 截取整个屏幕。方向键移动区域；按住 Option 键则调整其大小。Tab 键跳到以像素为单位的宽度和高度，以便输入。按下 Esc 键取消。"
+            "value" : "按下 Return 键截取该区域，Command-C 拷贝，Command-S 存储。E 标注，P 贴图，U 上传，O 拷贝其中文字，S 开始滚动截图，R 录制，F 截取整个屏幕。方向键移动区域；按住 Option 键则调整其大小。Tab 键跳到以像素为单位的宽度和高度，以便输入。按下 Esc 键取消。"
           }
         },
         "zh-Hant" : {
@@ -5533,7 +5865,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "按下返回键截取该区域。方向键移动区域；按住 Option 键则调整其大小。Tab 键跳到以像素为单位的宽度和高度，以便输入；长宽比按钮可保持形状。按下 Esc 键取消。"
+            "value" : "按下 Return 键截取该区域。方向键移动区域；按住 Option 键则调整其大小。Tab 键跳到以像素为单位的宽度和高度，以便输入；宽高比按钮可保持形状。按下 Esc 键取消。"
           }
         },
         "zh-Hant" : {
@@ -5567,7 +5899,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "按下返回键开始录制，或按下 Esc 键取消。"
+            "value" : "按下 Return 键开始录制，或按下 Esc 键取消。"
           }
         },
         "zh-Hant" : {
@@ -5601,7 +5933,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "按下返回键开始录制。方向键移动区域；按住 Option 键则调整其大小。Tab 键可编辑以像素为单位的大小。按下 Esc 键取消。"
+            "value" : "按下 Return 键开始录制。方向键移动区域；按住 Option 键则调整其大小。Tab 键可编辑以像素为单位的大小。按下 Esc 键取消。"
           }
         },
         "zh-Hant" : {
@@ -5636,7 +5968,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "按下返回键开始，然后滚动区域下方的内容。按下 Esc 键取消。"
+            "value" : "按下 Return 键开始，然后滚动区域下方的内容。按下 Esc 键取消。"
           }
         },
         "zh-Hant" : {
@@ -5670,7 +6002,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "按下返回键开始，然后滚动区域下方的内容。方向键移动区域；按住 Option 键则调整其大小。Tab 键跳到以像素为单位的宽度和高度。按下 Esc 键取消。"
+            "value" : "按下 Return 键开始，然后滚动区域下方的内容。方向键移动区域；按住 Option 键则调整其大小。Tab 键跳到以像素为单位的宽度和高度。按下 Esc 键取消。"
           }
         },
         "zh-Hant" : {
@@ -5745,6 +6077,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "錄製"
+          }
+        }
+      }
+    },
+    "Record Screen" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grabar pantalla"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enregistrer l’écran"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "画面を収録"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "录制屏幕"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "錄製螢幕"
           }
         }
       }
@@ -5915,6 +6281,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "錄製區域（R）"
+          }
+        }
+      }
+    },
+    "Record this whole screen" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grabar toda esta pantalla"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enregistrer tout cet écran"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この画面全体を収録"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "录制整个屏幕"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "錄製整個螢幕"
           }
         }
       }
@@ -6792,13 +7192,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在屏幕上选择窗口 (W)"
+            "value" : "在屏幕上选择窗口（W）"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在螢幕上選擇視窗 (W)"
+            "value" : "在螢幕上選擇視窗（W）"
           }
         }
       }
@@ -7371,7 +7771,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "开始录制（返回）"
+            "value" : "开始录制（Return）"
           }
         },
         "zh-Hant" : {
@@ -7439,7 +7839,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "开始，然后滚动区域下方的内容（返回）"
+            "value" : "开始，然后滚动区域下方的内容（Return）"
           }
         },
         "zh-Hant" : {
@@ -7985,7 +8385,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "重试"
+            "value" : "再试一次"
           }
         },
         "zh-Hant" : {

@@ -342,4 +342,17 @@ struct CaptureLauncherTests {
         #expect(pausedTitles.contains(String(localized: "Resume", bundle: .module)))
         #expect(pausedTitles.contains(String(localized: "Unmute Microphone", bundle: .module)))
     }
+
+    @Test func recordingMenuOffersTheCamerasWayBackWhileItFillsTheRecording() {
+        let controller = StatusItemController(captureEntries: [], openSettings: {}, editShortcut: { _ in }, quit: {})
+        var toggles = 0
+        let titles = { (fills: Bool) in
+            controller.makeRecordingMenu(
+                actions: .init(toggleCameraFill: { toggles += 1 }, cameraFills: fills, stop: {}), paused: false
+            ).items.filter { !$0.isSeparatorItem }.map(\.title)
+        }
+        #expect(titles(true) == [String(localized: "Show Camera in a Bubble", bundle: .module), String(localized: "Stop Recording", bundle: .module)])
+        #expect(titles(false).first == String(localized: "Fill the Recording with the Camera", bundle: .module))
+        #expect(controller.makeRecordingMenu(actions: .init(stop: {}), paused: false).items.count == 1)
+    }
 }

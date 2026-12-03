@@ -377,7 +377,7 @@ private struct OnboardingView: View {
                 .padding(.bottom, 24)
             MenuBarPreview(entries: model.menuEntries)
                 .padding(.bottom, 12)
-            footnote("OhMyShot lives in the menu bar, not the Dock. Click its icon to capture, or open the app from Finder or Spotlight for Settings.")
+            footnote("OhMyShot lives in the menu bar, not the Dock. Click its icon to capture or to open Settings.")
         }
     }
 
@@ -387,7 +387,7 @@ private struct OnboardingView: View {
                 .animation(reduceMotion ? nil : .snappy(duration: Theme.Motion.slide), value: model.isGranted)
                 .padding(.bottom, 20)
             if model.isGranted {
-                heading("Screen Recording Is On", message: "You’re ready to capture your screen.")
+                heading("Screen Recording is on", message: "You’re ready to capture your screen.")
                     .padding(.bottom, 20)
                 if model.askedInThisSession {
                     aside("If captures come out blank, relaunch once.", action: "Relaunch", perform: relaunch)

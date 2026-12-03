@@ -15,6 +15,8 @@ import OMSDesign
 /// Flipped: points from the display's top-left corner, as the frame's drawing expects.
 class AreaSetupView<Bar: NSView>: NSView {
     var onCancel: (() -> Void)?
+    /// What a key could not do, for the app to say by the pointer.
+    var onNotice: ((String) -> Void)?
 
     private(set) var display: DisplayInfo
     let chrome = SelectionChromeView()
@@ -225,7 +227,9 @@ class AreaSetupView<Bar: NSView>: NSView {
               held.width <= framed.width, held.height <= framed.height, setArea(held),
               let fitted = adjustableArea, fitted != drawn else {
             NSSound.beep()
-            VoiceOver.announce(String(localized: "No edges to fit to inside the area", bundle: .module), from: self, priority: .medium)
+            let message = String(localized: "No edges to fit to inside the area", bundle: .module)
+            // The notice is read to VoiceOver as it shows; without one, the words are still heard.
+            if let onNotice { onNotice(message) } else { VoiceOver.announce(message, from: self, priority: .medium) }
             return
         }
         fit = (drawn, fitted)

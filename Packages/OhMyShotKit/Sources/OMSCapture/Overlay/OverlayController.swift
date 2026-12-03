@@ -334,6 +334,9 @@ public final class OverlayController {
     private var deferredCapture: AllInOneChoice?
     /// An error from an interactive window capture; selecting or confirming the window again lets the user retry.
     public var onWindowSnapshotError: ((CGRect) -> Void)?
+    /// What a key could not do (no last area to bring back, no edges to fit to, no upload destination), for the app
+    /// to say by the pointer: a beep alone says nothing to someone who can see.
+    public var onNotice: ((String) -> Void)?
     /// The display whose panel currently holds keyboard focus.
     private(set) var keyDisplayID: CGDirectDisplayID?
     /// False in unit tests so panels never order onto screen or alter the real cursor/activation.
@@ -2028,6 +2031,7 @@ public final class OverlayController {
                                 setup.adjustableArea.map { min($0.width, $0.height) } ?? AreaFrame.smallest)
         setup.frame = entry.view.bounds
         setup.onCancel = { [weak self] in self?.cancel() }
+        setup.onNotice = { [weak self] text in self?.onNotice?(text) }
         entry.view.addSubview(setup)
         entry.panel.makeFirstResponder(setup)
         self.setup = setup
@@ -3276,9 +3280,13 @@ extension OverlayController: OverlayViewDelegate {
     }
 
     func overlayViewDidRequestLastArea(_ view: OverlayView) {
-        guard isActive, hasInput, drag == nil, purpose.recallsLastArea, !isAnnotating,
-              let rect = lastArea, let display = startDisplay(of: rect) else {
+        guard isActive, hasInput, drag == nil, purpose.recallsLastArea, !isAnnotating else {
             NSSound.beep()
+            return
+        }
+        guard let rect = lastArea, let display = startDisplay(of: rect) else {
+            NSSound.beep()
+            onNotice?(String(localized: "No last area to bring back yet.", bundle: .module))
             return
         }
         switch purpose {

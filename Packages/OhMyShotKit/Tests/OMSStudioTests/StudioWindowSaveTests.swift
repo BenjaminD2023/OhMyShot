@@ -102,6 +102,23 @@ struct StudioWindowSaveTests {
         try await doc.flushSave()
     }
 
+    @Test func deleteWithNothingHoldingTheKeysRemovesWhatIsChosenOnTheTimeline() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let (editor, doc) = window(folder: folder) { _ in nil }
+        defer { doc.markExported(); editor.window?.close(); doc.releasePreview() }
+        let id = try #require(doc.addRedaction(at: 0))
+        let window = try #require(editor.window)
+        #expect(window.makeFirstResponder(nil) && doc.selectedRedaction == id)
+        let event = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 1,
+                                                  windowNumber: window.windowNumber, context: nil, characters: "\u{7f}",
+                                                  charactersIgnoringModifiers: "\u{7f}", isARepeat: false, keyCode: 51))
+        window.sendEvent(event)
+        #expect(doc.project.redactions.isEmpty && doc.selectedRedaction == nil)
+        try await doc.flushSave()
+    }
+
     @Test func saveAndSaveAsReportOnlyCompletedExports() async throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: "StudioWindowSaveTests-\(UUID())")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

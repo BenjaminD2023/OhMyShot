@@ -32,7 +32,7 @@ final class CompositionRoot {
     /// Saves, copies, and hands over captures in the format Settings choose.
     lazy var files = ScreenshotFiles(settings: settings, history: history, captureProfile: { [weak self] in self?.outputProfile(for: $0) })
     /// Says by the pointer why a copy could not be saved, where no card can say it.
-    let failureNotice = CopiedHUD()
+    let failureNotice = CopiedHUD(minimumHold: .milliseconds(2500))
     lazy var captures = CaptureCoordinator(settings: settings, displays: displays, capturer: capturer, overlay: overlay, history: history, files: files)
     lazy var quickAccess = QuickAccessController(actions: makeQuickAccessActions(), history: history)
     /// Uploads to the user's own storage; idle unless one is in flight.
@@ -396,6 +396,8 @@ final class CompositionRoot {
         overlay.captureLoupeStyle = settings.captureLoupeStyle
         overlay.captureLoupeSize = settings.captureLoupeSize
         overlay.onDidEnd = { [weak self] in self?.clearActiveOverlayShortcut() }
+        // What a key in the overlay could not do, said by the pointer.
+        overlay.onNotice = { [weak self] text in self?.failureNotice.show(text, near: NSEvent.mouseLocation) }
     }
 
     private func configureReplay() {
@@ -561,6 +563,9 @@ final class CompositionRoot {
         recordings.copiedToClipboard = { [weak self] id in self?.retention.recordingCopied(id) }
         // A recording copied from its card, History, or its window goes to the clipboard as a reference to its file too.
         files.recordingCopied = { [weak self] id in self?.retention.recordingCopied(id) }
+        files.copyFailed = { [weak self] in
+            self?.failureNotice.show(String(localized: "Couldn’t copy the picture. The clipboard is unchanged."), near: NSEvent.mouseLocation)
+        }
         // A recording's window holds the recording while it is open, and lets go of it when it closes.
         recordings.windowOpened = { [weak self] id in self?.quickAccess.setEditing(true, for: id) }
         recordings.windowClosed = { [weak self] id in
@@ -597,6 +602,9 @@ final class CompositionRoot {
                         drawOnScreen: (self.sketch.isActive || self.recordings.canDrawOnScreen)
                             ? { [weak self] in self?.handle(.drawOnScreen, from: .menu) } : nil,
                         isDrawing: self.sketch.isActive,
+                        toggleCameraFill: self.recordings.camera.isShowing
+                            ? { [weak self] in self?.recordings.camera.perform(.toggleFill) } : nil,
+                        cameraFills: self.recordings.camera.isFilling,
                         stop: { [weak self] in self?.recordings.stop() },
                         delete: { [weak self] in self?.recordings.confirmAndDelete() }
                     )
@@ -756,6 +764,10 @@ final class CompositionRoot {
         annotations.isUploading = { [weak self] id in self?.uploads.isUploading(id) ?? false }
         annotations.recognizeText = { [weak self] image, scale, title in
             self?.textCapture.openPanel(image: image, scale: scale, source: title)
+        }
+        // An editor's action that could not be done says why by the pointer, where it only beeped.
+        annotations.tell = { [weak self] sentence in
+            self?.failureNotice.show(sentence, near: NSEvent.mouseLocation)
         }
     }
 

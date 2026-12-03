@@ -431,7 +431,7 @@ extension PinViewTests {
         #expect(menu.items.contains { $0.title == "Translate…" })
         let transformSubmenu = try #require(menu.items.first { $0.title == "Transform" }?.submenu)
         #expect(transformSubmenu.items.compactMap { $0.isSeparatorItem ? nil : $0.title } == [
-            "Rotate Right (90°)", "Rotate Left (90°)", "Flip Horizontal", "Flip Vertical",
+            "Rotate Left", "Rotate Right", "Flip Horizontal", "Flip Vertical",
         ])
         let shadowItem = try #require(menu.items.first { $0.title == "Shadow" })
         let borderItem = try #require(menu.items.first { $0.title == "Border" })

@@ -284,6 +284,73 @@ struct QuickAccessRetentionTests {
         }
     }
 
+    @Test func overflowListClosesOnceThePointerHasLeftIt() async throws {
+        try await fixture { cards, make in
+            defer { cards.dismissAll() }
+            cards.maximumCards = 1
+            let older = try make(), newer = try make()
+            cards.add(older)
+            cards.add(newer)
+            let stack = try #require(cards.stack)
+            var pointer = CGPoint(x: -10_000, y: -10_000)
+            stack.pointerLocation = { pointer }
+            var holds: [Bool] = []
+            let forward = stack.onHold
+            stack.onHold = { id, hold, isHeld in
+                if id == older.id, hold == .overflowPicker { holds.append(isHeld) }
+                forward?(id, hold, isHeld)
+            }
+            stack.popoverWillShow(Notification(name: NSPopover.willShowNotification))
+            #expect(holds == [true])
+            // Opened without the pointer (VoiceOver), it stays.
+            try await Task.sleep(for: .milliseconds(600))
+            #expect(holds == [true])
+
+            let card = try #require(stack.screenFrame(ofCard: newer.id))
+            pointer = CGPoint(x: card.midX, y: card.midY)
+            try await Task.sleep(for: .milliseconds(250))
+            #expect(holds == [true])
+            pointer = CGPoint(x: card.maxX + 600, y: card.midY)
+            try await Task.sleep(for: .milliseconds(800))
+            #expect(holds == [true, false])
+        }
+    }
+
+    @Test func escapeClosesTheOverflowListBeforeHandingTheKeysBack() async throws {
+        try await fixture { cards, make in
+            let visible = try make(), older = try make()
+            let stack = CardStackView()
+            var keys: [CardCommand] = []
+            stack.onKey = { keys.append($0); return true }
+            var released = false
+            stack.onHold = { _, hold, isHeld in if hold == .overflowPicker, !isHeld { released = true } }
+            stack.show([visible], overflow: [older], entering: nil)
+            stack.popoverWillShow(Notification(name: NSPopover.willShowNotification))
+            let escape = try #require(NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil,
+                characters: "\u{1B}", charactersIgnoringModifiers: "\u{1B}", isARepeat: false, keyCode: 53
+            ))
+            stack.keyDown(with: escape)
+            #expect(released)
+            #expect(keys.isEmpty)
+            stack.keyDown(with: escape)
+            #expect(keys == [.releaseKeyboard])
+            cards.dismissAll()
+        }
+    }
+
+    @Test func overflowCountAnswersOnlyAboveTheOldestCard() {
+        let stack = NSView(frame: CGRect(x: 0, y: 0, width: 300, height: 300))
+        let handle = OverflowStackHandle(frame: CGRect(x: 20, y: 100, width: 220, height: 54))
+        stack.addSubview(handle)
+        handle.show(count: 2)
+        handle.alphaValue = 1
+        #expect(handle.hitTest(CGPoint(x: 130, y: 110)) == nil)
+        #expect(handle.hitTest(CGPoint(x: 130, y: 140)) === handle)
+        handle.show(count: 0)
+        #expect(handle.count == 0)
+    }
+
     @Test func readdingAndRemovingOverflowCardsKeepsTheirOwnershipDistinct() async throws {
         try await fixture { cards, make in
             cards.maximumCards = 1

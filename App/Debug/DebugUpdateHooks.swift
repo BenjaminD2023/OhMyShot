@@ -88,11 +88,17 @@ struct DebugUpdateHooks {
             Log.updates.notice("debug.updates-stop")
         case "updates-render":
             // Settings › General behind the wallpaper as <name>.png (updates-general); the window closes once captured.
+            // tab=<pane> renders that pane instead (settings-<pane> unless named), h=<points> in a window that tall, so
+            // more of a long pane shows.
             Self.settings?.close()
             Self.settings = nil
             let controller = makeSettings()
             Self.settings = controller
-            controller.showBehindWallpaper(.general)
+            let tab = value("tab").flatMap(SettingsTab.init(rawValue:)) ?? .general
+            if let height = value("h").flatMap(Double.init), let window = controller.window {
+                window.setContentSize(CGSize(width: window.contentLayoutRect.width, height: height))
+            }
+            controller.showBehindWallpaper(tab)
             Task {
                 defer {
                     if Self.settings === controller {
@@ -102,7 +108,7 @@ struct DebugUpdateHooks {
                 }
                 try? await Task.sleep(for: .milliseconds(600))
                 guard let window = controller.window else { return }
-                await capture(window, value("name") ?? "updates-general")
+                await capture(window, value("name") ?? (tab == .general ? "updates-general" : "settings-\(tab.rawValue)"))
             }
         default:
             Log.app.error("debug.unknown \(hook, privacy: .public)")

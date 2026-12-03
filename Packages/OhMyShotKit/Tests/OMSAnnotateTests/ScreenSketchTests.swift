@@ -137,6 +137,69 @@ struct ScreenSketchTests {
         #expect(bar.debugLook.toolsOn == [.pen] && !bar.debugLook.clicksThrough)
     }
 
+    /// With Click Through on the canvas gives the keyboard up, so T and Escape cannot bring drawing back: the toolbar
+    /// says so in words under its capsule, with the way back, until a tool is chosen.
+    @Test func clickingThroughSaysWhereClicksAndKeysGoUnderTheToolbar() throws {
+        let controller = makeController()
+        let toolbar = SketchToolbar(controller: controller)
+        defer { toolbar.close() }
+        let bar = try #require(toolbar.contentView as? SketchToolbarView)
+        toolbar.refresh()
+        #expect(toolbar.note.text == nil && toolbar.note.frame == nil)
+        #expect(bar.hoverTagGap == 12)
+        // Off, its tag says what turning it on hands over, under its name and key.
+        let help = try #require(bar.debugClickThroughTooltip)
+        #expect(help.hasPrefix(String(localized: "Click Through", bundle: .module) + " (T)\n"))
+        #expect(help.hasSuffix(String(localized: "Clicks and keys go to the apps until you pick a tool again.", bundle: .module)))
+
+        controller.setClicksThrough(true)
+        toolbar.refresh()
+        #expect(toolbar.note.text == String(localized: "Clicks and keys go to the apps. Pick a tool to draw again.", bundle: .module))
+        let note = try #require(toolbar.note.frame)
+        // The chips' tags stand past the note, not over it.
+        #expect(bar.hoverTagGap == 12 + note.height + ScreenCanvasToolbarNote.gap)
+
+        controller.choose(.pen)
+        toolbar.refresh()
+        #expect(toolbar.note.text == nil)
+        #expect(bar.hoverTagGap == 12)
+    }
+
+    @Test func theToolbarsNoteStandsUnderTheCapsuleOrOverItAtTheFootOfTheDisplay() {
+        let visible = CGRect(x: 0, y: 0, width: 1440, height: 860)
+        let size = CGSize(width: 320, height: 24)
+        let top = CGRect(x: 420, y: 806, width: 600, height: 42)
+        let under = ScreenCanvasToolbarNote.frame(of: size, beside: top, within: visible)
+        #expect(under.midX == top.midX)
+        #expect(under.maxY == top.minY - ScreenCanvasToolbarNote.gap)
+
+        let foot = CGRect(x: 420, y: 10, width: 600, height: 42)
+        let over = ScreenCanvasToolbarNote.frame(of: size, beside: foot, within: visible)
+        #expect(over.minY == foot.maxY + ScreenCanvasToolbarNote.gap)
+
+        // A capsule dragged to a side keeps the note on the display.
+        let side = CGRect(x: 1300, y: 400, width: 600, height: 42)
+        #expect(visible.contains(ScreenCanvasToolbarNote.frame(of: size, beside: side, within: visible)))
+    }
+
+    /// ⌘Delete clears the drawings as it clears the guides in Guides & Layout, beside plain Delete.
+    @Test func commandDeleteClearsAsItDoesInGuides() throws {
+        let controller = makeController()
+        let view = controller.debugAttachBoard()
+        defer { controller.stop() }
+        controller.choose(.pen)
+        controller.debugDraw(on: 0, from: CGPoint(x: 20, y: 20), to: CGPoint(x: 120, y: 60))
+        #expect(!view.marks.isEmpty)
+        let commandDelete = try #require(NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: [.command], timestamp: 0, windowNumber: 0, context: nil,
+            characters: "\u{7F}", charactersIgnoringModifiers: "\u{7F}", isARepeat: false, keyCode: 51
+        ))
+        #expect(controller.handle(commandDelete))
+        #expect(view.marks.isEmpty)
+        controller.undo()
+        #expect(!view.marks.isEmpty)
+    }
+
     @Test func forwardDeleteAndTheKeypadsDigitsAreAnsweredAsPlainKeys() throws {
         let controller = makeController()
         let forwardDelete = try #require(NSEvent.keyEvent(
@@ -256,17 +319,20 @@ struct ScreenSketchTests {
         #expect(mark.style.lineWidth > controller.lineWidth.value * 2)
     }
 
-    @Test func inlineTextCommitsOnReturnAndCancelsOnEscapeWithoutStopping() throws {
+    /// Escape finishes the text being typed and keeps it, as it does in the editor, without ending Draw on Screen.
+    @Test func inlineTextIsKeptOnReturnAndOnEscapeWithoutStopping() throws {
         let controller = makeController()
         let view = controller.debugAttachBoard()
         defer { controller.stop() }
         controller.choose(.blue)
         controller.choose(.text)
+        func strings() -> [String] {
+            view.marks.compactMap { if case .text(let block) = $0.shape { block.string } else { nil } }
+        }
 
-        // Escape cancels inline text editing without ending Draw on Screen.
+        // Escape with nothing typed ends the editing and leaves no mark.
         view.beginTextEditing(at: CGPoint(x: 60, y: 80))
         #expect(view.isEditingText)
-        view.activeTextField?.stringValue = "Cancel me"
         let escape = try #require(NSEvent.keyEvent(
             with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil,
             characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53
@@ -275,6 +341,20 @@ struct ScreenSketchTests {
         #expect(!view.isEditingText)
         #expect(controller.isActive)
         #expect(view.marks.isEmpty)
+
+        // Escape keeps what was typed, whether the canvas hears it or the field does (as cancelOperation).
+        view.beginTextEditing(at: CGPoint(x: 60, y: 80))
+        view.activeTextField?.stringValue = "Keep me"
+        #expect(controller.handle(escape))
+        #expect(!view.isEditingText && controller.isActive)
+        #expect(strings() == ["Keep me"])
+        view.beginTextEditing(at: CGPoint(x: 60, y: 140))
+        let typed = try #require(view.activeTextField)
+        typed.stringValue = "Me too"
+        #expect(view.control(typed, textView: NSTextView(), doCommandBy: #selector(NSResponder.cancelOperation(_:))))
+        #expect(!view.isEditingText && controller.isActive)
+        #expect(strings() == ["Keep me", "Me too"])
+        controller.clear()
 
         // Return commits a readable .label text Annotation.
         view.beginTextEditing(at: CGPoint(x: 60, y: 80))

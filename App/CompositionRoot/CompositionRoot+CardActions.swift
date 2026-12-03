@@ -237,7 +237,7 @@ extension CompositionRoot {
             pin: { [weak self] item in
                 guard let self, item.kind == .screenshot else { return false }
                 guard let loaded = await Self.loadImage(item.fileURL, fallbackScale: scale(of: item, orElse: 2)) else {
-                    NSSound.beep()
+                    failureNotice.show(String(localized: "Couldn’t read the picture to pin it."), near: NSEvent.mouseLocation)
                     return false
                 }
                 let profile = outputProfile(forID: item.id)
@@ -282,7 +282,7 @@ extension CompositionRoot {
         actions.print = { [weak self] item in
             guard let self, item.kind == .screenshot else { return false }
             guard let loaded = await Self.loadImage(item.fileURL, fallbackScale: scale(of: item, orElse: 2)) else {
-                NSSound.beep()
+                failureNotice.show(String(localized: "Couldn’t read the picture to print it."), near: NSEvent.mouseLocation)
                 return false
             }
             return await ImagePrinter.printAndWait(

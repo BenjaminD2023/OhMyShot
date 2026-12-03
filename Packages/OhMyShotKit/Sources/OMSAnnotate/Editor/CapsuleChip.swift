@@ -101,6 +101,22 @@ final class CapsuleChip: HoverTagButton {
         configure(width: width)
     }
 
+    /// A titled chip with a glyph before its title, which tells its value apart from a neighbor's (the corner radius
+    /// beside the sizes, both in points).
+    init(image: NSImage, title: String, action: @escaping () -> Void) {
+        handler = action
+        prominent = false
+        isSwatch = false
+        super.init(frame: .zero)
+        self.image = image
+        self.title = title
+        imagePosition = .imageLeading
+        imageHugsTitle = true
+        font = NSFont.systemFont(ofSize: 12, weight: .semibold)
+        let width = (title as NSString).size(withAttributes: [.font: font!]).width + image.size.width + 4 + 28
+        configure(width: width)
+    }
+
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         fatalError("init(coder:) is not supported")
@@ -185,7 +201,7 @@ final class CapsuleChip: HoverTagButton {
             // A prominent chip (Done) carries the selected fill: the accent is never a fill behind text.
             let selected = (isSelected || prominent) && !isSwatch
             let ink: NSColor = !isEnabled ? .tertiaryLabelColor : (selected && !prominent ? .controlAccentColor : .labelColor)
-            if imagePosition == .noImage {
+            if imagePosition != .imageOnly {
                 attributedTitle = NSAttributedString(string: title, attributes: [.font: font ?? NSFont.systemFont(ofSize: 12), .foregroundColor: ink])
             }
             let contrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast

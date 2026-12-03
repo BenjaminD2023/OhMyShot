@@ -331,6 +331,8 @@ struct HistoryCard: View {
             }
             .buttonStyle(.glassProminent)
             .controlSize(.large)
+            // Where it goes: the word alone reads as Undo, or as back from the Trash.
+            .help(Text("Show as a Quick Access card again (Return)", bundle: .module))
 
             HStack(spacing: 6) {
                 let justCopied = model.copyFeedback?.itemIDs.contains(item.id) == true && model.copyFeedback?.kind == .capture
@@ -362,36 +364,45 @@ struct HistoryCard: View {
         .accessibilityLabel(label)
     }
 
+    /// A menu row wearing the symbol the Quick Access card's menu gives the same command.
+    private func menuRow(_ title: Text, _ symbol: String) -> some View {
+        Label { title } icon: { Image(systemName: symbol) }
+    }
+
     @ViewBuilder private var menu: some View {
         let targets = model.itemsActedOn(from: item)
         let multiple = targets.count > 1
         Button { targets.forEach(model.actions.restore) } label: {
-            multiple ? Text("Restore \(targets.count) Captures", bundle: .module) : Text("Restore", bundle: .module)
+            menuRow(multiple ? Text("Restore \(targets.count) Captures", bundle: .module) : Text("Restore", bundle: .module), "arrow.uturn.backward")
         }
         .keyboardShortcut(.return, modifiers: [])
         Button { model.copy(targets) } label: {
-            multiple ? Text("Copy \(targets.count) Captures", bundle: .module) : Text("Copy", bundle: .module)
+            menuRow(multiple ? Text("Copy \(targets.count) Captures", bundle: .module) : Text("Copy", bundle: .module), "doc.on.doc")
         }
         .keyboardShortcut("c")
         Button { targets.forEach(model.actions.save) } label: {
-            multiple ? Text("Save \(targets.count) Captures", bundle: .module) : Text("Save", bundle: .module)
+            menuRow(multiple ? Text("Save \(targets.count) Captures", bundle: .module) : Text("Save", bundle: .module), "square.and.arrow.down")
         }
         .keyboardShortcut("s")
         if !multiple {
-            Button { model.actions.saveAs(item) } label: { Text("Save As…", bundle: .module) }
+            Button { model.actions.saveAs(item) } label: { menuRow(Text("Save As…", bundle: .module), "square.and.arrow.down.on.square") }
                 .keyboardShortcut("s", modifiers: [.command, .shift])
         }
         // Every capture selected when this is one of them; with History off, dimmed, and why under it.
         let allFavorited = targets.allSatisfy(\.isFavorite)
         Button { model.toggleFavorite(targets) } label: {
-            if multiple {
-                allFavorited
-                    ? Text("Remove \(targets.count) from Favorites", bundle: .module)
-                    : Text("Add \(targets.count) to Favorites", bundle: .module)
-            } else {
-                allFavorited
-                    ? Text("Remove from Favorites", bundle: .module)
-                    : Text("Add to Favorites", bundle: .module)
+            Label {
+                if multiple {
+                    allFavorited
+                        ? Text("Remove \(targets.count) from Favorites", bundle: .module)
+                        : Text("Add \(targets.count) to Favorites", bundle: .module)
+                } else {
+                    allFavorited
+                        ? Text("Remove from Favorites", bundle: .module)
+                        : Text("Add to Favorites", bundle: .module)
+                }
+            } icon: {
+                Image(systemName: allFavorited ? "star.slash" : "star")
             }
         }
         .keyboardShortcut(".", modifiers: [])
@@ -400,51 +411,59 @@ struct HistoryCard: View {
             Text(HistoryModel.favoritesNeedHistory)
         }
         Divider()
-        if !multiple {
-            Button { model.quickLook(item) } label: { Text("Quick Look", bundle: .module) }
-                .keyboardShortcut(.space, modifiers: [])
-        }
+        // In the Quick Access card's order: the editor, the default app, then Quick Look.
         Button { targets.forEach(model.actions.annotate) } label: {
-            if multiple {
-                targets.allSatisfy({ $0.kind == .screenshot })
-                    ? Text("Annotate \(targets.count) Captures…", bundle: .module)
-                    : Text("Open \(targets.count) in Editor…", bundle: .module)
-            } else {
-                Text(item.media.openMenuTitle(isStudio: isStudio))
+            Label {
+                if multiple {
+                    targets.allSatisfy({ $0.kind == .screenshot })
+                        ? Text("Annotate \(targets.count) Captures…", bundle: .module)
+                        : Text("Open \(targets.count) in Editor…", bundle: .module)
+                } else {
+                    Text(item.media.openMenuTitle(isStudio: isStudio))
+                }
+            } icon: {
+                Image(systemName: multiple ? "pencil.and.scribble" : item.media.openSymbolName(isStudio: isStudio))
             }
+        }
+        .keyboardShortcut("e")
+        Button { targets.forEach(model.actions.open) } label: {
+            menuRow(multiple ? Text("Open \(targets.count) Captures", bundle: .module) : Text("Open", bundle: .module), "arrow.up.forward.app")
         }
         .keyboardShortcut("o")
         if !multiple {
-            Button { model.actions.open(item) } label: { Text("Open", bundle: .module) }
+            Button { model.quickLook(item) } label: { menuRow(Text("Quick Look", bundle: .module), "eye") }
+                .keyboardShortcut(.space, modifiers: [])
             if item.kind == .screenshot {
-                Button { model.actions.recognizeText(item) } label: { Text("Recognize Text…", bundle: .module) }
-                Button { model.copyText(item) } label: { Text("Copy Text", bundle: .module) }
+                Button { model.actions.recognizeText(item) } label: { menuRow(Text("Recognize Text…", bundle: .module), "text.viewfinder") }
+                Button { model.copyText(item) } label: { menuRow(Text("Copy Text", bundle: .module), "doc.plaintext") }
                 if let translate = model.resolvedTranslate {
-                    Button { translate(item) } label: { Text("Translate…", bundle: .module) }
+                    Button { translate(item) } label: { menuRow(Text("Translate…", bundle: .module), "translate") }
                 }
-                Button { model.actions.pin(item) } label: { Text("Pin to Screen", bundle: .module) }
-                Button { model.print(item) } label: { Text("Print…", bundle: .module) }
+                Button { model.actions.pin(item) } label: { menuRow(Text("Pin to Screen", bundle: .module), "pin") }
+                    .keyboardShortcut("p", modifiers: [.command, .shift])
+                Button { model.print(item) } label: { menuRow(Text("Print…", bundle: .module), "printer") }
+                    .keyboardShortcut("p")
             }
         }
         let collage = model.collageItems(from: item), pdf = model.pdfItems(from: item)
         if !collage.isEmpty {
-            Button { model.actions.combine(collage) } label: { Text("Combine \(collage.count) into Collage…", bundle: .module) }
+            Button { model.actions.combine(collage) } label: { menuRow(Text("Combine \(collage.count) into Collage…", bundle: .module), "rectangle.grid.2x2") }
         }
         if !pdf.isEmpty {
             Button { model.actions.exportPDF(pdf, model.window) } label: {
-                pdf.count == 1 ? Text("Export as PDF…", bundle: .module) : Text("Export \(pdf.count) as PDF…", bundle: .module)
+                menuRow(pdf.count == 1 ? Text("Export as PDF…", bundle: .module) : Text("Export \(pdf.count) as PDF…", bundle: .module), "doc.richtext")
             }
         }
         if !multiple {
-            Button { model.actions.reveal(item) } label: { Text("Show Original in Finder", bundle: .module) }
+            Button { model.actions.reveal(item) } label: { menuRow(Text("Show Original in Finder", bundle: .module), "folder") }
         }
         Divider()
         Button { share(atPointer: true) } label: {
-            multiple ? Text("Share \(targets.count) Captures…", bundle: .module) : Text("Share…", bundle: .module)
+            menuRow(multiple ? Text("Share \(targets.count) Captures…", bundle: .module) : Text("Share…", bundle: .module), "square.and.arrow.up")
         }
         if !multiple {
             if EmailSharing.canSendRecently(model.store.fileURL(for: item)) {
-                Button { if let file = model.fileToHandOver(item) { EmailSharing.send(file) } } label: { Text("Send by Email", bundle: .module) }
+                Button { if let file = model.fileToHandOver(item) { EmailSharing.send(file) } } label: { menuRow(Text("Send by Email", bundle: .module), "envelope") }
             }
             ForEach(Array(sharingEntries.enumerated()), id: \.offset) { _, entry in
                 if case .uploadTo(let targets) = entry {
@@ -455,16 +474,16 @@ struct HistoryCard: View {
                             }
                         }
                     } label: {
-                        Text(entry.menuTitle)
+                        Label(entry.menuTitle, systemImage: entry.symbolName)
                     }
                 } else {
-                    Button { run(entry) } label: { Text(entry.menuTitle) }
+                    Button { run(entry) } label: { Label(entry.menuTitle, systemImage: entry.symbolName) }
                 }
             }
         }
         Divider()
         Button(role: .destructive) { model.requestTrash(targets) } label: {
-            multiple ? Text("Move \(targets.count) to Trash", bundle: .module) : Text("Move to Trash", bundle: .module)
+            menuRow(multiple ? Text("Move \(targets.count) to Trash", bundle: .module) : Text("Move to Trash", bundle: .module), "trash")
         }
         .keyboardShortcut(.delete)
     }

@@ -194,6 +194,23 @@ struct ScreenGuidesTests {
         #expect(baseline.horizontal[4].major == true) // every 4th (32 pt)
     }
 
+    /// The guide colors stand in the order the editor's palette has them, so a swatch keeps its place between the two.
+    @Test func theGuideColorsKeepTheEditorsPaletteOrder() {
+        let places = ScreenGuidesController.colors.compactMap { StyleCapsule.palette.firstIndex(of: $0) }
+        #expect(places.count == ScreenGuidesController.colors.count)
+        #expect(places == places.sorted())
+    }
+
+    /// The popover's lengths read in the unit the guides' labels read in, not always in points.
+    @Test func thePopoversLengthsReadInTheGuidesUnit() {
+        let model = LayoutPopoverModel(config: LayoutOverlayConfig())
+        #expect(model.reading(16) == "16 pt")
+        model.unit = .pixels
+        #expect(model.reading(16) == "32 px")
+        model.backingScale = 1
+        #expect(model.reading(16) == "16 px")
+    }
+
     @Test func majorLineStepperCanReachOffAndPreservesTheSubdivisionRange() {
         let model = LayoutPopoverModel(config: LayoutOverlayConfig(gridSubdivisions: 2))
         #expect(model.majorLineStepperIndex == 1)
@@ -349,6 +366,32 @@ struct ScreenGuidesTests {
         #expect(bar.debugLook.toolsOn == [.horizontal] && !bar.debugLook.clicksThrough)
     }
 
+    /// With Click Through on the canvas gives the keyboard up, so T and Escape cannot bring editing back: the toolbar
+    /// says so in words under its capsule, with the way back, until a tool is chosen.
+    @Test func clickingThroughSaysWhereClicksAndKeysGoUnderTheToolbar() throws {
+        let (controller, defaults, suite) = makeController()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let toolbar = GuidesToolbar(controller: controller)
+        defer { toolbar.close() }
+        let bar = try #require(toolbar.contentView as? GuidesToolbarView)
+        toolbar.refresh()
+        #expect(toolbar.note.text == nil)
+        #expect(bar.hoverTagGap == 12)
+        let help = try #require(bar.debugClickThroughTooltip)
+        #expect(help.hasPrefix(String(localized: "Click Through", bundle: .module) + " (T)\n"))
+
+        controller.setClicksThrough(true)
+        toolbar.refresh()
+        #expect(toolbar.note.text == String(localized: "Clicks and keys go to the apps. Pick a tool to edit guides again.", bundle: .module))
+        let note = try #require(toolbar.note.frame)
+        #expect(bar.hoverTagGap == 12 + note.height + ScreenCanvasToolbarNote.gap)
+
+        controller.choose(.vertical)
+        toolbar.refresh()
+        #expect(toolbar.note.text == nil)
+        #expect(bar.hoverTagGap == 12)
+    }
+
     @Test func keyboardShortcutsControlToolsNudgingTogglesUndoAndDeletion() throws {
         let (controller, defaults, suite) = makeController()
         defer {
@@ -458,6 +501,93 @@ struct ScreenGuidesTests {
         #expect(second.sets[0].name == "Hero Layout")
         second.deleteSet(id: saved.id)
         #expect(second.sets.isEmpty)
+    }
+
+    /// Clear Guides takes what is on screen: the guides kept for a display that is not connected now stay for when it
+    /// is back, since nothing shows them and no Undo would bring them back once Guides closes.
+    @Test func clearingGuidesLeavesThoseKeptForADisplayThatIsNotConnected() throws {
+        let suite = "ohmyshot.tests.guides.clear.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let both = ScreenGuidesController(defaults: defaults)
+        _ = both.debugAttachBoard(frame: CGRect(x: 0, y: 0, width: 1280, height: 800), display: 42)
+        _ = both.debugAttachBoard(frame: CGRect(x: 1280, y: 0, width: 1920, height: 1080), display: 43)
+        both.addGuide(on: 42, axis: .horizontal, position: 120)
+        both.addGuide(on: 43, axis: .vertical, position: 640)
+        both.stop()
+
+        // The second display is unplugged: only the first has a canvas.
+        let laptop = ScreenGuidesController(defaults: defaults)
+        let view = laptop.debugAttachBoard(frame: CGRect(x: 0, y: 0, width: 1280, height: 800), display: 42)
+        #expect(view.guides.count == 1)
+        laptop.clearGuides()
+        #expect(view.guides.isEmpty)
+        laptop.stop()
+
+        let again = ScreenGuidesController(defaults: defaults)
+        defer { again.stop() }
+        #expect(again.debugAttachBoard(frame: CGRect(x: 0, y: 0, width: 1280, height: 800), display: 42).guides.isEmpty)
+        #expect(again.debugAttachBoard(frame: CGRect(x: 1280, y: 0, width: 1920, height: 1080), display: 43).guides.count == 1)
+    }
+
+    /// The guide menu shows the keys the canvas answers, names Clear as the toolbar does, and leaves a locked guide
+    /// alone, as the Delete key does.
+    @Test func theGuideMenuShowsItsKeysAndLeavesALockedGuide() throws {
+        let (controller, defaults, suite) = makeController()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defer { controller.stop() }
+        let view = controller.debugAttachBoard(frame: CGRect(x: 0, y: 0, width: 1280, height: 800), display: 7)
+        controller.addGuide(on: 7, axis: .horizontal, position: 400)
+        func rightClick(y: CGFloat) throws -> NSEvent {
+            try #require(NSEvent.mouseEvent(
+                with: .rightMouseDown, location: CGPoint(x: 300, y: y), modifierFlags: [], timestamp: 0,
+                windowNumber: view.window?.windowNumber ?? 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1
+            ))
+        }
+        func item(_ title: String, in menu: NSMenu) throws -> NSMenuItem {
+            try #require(menu.items.first { $0.title == title })
+        }
+
+        let onGuide = try #require(view.menu(for: try rightClick(y: 400)))
+        #expect(!onGuide.autoenablesItems)
+        let duplicate = try item(String(localized: "Duplicate", bundle: .module), in: onGuide)
+        #expect(duplicate.keyEquivalent == "d" && duplicate.keyEquivalentModifierMask == .command)
+        let delete = try item(String(localized: "Delete Guide", bundle: .module), in: onGuide)
+        #expect(delete.keyEquivalent == "\u{8}" && delete.keyEquivalentModifierMask.isEmpty && delete.isEnabled)
+
+        controller.toggleLock(for: try #require(view.guides.first?.id), on: 7)
+        let onLocked = try #require(view.menu(for: try rightClick(y: 400)))
+        #expect(!(try item(String(localized: "Delete Guide", bundle: .module), in: onLocked)).isEnabled)
+        #expect(!(try item(String(localized: "Flip Orientation", bundle: .module), in: onLocked)).isEnabled)
+
+        let onCanvas = try #require(view.menu(for: try rightClick(y: 200)))
+        let clear = try item(String(localized: "Clear Guides", bundle: .module), in: onCanvas)
+        #expect(clear.keyEquivalent == "\u{8}" && clear.keyEquivalentModifierMask == .command)
+        #expect((try item(String(localized: "Click Through", bundle: .module), in: onCanvas)).keyEquivalent == "t")
+        #expect((try item(String(localized: "Show Layout Overlay", bundle: .module), in: onCanvas)).keyEquivalent == "g")
+        #expect((try item(String(localized: "Show Labels & Spacing", bundle: .module), in: onCanvas)).keyEquivalent == "l")
+    }
+
+    /// A drag of the Opacity slider is one undo step, where it was none: its first change records it. A change outside
+    /// a drag, as the arrow keys make, is a step each.
+    @Test func aDragOfTheLayoutOpacitySliderIsOneUndoStep() {
+        let (controller, defaults, suite) = makeController()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let model = LayoutPopoverModel(config: controller.layout)
+        var recorded: [Bool] = []
+        model.onChange = { _, recordUndo in recorded.append(recordUndo) }
+        let start = model.config.opacity
+        model.sliding(true)
+        model.slide { $0.opacity = start }
+        #expect(recorded.isEmpty)
+        model.slide { $0.opacity = start + 0.1 }
+        model.slide { $0.opacity = start + 0.2 }
+        model.sliding(false)
+        #expect(recorded == [true, false])
+        model.slide { $0.opacity = start + 0.1 }
+        model.slide { $0.opacity = start }
+        #expect(recorded == [true, false, true, true])
     }
 
     @Test func clearGuidesPanelCapturesClicksUntilClickThroughIsEnabled() async throws {

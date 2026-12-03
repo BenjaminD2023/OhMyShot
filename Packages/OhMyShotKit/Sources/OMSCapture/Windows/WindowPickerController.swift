@@ -34,10 +34,10 @@ final class WindowPickerController: NSWindowController, NSWindowDelegate, NSSear
     private let status = NSTextField(wrappingLabelWithString: "")
     private let spinner = NSProgressIndicator()
     private let retry = NSButton(title: String(localized: "Try Again", bundle: .module), target: nil, action: nil)
-    private let windowTitle = NSTextField(labelWithString: "")
+    private let windowTitle = WindowTitleLabel(labelWithString: "")
     private let windowSwitch = NSPopUpButton()
     private let capture = NSButton(title: String(localized: "Capture", bundle: .module), target: nil, action: nil)
-    private let selectOnScreen = NSButton(title: String(localized: "Select on Screen", bundle: .module), target: nil, action: nil)
+    private let selectOnScreen = HoverTagButton(title: String(localized: "Select on Screen", bundle: .module), target: nil, action: nil)
     private let back: NSButton
     private let recordingBar: RecordingBar?
     private var barWidth: NSLayoutConstraint?
@@ -257,6 +257,9 @@ final class WindowPickerController: NSWindowController, NSWindowDelegate, NSSear
         selectOnScreen.action = #selector(selectOnScreenClicked(_:))
         selectOnScreen.bezelStyle = .rounded
         selectOnScreen.isHidden = onSelectOnScreen == nil
+        // Titled, yet its key comes in a hover tag too: the system's tooltip does not show over this panel.
+        selectOnScreen.tagsTitle = true
+        selectOnScreen.hoverTagGap = 6
         selectOnScreen.toolTip = String(localized: "Click a window directly on screen (Space)", bundle: .module)
         selectOnScreen.setAccessibilityHelp(selectOnScreen.toolTip)
         selectOnScreen.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -433,7 +436,7 @@ final class WindowPickerController: NSWindowController, NSWindowDelegate, NSSear
         windowSwitch.isHidden = (model.application?.windows.count ?? 0) <= 1
         windowTitle.isHidden = !windowSwitch.isHidden
         windowTitle.stringValue = model.selected.map { title(of: $0.target) } ?? ""
-        windowTitle.toolTip = model.selected.map { "\($0.target.ownerName) — \(title(of: $0.target))\n\($0.target.display(in: layout)?.name ?? "")" }
+        windowTitle.help = model.selected.map { "\($0.target.ownerName) — \(title(of: $0.target))\n\($0.target.display(in: layout)?.name ?? "")" }
         updateActions()
         guard let selected = model.selected, !isLoading else {
             let message = listFailed ? String(localized: "Couldn’t load windows. Try again.", bundle: .module)
@@ -640,6 +643,37 @@ private final class WindowPreviewSurface: NSView {
         context.setStrokeColor(Theme.Material.edge(dark: dark, contrast: contrast))
         context.setLineWidth(width)
         context.strokePath()
+    }
+}
+
+/// The chosen window's title. The pointer resting on it reads it whole, with its app and its display, in a hover tag:
+/// the system's tooltip does not show over this panel.
+private final class WindowTitleLabel: NSTextField {
+    var help: String? {
+        didSet {
+            setAccessibilityHelp(help)
+            if help != oldValue { HoverTag.shared.withdraw(from: self) }
+        }
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        for area in trackingAreas where area.owner === self { removeTrackingArea(area) }
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
+    }
+    override func mouseEntered(with event: NSEvent) {
+        if let help, !help.isEmpty { HoverTag.shared.schedule(help, for: self, gap: 6) }
+    }
+    override func mouseExited(with event: NSEvent) {
+        HoverTag.shared.withdraw(from: self)
+    }
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        super.viewWillMove(toWindow: newWindow)
+        HoverTag.shared.withdraw(from: self)
+    }
+    override func viewDidHide() {
+        super.viewDidHide()
+        HoverTag.shared.withdraw(from: self)
     }
 }
 

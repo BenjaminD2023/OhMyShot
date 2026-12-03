@@ -157,6 +157,11 @@ struct CloudReadingRow: View {
             SettingsWarning(Text(issue))
                 .frame(maxWidth: 340, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)
+        } else if keyTyped {
+            // A key is kept only once it has read the test picture at this address, which nothing else here says.
+            SettingsWarning(Text("This key isn’t saved yet. Press Test to check it and save it.", bundle: .module))
+                .frame(maxWidth: 340, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true)
         }
 
         SettingsTestRow(state: test, title: Text("Test", bundle: .module), cancel: cancelTest, run: runTest)

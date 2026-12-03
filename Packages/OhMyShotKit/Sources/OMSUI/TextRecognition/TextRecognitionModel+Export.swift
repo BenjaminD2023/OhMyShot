@@ -20,7 +20,7 @@ extension TextRecognitionModel {
         guard let image = translatedImage,
               let png = try? ImageExporter.encoded(image, as: .png, pixelsPerPoint: Double(scale))
         else {
-            NSSound.beep()
+            showNotice(String(localized: "Couldn’t copy the translated image.", bundle: .module))
             return
         }
         PasteboardWriter.write(png: png, image: image, to: pasteboard)
@@ -47,7 +47,8 @@ extension TextRecognitionModel {
                 try await ImageExporter.write(image, to: url, format: format, pixelsPerPoint: Double(scale))
                 self?.announce(String(localized: "Translated image saved", bundle: .module))
             } catch {
-                NSSound.beep()
+                Log.capture.error("Could not save the translated image: \(error.localizedDescription, privacy: .public)")
+                self?.showNotice(String(localized: "Couldn’t save the translated image.", bundle: .module))
             }
         }
     }
@@ -58,17 +59,23 @@ extension TextRecognitionModel {
     }
 
     /// Formats a LaTeX formula with the configured `formulaDelimiter` and copies it to the clipboard.
-    func copyFormula(_ latex: String) {
+    /// The row that asked shows the copy; the toolbar's Copy stays for the whole text.
+    /// - Returns: whether anything was copied.
+    @discardableResult
+    func copyFormula(_ latex: String) -> Bool {
         let wrapped = formulaDelimiter().wrap(latex)
-        guard !wrapped.isEmpty else { return }
+        guard !wrapped.isEmpty else { return false }
         write { $0.setString(wrapped, forType: .string) }
-        flashCopied(String(localized: "Copied", bundle: .module))
+        announce(String(localized: "Copied", bundle: .module))
+        return true
     }
 
-    func copyFormulaAsMathML(_ latex: String) {
+    /// - Returns: whether anything was copied.
+    @discardableResult
+    func copyFormulaAsMathML(_ latex: String) -> Bool {
         guard let markup = FormulaMathML.convert(latex) else {
             showNotice(String(localized: "This formula can’t be converted to MathML. You can still copy it as LaTeX.", bundle: .module))
-            return
+            return false
         }
         write { item in
             if let type = UTType(mimeType: "application/mathml+xml") {
@@ -76,7 +83,8 @@ extension TextRecognitionModel {
             }
             item.setString(markup, forType: .string)
         }
-        flashCopied(String(localized: "Copied", bundle: .module))
+        announce(String(localized: "Copied", bundle: .module))
+        return true
     }
 
     /// Returns `text` formatted for clipboard copy, applying `formulaDelimiter` consistently to recognized math lines.
@@ -223,9 +231,12 @@ extension TextRecognitionModel {
         flashCopied(String(localized: "Table copied", bundle: .module))
     }
 
-    func copyTable(as format: TableFormat) {
+    /// One format of the table, from the buttons under it, which show the copy themselves.
+    /// - Returns: whether anything was copied.
+    @discardableResult
+    func copyTable(as format: TableFormat) -> Bool {
         commitPendingTableEdit?()
-        guard let table = currentTable else { return }
+        guard let table = currentTable else { return false }
         let output: String = switch format {
         case .markdown: table.markdown
         case .csv: table.csv
@@ -237,7 +248,8 @@ extension TextRecognitionModel {
             }
             item.setString(output, forType: .string)
         }
-        flashCopied(String(localized: "Table copied", bundle: .module))
+        announce(String(localized: "Table copied", bundle: .module))
+        return true
     }
 
     /// Exports the current table as an RFC-4180 CSV file via `NSSavePanel`.
@@ -258,7 +270,7 @@ extension TextRecognitionModel {
                 self?.announce(String(localized: "Table exported as CSV", bundle: .module))
             } catch {
                 Log.capture.error("Could not export table as CSV: \(error.localizedDescription, privacy: .public)")
-                NSSound.beep()
+                self?.showNotice(String(localized: "Couldn’t export the table.", bundle: .module))
             }
         }
     }

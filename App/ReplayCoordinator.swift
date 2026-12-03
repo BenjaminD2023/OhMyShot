@@ -240,11 +240,15 @@ final class ReplayCoordinator {
     /// Saves the last 15 seconds of every display kept, one clip each, as a stopped recording is kept. One
     /// save at a time: a second would export from the same buffers at once.
     func save() {
-        guard !saving else { return NSSound.beep() }
-        guard !buffers.isEmpty else {
+        guard !saving else {
             NSSound.beep()
-            notice.show(String(localized: "Replay is off"), near: NSEvent.mouseLocation)
-            VoiceOver.announce(String(localized: "Nothing is being kept. Choose a display in Keep Last 15 Seconds in the menu bar."))
+            notice.show(String(localized: "Already saving the last 15 seconds."), near: NSEvent.mouseLocation)
+            return
+        }
+        guard !buffers.isEmpty else {
+            // The notice says how to turn it on, which only VoiceOver used to hear; it reads the notice too.
+            NSSound.beep()
+            notice.show(String(localized: "Replay is off. Choose a display in Keep Last 15 Seconds in the menu bar."), near: NSEvent.mouseLocation)
             return
         }
         let savedAt = Date.now

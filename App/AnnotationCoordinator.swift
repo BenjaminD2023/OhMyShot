@@ -46,6 +46,8 @@ final class AnnotationCoordinator {
     var isUploading: ((UUID) -> Bool)?
     /// Opens text recognition on an editor's rendered capture: the picture, its pixels per point, and its title.
     var recognizeText: ((CGImage, CGFloat, String) -> Void)?
+    /// Says by the pointer why an editor could not do what was asked (copy, save, pin, upload, share, print).
+    var tell: ((String) -> Void)?
 
     init(history: HistoryStore) {
         self.history = history
@@ -239,6 +241,9 @@ final class AnnotationCoordinator {
         actions.uploadMenu = { [weak coordinator] in coordinator?.uploadMenu?() ?? .hidden }
         actions.upload = { [weak coordinator] file, destination in coordinator?.uploadFile?(uploadID(), file, destination, scale()) }
         actions.isUploading = { [weak coordinator] in coordinator?.isUploading?(uploadID()) ?? false }
+        if coordinator.tell != nil {
+            actions.tell = { [weak coordinator] sentence in coordinator?.tell?(sentence) }
+        }
         if coordinator.recognizeText != nil {
             actions.recognizeText = { [weak coordinator] image, scale, title in
                 coordinator?.recognizeText?(image, scale, title)

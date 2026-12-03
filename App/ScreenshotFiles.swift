@@ -20,6 +20,8 @@ final class ScreenshotFiles {
     private var lastSweep = Date.now
     /// A recording's file in the history was just put on the clipboard, which refers to the file and holds nothing else.
     var recordingCopied: ((UUID) -> Void)?
+    /// A picture could not be made for the clipboard, which stays as it was: said by the pointer, where a beep said nothing.
+    var copyFailed: (() -> Void)?
 
     init(settings: SettingsStore, history: HistoryStore, captureProfile: @escaping (HistoryItem) -> OutputProfile? = { _ in nil }) {
         self.settings = settings
@@ -471,14 +473,14 @@ final class ScreenshotFiles {
         var data = png
         if output.changesPicture {
             guard let processed = await PictureExport.clipboardPicture(shown, pixelsPerPoint: scale, output: output) else {
-                NSSound.beep()
+                copyFailed?()
                 return false
             }
             shown = processed.image
             data = processed.png
         }
         if data == nil { data = try? await ImageExporter.encode(shown, as: .png, pixelsPerPoint: scale) }
-        guard let data else { NSSound.beep(); return false }
+        guard let data else { copyFailed?(); return false }
         var file: URL?
         if withFile, profile.clipboardFormat == .fileAndPicture {
             // The history's file only where it stays: with History off, a capture leaves it when its card closes.

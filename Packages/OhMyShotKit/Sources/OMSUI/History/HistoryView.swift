@@ -153,15 +153,18 @@ struct HistoryView: View {
             .onKeyPress(phases: .down) { press in
                 handle(press) ? .handled : .ignored
             }
-            // ⌘C, ⌘S, ⇧⌘S, ⌘O, ⌘⌫ and ⌘A arrive from the main menu as commands; with nothing selected they are disabled.
+            // ⌘C, ⌘S, ⇧⌘S, ⌘O, ⌘P, ⇧⌘P, ⌘⌫ and ⌘A arrive from the main menu as commands; with nothing selected they are disabled.
             .onCommand(#selector(NSText.copy(_:)), perform: selectionCommand { model.copy($0) })
             .onCommand(#selector(NSDocument.save(_:)), perform: selectionCommand { $0.forEach(model.actions.save) })
             .onCommand(Selector(("saveScreenshotAs:")), perform: model.selectedItems.count == 1 ? { model.focusedItem.map(model.actions.saveAs) } : nil)
-            // ⌘O does what a double-click does: the editor, a recording's window, a GIF's player.
+            // ⌘O opens in the default app, as on a Quick Access card; File › Open in Editor does what ⌘E does (below).
+            .onCommand(Selector(("openCapture:")), perform: selectionCommand { $0.forEach(model.actions.open) })
             .onCommand(Selector(("openInEditor:")), perform: selectionCommand { $0.forEach(model.actions.annotate) })
-            // ⌘P prints one selected screenshot; a recording has nothing to print.
+            // ⌘P prints one selected screenshot, and ⇧⌘P pins it; a recording has nothing to print or pin.
             .onCommand(Selector(("printCapture:")), perform: model.selectedItems.count == 1 && model.focusedItem?.kind == .screenshot
                 ? { model.focusedItem.map(model.print) } : nil)
+            .onCommand(Selector(("pinToScreen:")), perform: model.selectedItems.count == 1 && model.focusedItem?.kind == .screenshot
+                ? { model.focusedItem.map(model.actions.pin) } : nil)
             // Combine into Collage wants two screenshots or more, Export as PDF one or more; neither takes a recording.
             .onCommand(Selector(("combineIntoCollage:")), perform: model.collageItems(from: nil).isEmpty ? nil : { model.actions.combine(model.collageItems(from: nil)) })
             .onCommand(Selector(("exportPDF:")), perform: model.pdfItems(from: nil).isEmpty ? nil : { model.actions.exportPDF(model.pdfItems(from: nil), model.window) })
@@ -172,6 +175,17 @@ struct HistoryView: View {
                 withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) { proxy.scrollTo(focus) }
             }
             .onAppear { gridFocused = true }
+            // ⌘E does what a double-click does, with a card's key and a pin's: the editor, a recording's window, a
+            // GIF's player. Taken here, ahead of the main menu, where ⌘E is Find's; left to the search field while
+            // it is typed in.
+            .background {
+                Button { model.selectedItems.forEach(model.actions.annotate) } label: { EmptyView() }
+                    .keyboardShortcut("e", modifiers: .command)
+                    .disabled(model.selectedItems.isEmpty || searchFocused)
+                    .opacity(0)
+                    .frame(width: 0, height: 0)
+                    .accessibilityHidden(true)
+            }
         }
     }
 

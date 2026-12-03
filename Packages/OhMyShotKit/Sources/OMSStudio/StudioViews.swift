@@ -276,10 +276,14 @@ struct TransportBar: View {
             Button {
                 document.addSpeed()
             } label: {
-                Label { Text("Add Speed", bundle: .module) } icon: { Image(systemName: "gauge.with.needle") }
+                // A gauge with a plus, as Add Zoom's glass has one: the Speed menu's gauge, further along, has none.
+                Label { Text("Add Speed", bundle: .module) } icon: { Image(systemName: "gauge.with.dots.needle.bottom.50percent.badge.plus") }
             }
             .disabled(!document.canAddSpeed)
-            .help(document.canAddSpeed
+            // A stretch chosen on the clip is the one that speeds up, as the Speed menu sets it; else one at the playhead.
+            .help(document.selectedRange != nil
+                ? Text("Play the stretch chosen on the clip faster or slower", bundle: .module)
+                : document.canAddSpeed
                 ? Text("Play a stretch faster or slower from the playhead", bundle: .module)
                 : Text("No room for a speed stretch at the playhead: move it past the speeds there", bundle: .module))
             if document.canChangeLayoutAlongTheTimeline {
@@ -323,8 +327,11 @@ struct TransportBar: View {
                 } label: {
                     Label { Text("Cut", bundle: .module) } icon: { Image(systemName: "scissors") }
                 }
-                .disabled(document.selectedRange == nil)
-                .help(Text("Leave the stretch chosen on the clip out of the movie (drag along the clip, or I and O)", bundle: .module))
+                // Dimmed, saying why, rather than doing nothing where the cut would leave no movie at all.
+                .disabled(!document.canCutChosenRange)
+                .help(document.selectedRange != nil && !document.canCutChosenRange
+                    ? Text("Cutting this stretch would leave nothing of the movie", bundle: .module)
+                    : Text("Leave the stretch chosen on the clip out of the movie (drag along the clip, or I and O)", bundle: .module))
             }
             Menu {
                 SpeedChoices(document: document)
@@ -470,7 +477,7 @@ struct StudioInspector: View {
                 }
                 .id(Self.chosenZoomID)
             }
-            redactionControls
+            chosenRedactionControls
             if let cutStart = document.selectedCut,
                let cutIndex = document.project.cuts.firstIndex(where: { $0.lowerBound == cutStart }) {
                 let cut = document.project.cuts[cutIndex]
@@ -479,7 +486,8 @@ struct StudioInspector: View {
                         document.setCutEdge(at: cut.lowerBound, start: start, to: value) ?? cut
                     }
                     .id("cut-\(cutIndex)")
-                    Button(role: .destructive) {
+                    // Not a destructive button: it puts footage back, as the transport's Restore Cut shows it.
+                    Button {
                         document.restoreCut(at: cut.lowerBound)
                     } label: {
                         Text("Restore Cut", bundle: .module)
@@ -523,6 +531,10 @@ struct StudioInspector: View {
                         } label: {
                             Text("Cut", bundle: .module)
                         }
+                        .disabled(!document.canCutChosenRange)
+                        .help(document.canCutChosenRange
+                            ? Text("Leave the chosen range out of the movie", bundle: .module)
+                            : Text("Cutting this stretch would leave nothing of the movie", bundle: .module))
                         Button {
                             document.keepOnly(range)
                         } label: {
@@ -534,6 +546,7 @@ struct StudioInspector: View {
                 }
                 .id(Self.chosenSpeedID)
             }
+            redactionControls
             Section {
                 LazyVGrid(columns: Array(repeating: GridItem(.fixed(44), spacing: 8), count: 5), spacing: 8) {
                     ForEach(swatches) { swatch in
@@ -676,21 +689,25 @@ struct StudioInspector: View {
 
             Section {
                 Toggle(isOn: $document.project.showsCursor) { Text("Show the pointer", bundle: .module) }
-                Picker(selection: $document.project.cursor.style) {
-                    Text("As recorded", bundle: .module).tag(StudioProject.Cursor.Style.recorded)
-                    Text("Arrow", bundle: .module).tag(StudioProject.Cursor.Style.arrow)
-                    Text("Highlight", bundle: .module).tag(StudioProject.Cursor.Style.highlight)
-                } label: {
-                    Text("Style", bundle: .module)
+                // With the pointer hidden these change nothing, and say so by being dimmed.
+                Group {
+                    Picker(selection: $document.project.cursor.style) {
+                        Text("As recorded", bundle: .module).tag(StudioProject.Cursor.Style.recorded)
+                        Text("Arrow", bundle: .module).tag(StudioProject.Cursor.Style.arrow)
+                        Text("Highlight", bundle: .module).tag(StudioProject.Cursor.Style.highlight)
+                    } label: {
+                        Text("Style", bundle: .module)
+                    }
+                    .accessibilityLabel(Text("Cursor style", bundle: .module))
+                    LabeledSlider(title: Text("Size", bundle: .module), value: $document.project.cursor.size, range: 1...3, reading: { TransportBar.scale($0) }, document: document)
+                    LabeledSlider(title: Text("Smoothing", bundle: .module), value: $document.project.cursor.smoothing, range: 0...1, reading: Self.percent, document: document)
+                    Toggle(isOn: $document.project.cursor.hidesWhenIdle) { Text("Hide when still", bundle: .module) }
+                    // Typing is known only when the keys were written down.
+                    if document.hasKeyPresses {
+                        Toggle(isOn: $document.project.cursor.hidesWhileTyping) { Text("Hide while typing", bundle: .module) }
+                    }
                 }
-                .accessibilityLabel(Text("Cursor style", bundle: .module))
-                LabeledSlider(title: Text("Size", bundle: .module), value: $document.project.cursor.size, range: 1...3, reading: { TransportBar.scale($0) }, document: document)
-                LabeledSlider(title: Text("Smoothing", bundle: .module), value: $document.project.cursor.smoothing, range: 0...1, reading: Self.percent, document: document)
-                Toggle(isOn: $document.project.cursor.hidesWhenIdle) { Text("Hide when still", bundle: .module) }
-                // Typing is known only when the keys were written down.
-                if document.hasKeyPresses {
-                    Toggle(isOn: $document.project.cursor.hidesWhileTyping) { Text("Hide while typing", bundle: .module) }
-                }
+                .disabled(!document.project.showsCursor)
             } header: {
                 Text("Cursor", bundle: .module)
             }
@@ -927,7 +944,7 @@ struct StudioInspector: View {
             if !document.sounds.isEmpty {
                 Section {
                     Toggle(isOn: Binding(get: { document.project.audio.master.isMuted }, set: { document.setMasterMuted($0) })) {
-                        Text("Mute Audio", bundle: .module)
+                        Text("Mute audio", bundle: .module)
                     }
                     LabeledSlider(
                         title: Text("Master volume", bundle: .module),
@@ -940,13 +957,13 @@ struct StudioInspector: View {
                             .disabled(document.project.audio.master.isMuted)
                     }
                     LabeledSlider(
-                        title: Text("Fade In", bundle: .module),
+                        title: Text("Fade in", bundle: .module),
                         value: Binding(get: { document.project.audio.fadeIn }, set: { document.setAudioFadeIn($0) }),
                         range: 0...3, reading: Self.seconds, document: document
                     )
                     .disabled(document.project.audio.master.isMuted)
                     LabeledSlider(
-                        title: Text("Fade Out", bundle: .module),
+                        title: Text("Fade out", bundle: .module),
                         value: Binding(get: { document.project.audio.fadeOut }, set: { document.setAudioFadeOut($0) }),
                         range: 0...3, reading: Self.seconds, document: document
                     )
@@ -974,7 +991,7 @@ struct StudioInspector: View {
                     Text("60 fps", bundle: .module).tag(60)
                     Text("30 fps", bundle: .module).tag(30)
                 } label: {
-                    Text("Frame Rate", bundle: .module)
+                    Text("Frame rate", bundle: .module)
                 }
                 Picker(selection: Binding(get: { document.project.quality }, set: { document.setQuality($0) })) {
                     Text("Smaller file", bundle: .module).tag(StudioProject.Quality.smaller)
@@ -1027,7 +1044,14 @@ struct StudioInspector: View {
             }
             .disabled(document.duration <= 0)
             .accessibilityIdentifier("studio-add-redaction")
-            if let mask = document.project.redactions.first(where: { $0.id == document.selectedRedaction }) {
+        } header: { Text("Redactions", bundle: .module) }
+    }
+
+    /// The redaction chosen on the timeline or the preview, among the other chosen edits and named as they are.
+    @ViewBuilder
+    private var chosenRedactionControls: some View {
+        if let mask = document.project.redactions.first(where: { $0.id == document.selectedRedaction }) {
+            Section {
                 StudioTimeRangeFields(start: mask.start, end: mask.end) { value, start in
                     let edited = StudioRedactionLane.edited(mask, edge: start ? .start : .end, shift: value - (start ? mask.start : mask.end), duration: document.duration)
                     document.updateRedaction(edited)
@@ -1041,13 +1065,23 @@ struct StudioInspector: View {
                 } label: { Text("Style", bundle: .module) }
                 .accessibilityLabel(Text("Redaction style", bundle: .module))
                 if mask.style == .solid {
-                    ColorPicker(selection: Binding(get: {
-                        Color(.sRGB, red: mask.color.red, green: mask.color.green, blue: mask.color.blue)
-                    }, set: { new in
-                        guard let rgb = NSColor(new).usingColorSpace(.sRGB) else { return }
-                        maskBinding(mask, \.color).wrappedValue = .init(red: rgb.redComponent, green: rgb.greenComponent, blue: rgb.blueComponent)
-                    }), supportsOpacity: false) { Text("Color", bundle: .module) }
-                    .accessibilityLabel(Text("Redaction color", bundle: .module))
+                    // A tile that opens the Colors panel, as the plain background's does: never a color well.
+                    LabeledContent {
+                        Button { chooseRedactionColor(mask) } label: {
+                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .fill(Color(.sRGB, red: mask.color.red, green: mask.color.green, blue: mask.color.blue))
+                                .frame(width: 44, height: 30)
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                        .strokeBorder(contrast == .increased ? Self.swatchEdgeStrong : Self.swatchEdge, lineWidth: 1)
+                                )
+                        }
+                        .buttonStyle(.plain)
+                        .help(Text("Choose the redaction’s color", bundle: .module))
+                        .accessibilityLabel(Text("Redaction color", bundle: .module))
+                    } label: {
+                        Text("Color", bundle: .module)
+                    }
                 } else {
                     LabeledSlider(title: Text("Strength", bundle: .module), accessibilityTitle: Text("Redaction strength", bundle: .module),
                                   value: maskBinding(mask, \.strength), range: 0...1, reading: Self.percent, document: document)
@@ -1055,10 +1089,10 @@ struct StudioInspector: View {
                 Text("Drag the mask on the preview to move it. Drag a corner to resize it.", bundle: .module)
                     .font(.callout)
                     .foregroundStyle(.secondary)
-                Button(role: .destructive) { document.deleteRedaction(mask.id) } label: { Text("Delete Redaction", bundle: .module) }
-            }
-        } header: { Text("Redactions", bundle: .module) }
-        .id("redaction-controls")
+                Button(role: .destructive) { document.deleteRedaction(mask.id) } label: { Text("Remove Redaction", bundle: .module) }
+            } header: { Text("Chosen Redaction", bundle: .module) }
+            .id("redaction-controls")
+        }
     }
 
     private func maskBinding<T>(_ mask: StudioProject.RedactionMask, _ key: WritableKeyPath<StudioProject.RedactionMask, T>) -> Binding<T> {
@@ -1111,6 +1145,23 @@ struct StudioInspector: View {
             document.project.background = .color(red: srgb.redComponent, green: srgb.greenComponent, blue: srgb.blueComponent)
         }
         use(color)
+        openColorsPanel(on: color, use: use)
+    }
+
+    /// Opens the Colors panel on a solid redaction's color, whose changes follow as they are made.
+    private func chooseRedactionColor(_ mask: StudioProject.RedactionMask) {
+        let id = mask.id
+        let color = NSColor(srgbRed: mask.color.red, green: mask.color.green, blue: mask.color.blue, alpha: 1)
+        openColorsPanel(on: color) { [weak document] color in
+            guard let document, let srgb = color.usingColorSpace(.sRGB),
+                  var current = document.project.redactions.first(where: { $0.id == id }) else { return }
+            current.color = .init(red: srgb.redComponent, green: srgb.greenComponent, blue: srgb.blueComponent)
+            document.updateRedaction(current)
+        }
+    }
+
+    /// Points the Colors panel at `color`, sending its changes to `use`.
+    private func openColorsPanel(on color: NSColor, use: @escaping (NSColor) -> Void) {
         let link = PlainColorLink(apply: use)
         // The panel doesn't keep its target, so the link keeps itself until the next one takes its place.
         PlainColorLink.current = link
@@ -1422,7 +1473,8 @@ struct SoundLevelRow: View {
         LabeledContent {
             HStack(spacing: 8) {
                 Toggle(isOn: Binding(get: { level.isMuted }, set: { document.setMuted($0, sound) })) {
-                    Image(systemName: level.isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill")
+                    // Crossed out while Mute audio silences it too, so the row does not show a sound that will not play.
+                    Image(systemName: level.isMuted || document.project.audio.master.isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill")
                         .frame(width: 18)
                 }
                 .toggleStyle(.button)

@@ -24,8 +24,9 @@ extension StudioWindowController {
         let alert = NSAlert()
         alert.alertStyle = .warning
         alert.messageText = String(localized: "Save this recording before closing?", bundle: .module)
-        alert.informativeText = String(localized: "Capture History is set to Never. Save an editable project or export the edited movie to keep a copy.", bundle: .module)
-        alert.addButton(withTitle: String(localized: "Save Project…", bundle: .module))
+        alert.informativeText = String(localized: "Capture History is set to Never. Export an editable project package or the edited movie to keep a copy.", bundle: .module)
+        // Named as the Save menu names it, so it can be found again there.
+        alert.addButton(withTitle: String(localized: "Export Project Package…", bundle: .module))
         alert.addButton(withTitle: String(localized: "Export and Close", bundle: .module))
         alert.addButton(withTitle: String(localized: "Discard Recording", bundle: .module)).hasDestructiveAction = true
         alert.addButton(withTitle: String(localized: "Cancel", bundle: .module)).keyEquivalent = "\u{1b}"

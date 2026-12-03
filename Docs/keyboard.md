@@ -20,7 +20,7 @@ choosing, Capture Text, Record Screen, and Scrolling Capture open the same overl
 | Space | Before a drag, switches between choosing an area and choosing a window. During a drag, moves the area. |
 | W | Opens the window chooser (Capture Area and Record Screen). |
 | Tab | Opens the size control, to type a size or keep a shape (Capture Area and Annotate Area). |
-| L | Brings back the last area taken since OhMyShot opened (Capture Area, Annotate Area, All-In-One). |
+| L | Brings back the last area taken since OhMyShot opened (Capture Area, Annotate Area, Record Screen, Scrolling Capture, All-In-One). |
 | C | Copies the color under the crosshair and ends the capture; Option-C opens the color card instead (Capture Area, Annotate Area, the Self-Timer). |
 | Delete | During a drag, starts the drag over. A right-click does the same. |
 | ? | Shows these keys, or puts them away. |
@@ -110,8 +110,29 @@ Once an area is framed:
 As the capture overlay: drag over text, or Space to choose a window. Option held as the drag ends opens the
 area in the OCR panel. Escape cancels.
 
-In the OCR panel, focus a recognized table cell and press **Return** or **F2** to edit it. Return saves the
-edit; Escape discards it and returns focus to the cell.
+### The OCR panel (the Recognized Text window)
+
+| Key | What it does |
+| --- | --- |
+| Shift-Command-C | Copies all the text, the table while Table shows, or the translation while Translate is on. |
+| Shift-Command-T | Turns Translate on or off. |
+| Shift-Command-R | Reads the picture with the cloud model set up in Settings, or goes back to this Mac's reading. |
+| Command-V | Pastes a picture from the clipboard to read, unless the text is being edited. |
+| Command-`=`, Command-`-` | Zoom the picture beside the text in or out. |
+| Command-0, Command-1 | Fit the picture to its pane; actual size, as in the editor. |
+| Option-drag on the picture | Reads only that area, as Select Area does. Escape leaves Select Area. |
+| Return, F2 on a table cell | Edit the cell. Return saves the edit; Escape discards it and returns focus to the cell. |
+
+### Translate Area
+
+The translation lies over the area and takes the keys without bringing OhMyShot forward.
+
+| Key | What it does |
+| --- | --- |
+| Option *held* | Shows the original under the translation. |
+| Command-C | Copies the translation; it stays open. |
+| Return | Opens the area in the OCR panel, translated. |
+| Escape | Closes the translation. |
 
 ## Pick Color
 
@@ -167,6 +188,10 @@ Before an area is chosen, the capture overlay's keys. Once it is marked up in pl
 | Delete | Deletes the selected marks. |
 | Arrows | Move the selected marks a point, ten with Shift. |
 | Command-Z, Shift-Command-Z | Undo, redo. |
+| Command-E | Opens the marked area in the editor, to zoom, crop, or set a background. |
+| Command-S | Saves the marked area to the export folder. |
+| Shift-Command-P | Pins the marked area over the selection. |
+| Shift-Command-U | Uploads the marked area to the default destination, when one is set up. |
 | Return, Enter | Copy the area and finish when no mark or text edit is taking Return. |
 | Double-click inside | With Select active and no marks yet, copies the area and finishes. Once it has marks, a double-click stays in the canvas (for example, to edit a text mark); use Return or Copy to finish. |
 | Escape | Ends an adjustment, then puts the tool down, then cancels. |
@@ -187,11 +212,16 @@ Before an area is chosen, the capture overlay's keys. Once it is marked up in pl
 | N | Counter |
 | B | Redact |
 | S | Spotlight |
+| Z | Magnifier |
 | C | Crop |
 | G | Background |
 | I | Picks a color from the picture |
 
 A right-click on the tool rail lists every tool with its key.
+
+A tool that is put down after one mark (Arrow, Line, Rectangle, Ellipse, Highlight Box, Text, Spotlight, Magnifier)
+stays in hand after a double-click on its chip, which then carries a ring; its tooltip says so. A click on the chip,
+another tool, or Escape puts it down. The same holds in place.
 
 | Key | What it does |
 | --- | --- |
@@ -200,20 +230,21 @@ A right-click on the tool rail lists every tool with its key.
 | Command-C | Copies the picture and keeps the window open. |
 | Option-Command-C | Copies the selected marks to paste into another editor. |
 | Command-S | Saves a copy to the export folder. |
-| Shift-Command-S | Saves a copy as a project, with its marks still editable. |
-| Option-Shift-Command-S | Saves a copy where you choose. |
+| Shift-Command-S | Save As: saves a copy where you choose. |
+| Option-Shift-Command-S | Saves a copy as a project, with its marks still editable. |
 | Command-P | Prints. |
+| Shift-Command-P, Shift-Command-U | Pin to Screen, Upload to the default destination. |
 | Command-Z, Shift-Command-Z | Undo, redo. |
 | Delete | Deletes the selected marks. |
 | Arrows | Move the selected marks a point, ten with Shift. |
 | Command-D | Duplicates the selected marks. |
 | Shift-Command-`]`, Shift-Command-`[` | Bring the selected marks to the front, send them to the back. |
 | Command-V | Pastes an image as a mark. |
-| Command-`=`, Command-`-`, Command-0 | Zoom in, zoom out, zoom to fit. |
+| Command-`=`, Command-`-`, Command-0, Command-1 | Zoom in, zoom out, zoom to fit, actual size. |
 | Option-Command-I | Image Size. |
 | Command-L, Command-R | Rotate left, rotate right. |
 | Space *held* | Drag to move around the picture. |
-| Escape | Cancels a drag, resets a crop, leaves Background, or clears the selection. |
+| Escape | Cancels a drag, resets a crop, leaves Background, clears the selection, then puts the tool in hand down. |
 
 ## Quick Access card
 
@@ -223,6 +254,8 @@ Shortcuts). The app in front stays in front.
 | Key | What it does |
 | --- | --- |
 | Command-C | Copy |
+| Option-Command-C | Copy and keep the card open |
+| Shift-Command-C | Copy Text |
 | Command-S, Shift-Command-S | Save, Save As |
 | Option-Command-S | Save All |
 | Command-E | Annotate (Edit or Play for a recording) |
@@ -236,7 +269,8 @@ Shortcuts). The app in front stays in front.
 | Command-Delete | Move to Trash (Delete alone does nothing) |
 | Command-Z | Brings back a card moved to the Trash, within 5 seconds |
 | Arrows | Up or Left to an older card, Down or Right to a newer one |
-| Escape, Command-W | Close the card and hand the keys back |
+| Escape | Closes More Captures when it is open; otherwise hands the keys back to the app in front, and the card stays |
+| Command-W | Close the card and hand the keys back |
 | Option-Command-W | Close All |
 
 ## Pins
@@ -251,10 +285,14 @@ A pin takes the keys when clicked; a new pin never does.
 | Command-C | Copies the selected text, else the picture, the text, or the hex. |
 | Command-A | Selects all of the text. |
 | Command-S, Shift-Command-S, Command-P | Save, Save As, Print (pictures). |
+| Command-E, Shift-Command-T | Annotate, Recognize Text (pictures). |
+| Command-L, Command-R | Rotate left, rotate right (pictures). |
+| Shift-Command-L | Locks the pin, so clicks go through it; unlock it from the lock on the pin or from the menu bar. |
 | Option-scroll | Sets the opacity. |
 | Middle click | Closes the pin. |
 | Escape | Clears a text selection, then closes the pin. |
 | Command-W | Closes the pin. |
+| Option-Command-W | Closes all pins. |
 
 ## Capture History
 
@@ -264,10 +302,13 @@ A pin takes the keys when clicked; a new pin never does.
 | Arrows | Move a single selection. |
 | Return | Restores the selected captures to Quick Access. |
 | Space | Quick Look. |
-| Double-click, Command-O | Open in the editor (a recording in its window). |
+| Double-click, Command-E | Open in the editor (a recording in its window). |
+| Command-O | Opens in the default app. |
 | Command-C | Copies the selected captures. |
-| Command-S | Saves the selected captures. |
-| Command-P | Prints. |
+| Command-S, Shift-Command-S | Saves the selected captures; Save As for one. |
+| Command-P, Shift-Command-P | Prints one selected screenshot, or pins it to the screen. |
+| Period | Adds the selected captures to Favorites, or takes them out. |
+| Escape | Brings a selection of several back to one capture. |
 | Command-Delete | Moves to the Trash (several ask first). |
 | Command-F | Goes to the search field; Return there selects the first capture found, Escape clears it. |
 
@@ -279,26 +320,34 @@ timeline segment, or inspector control takes its own arrow keys.
 | Key | What it does |
 | --- | --- |
 | Space | Plays or pauses. |
+| J, K, L | Play backward, pause, and play forward. L again plays at 2×, then 4×; J again plays backward faster where the movie allows. A badge by the transport shows the speed. |
+| Comma, Period | Step one frame back or forward. |
 | Left Arrow, Right Arrow | Move the playhead; with Shift, a longer step. |
 | Option-Left Arrow, Option-Right Arrow | Choose the previous or next edit. |
 | I, O | Mark the start or end of a range. |
-| Delete | Removes the range or the edit chosen. |
+| Delete | Removes the range or the edit chosen, while the timeline has the keys (a click on it gives them) or nothing else has them; with an inspector control focused, Delete is that control's. |
+| Command-`=`, Command-`-`, Command-0 | Zoom the timeline in, zoom it out, or fit it to the window again. |
 | Escape | Clears what is chosen on the timeline; while exporting, cancels the export. |
 
+A double-click on an empty part of the zoom lane adds a zoom there, as **Add Zoom** does at the playhead.
+
 **Redactions:** choose **Add Redaction** in the inspector, then focus the mask in the paused preview to edit
-its position, or its segment on the Redaction timeline to edit when it appears.
+its position, or its segment on the Redaction timeline to edit when it appears. Once a redaction is no longer
+chosen (Escape, Option-arrow, or a click elsewhere), the arrow keys move the playhead again.
 
 | Where the keyboard focus is | Key | What it does |
 |---|---|---|
 | Mask body or corner | Arrows, Shift-Arrows | Move the mask body, or resize from the focused corner. Each press moves 0.5% of the source width or height, or 5% with Shift. |
 | Redaction segment | Left, Right | Move the entire interval one frame earlier or later. |
-| Redaction segment | Control-Left, Control-Right | Move the start by one frame, leaving the end in place. |
+| Redaction segment | Command-Left, Command-Right | Move the start by one frame, leaving the end in place. Control-Left and Control-Right do the same where macOS doesn’t keep them for changing Spaces. |
 | Redaction segment | Shift-Left, Shift-Right | Move the end by one frame, leaving the start in place. |
 | Mask body, corner, or redaction segment | Delete | Remove the mask. |
 
 ## Draw on Screen
 
-1 to 9 choose a tool, `[` and `]` step line width, T lets clicks through to the screen, Delete clears, Command-Z undoes, Shift-Command-Z redoes, and Escape stops.
+1 to 9 choose a tool, `[` and `]` step line width, T turns Click Through on, Delete clears (Command-Delete too, as in Guides & Layout), Command-Z undoes, Shift-Command-Z redoes, and Escape stops. While text is being typed, Return or Escape finishes it and keeps it, as in the editor; the next Escape stops.
+
+With Click Through on, clicks and keys go to the apps under the drawings, so none of these keys answers, T and Escape included: a note under the toolbar says so. Pick a tool in the toolbar, or click Click Through again, to draw again.
 
 ## Guides & Layout
 
@@ -317,7 +366,7 @@ its position, or its segment on the Redaction timeline to edit when it appears.
 | D | Toggles solid or dashed guide style. |
 | `[`, `]` | Step guide line width (Hairline 1 px, Thin 1 pt, Medium 2 pt). |
 | U | Switches readings between points (`pt`) and pixels (`px`). |
-| T | Toggles Click Through so clicks reach apps underneath while guides stay visible. |
+| T | Turns Click Through on: clicks and keys reach the apps underneath while guides stay visible. None of the keys here answers until a tool is picked in the toolbar, or Click Through is clicked again; a note under the toolbar says so. |
 | Command-D | Duplicates the selected guide. |
 | Delete | Deletes the selected guide. Dragging a guide to a screen edge also deletes it. |
 | Command-Delete | Clears all guides. |

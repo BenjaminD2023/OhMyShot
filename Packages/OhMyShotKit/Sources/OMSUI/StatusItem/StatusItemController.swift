@@ -125,6 +125,9 @@ public final class StatusItemController {
         public var microphoneMuted: Bool
         public var drawOnScreen: (() -> Void)?
         public var isDrawing: Bool
+        /// Fills what is recorded with the camera, or brings its bubble back; nil while no camera shows.
+        public var toggleCameraFill: (() -> Void)?
+        public var cameraFills: Bool
         public var stop: () -> Void
         public var delete: (() -> Void)?
 
@@ -134,6 +137,8 @@ public final class StatusItemController {
             microphoneMuted: Bool = false,
             drawOnScreen: (() -> Void)? = nil,
             isDrawing: Bool = false,
+            toggleCameraFill: (() -> Void)? = nil,
+            cameraFills: Bool = false,
             stop: @escaping () -> Void,
             delete: (() -> Void)? = nil
         ) {
@@ -142,6 +147,8 @@ public final class StatusItemController {
             self.microphoneMuted = microphoneMuted
             self.drawOnScreen = drawOnScreen
             self.isDrawing = isDrawing
+            self.toggleCameraFill = toggleCameraFill
+            self.cameraFills = cameraFills
             self.stop = stop
             self.delete = delete
         }
@@ -445,7 +452,19 @@ public final class StatusItemController {
                     : String(localized: "Draw on Screen", bundle: .module),
                 perform: drawOnScreen
             ))
-            item.image = NSImage(systemSymbolName: "pencil.and.scribble", accessibilityDescription: nil)
+            item.image = NSImage(systemSymbolName: "hand.draw", accessibilityDescription: nil)
+            menu.addItem(item)
+            hasTopItems = true
+        }
+        // The camera filling what is recorded covers the apps under it: its way back is here as well as a double-click.
+        if let toggleCameraFill = actions.toggleCameraFill {
+            let item = menuTarget.item(for: Entry(
+                title: actions.cameraFills
+                    ? String(localized: "Show Camera in a Bubble", bundle: .module)
+                    : String(localized: "Fill the Recording with the Camera", bundle: .module),
+                perform: toggleCameraFill
+            ))
+            item.image = NSImage(systemSymbolName: "web.camera", accessibilityDescription: nil)
             menu.addItem(item)
             hasTopItems = true
         }

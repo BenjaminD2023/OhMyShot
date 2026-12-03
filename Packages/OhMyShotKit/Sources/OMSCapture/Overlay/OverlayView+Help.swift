@@ -133,7 +133,8 @@ extension OverlayView {
         VoiceOver.announce(value, from: self, priority: .medium)
     }
 
-    /// Shows a compact, non-intrusive shortcut hint capsule at bottom-center in Pick Color and Window modes,
+    /// Shows a compact, non-intrusive shortcut hint capsule at bottom-center in Pick Color and Window modes, and,
+    /// before an area is chosen, for the purposes nothing else names (`OverlayController.Purpose.hintName`);
     /// hidden while dragging, annotating, or when the pointer is on another display.
     func updateHintPill() {
         guard let text = pointerHint else {
@@ -165,7 +166,9 @@ extension OverlayView {
             }
             return purpose.choosesSeveralWindows ? String(localized: "Tab Cycle · ⇧ Click Multi-select", bundle: .module) : String(localized: "Tab Cycle", bundle: .module)
         }
-        return purpose == .color ? String(localized: "⌥ Click for details · Tab Format", bundle: .module) : nil
+        if purpose == .color { return String(localized: "⌥ Click for details · Tab Format", bundle: .module) }
+        guard selection.rect == nil, let name = purpose.hintName else { return nil }
+        return String(localized: "\(name) · ? Keys · Esc Cancel", bundle: .module)
     }
 
     private func hintOriginY(for pillSize: CGSize, toolbarVisible: Bool, timerVisible: Bool) -> CGFloat {

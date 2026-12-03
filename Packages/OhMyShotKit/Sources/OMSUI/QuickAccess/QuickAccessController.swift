@@ -163,6 +163,13 @@ public final class QuickAccessController {
     /// The hint's card on screen, without the room its panel leaves around it for the shadow.
     public var debugFirstCaptureHintCardFrame: CGRect? { firstCaptureHint?.debugCardFrame }
 
+    /// Opens the list of folded captures as hovering the count above the column does, for scripted checks.
+    public func debugOpenOverflowPicker() { stack?.debugOpenOverflowPicker() }
+    public func debugCloseOverflowPicker() { stack?.closeOverflowPicker() }
+    /// Brings back the folded capture at `index` (0 is the newest) as choosing it in the list does.
+    public func debugChooseOverflow(at index: Int) -> Bool { stack?.debugChooseOverflow(at: index) ?? false }
+    public var debugOverflowPickerTracking: [String] { stack?.debugOverflowPickerTracking ?? [] }
+
     /// Moves the newest card to the Trash as its Trash button does, for scripted checks.
     public func debugTrashLatest() {
         guard let latest = liveItems.last else { return }

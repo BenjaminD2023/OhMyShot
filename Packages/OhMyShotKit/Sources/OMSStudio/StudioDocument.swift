@@ -711,9 +711,11 @@ public final class StudioDocument {
         change(named: String(localized: "Edit Redaction", bundle: .module)) { project.redactions[index] = mask }
     }
 
+    /// Takes the redaction away, named as removing a zoom, a speed, or a layout is, and leaves nothing chosen in its place.
     public func deleteRedaction(_ id: UUID) {
         guard project.redactions.contains(where: { $0.id == id }) else { return }
-        change(named: String(localized: "Delete Redaction", bundle: .module)) { project.redactions.removeAll { $0.id == id } }
+        change(named: String(localized: "Remove Redaction", bundle: .module)) { project.redactions.removeAll { $0.id == id } }
+        if selection == .redaction(id) { selection = .none }
     }
 
     // MARK: Speed
@@ -780,16 +782,19 @@ public final class StudioDocument {
         return end - start >= shortest ? (start, end) : nil
     }
 
-    /// Whether Add Speed has room at the playhead.
-    public var canAddSpeed: Bool { roomForSpeed != nil }
+    /// Whether Add Speed has a stretch to take: the one chosen on the clip, or room at the playhead.
+    public var canAddSpeed: Bool { selectedRange != nil || roomForSpeed != nil }
 
-    /// Adds a speed stretch at the playhead in the room adjacent speeds leave.
+    /// Adds a speed stretch: over the stretch chosen on the clip when there is one, as the Speed menu sets it (choosing
+    /// a stretch leaves the playhead at its end, where a new one would otherwise go), else at the playhead in the room
+    /// adjacent speeds leave.
     public func addSpeed(rate: Double = 2) {
-        guard let (start, end) = roomForSpeed else { return }
         let minRate = StudioProject.speedRates.min() ?? 0.5
         let maxRate = StudioProject.speedRates.max() ?? 4
         let clamped = rate.isFinite ? min(max(rate, minRate), maxRate) : 2
         let effectiveRate = abs(clamped - 1) > 0.01 ? clamped : 2
+        if selectedRange != nil { return setSpeed(effectiveRate) }
+        guard let (start, end) = roomForSpeed else { return }
         let speed = StudioProject.Speed(start: start, end: end, rate: effectiveRate)
         let normalized = StudioProject.normalizedSpeeds(project.speeds + [speed], duration: duration)
         change(named: String(localized: "Add Speed", bundle: .module)) {
@@ -1054,14 +1059,25 @@ public final class StudioDocument {
         }
     }
 
+    /// Whether leaving `range` out, with the cuts already made, would leave nothing of the movie. Cut refuses that, and
+    /// its buttons are dimmed and say so rather than doing nothing.
+    public func cutWouldEmptyMovie(_ range: ClosedRange<Double>) -> Bool {
+        let lower = max(0, range.lowerBound), upper = min(duration, range.upperBound)
+        guard upper > lower else { return false }
+        let cuts = StudioProject.mergedCuts(project.cuts + [lower...upper], duration: duration)
+        return duration - cuts.reduce(0.0) { $0 + ($1.upperBound - $1.lowerBound) } < Self.shortestCut
+    }
+
+    /// Whether the stretch chosen on the clip can be cut: Cut is dimmed, saying why, where it would leave nothing.
+    public var canCutChosenRange: Bool {
+        selectedRange.map { !cutWouldEmptyMovie($0) } ?? false
+    }
+
     /// Leaves `range` (the recording's seconds) out of the movie, joined with cuts it meets.
     public func cut(_ range: ClosedRange<Double>) {
         let lower = max(0, range.lowerBound), upper = min(duration, range.upperBound)
-        guard upper - lower >= Self.shortestCut else { return }
+        guard upper - lower >= Self.shortestCut, !cutWouldEmptyMovie(range) else { return }
         let cuts = StudioProject.mergedCuts(project.cuts + [lower...upper], duration: duration)
-        // Refuse cuts that would leave the movie completely empty.
-        let totalCut = cuts.reduce(0.0) { $0 + ($1.upperBound - $1.lowerBound) }
-        guard duration - totalCut >= Self.shortestCut else { return }
         // The cut it became, with those it met: the cuts are apart, so only that one holds its start.
         guard let merged = cuts.first(where: { $0.contains(lower) }) else { return }
         change(named: String(localized: "Cut", bundle: .module)) {
