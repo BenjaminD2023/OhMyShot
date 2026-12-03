@@ -15,6 +15,8 @@ Each entry links its implementation commits or merged pull request and credits v
 - **Capture Area remembers Area or Window ([#94], [784d49a]).** With Settings › Capture › Selecting › Capture Area remembers Area or Window on, Capture Area opens the way it was last left: dragging out an area, or pointing at windows. Screen is never remembered. Off by default; requested by LISMSDXMT.
 - **Hide the menu bar and the Dock ([#91], [784d49a]).** Settings › Screenshots › Hide and Settings › Recording › Hide leave the menu bar or the Dock out of captures and recordings of an area or a display, with the wallpaper in their place, chosen apart for screenshots and recordings. Requested by LISMSDXMT.
 - **Resize and move Quick Access cards ([#90], [eb6dd56]).** Drag a card's inner edge (the side away from the screen's edge) to make the cards any width from 180 to 400 points, and hold Option while dragging a card to put the whole column anywhere on the screen. Settings › Quick Access shows Custom for either, and choosing a position or a size there puts the cards back. Requested by LISMSDXMT.
+- **Restoring a capture brings its area back ([ea62844]).** Restore in Capture History puts a capture of an area back in Quick Access and makes its area the one Capture Previous Area and the overlay's `L` take next, as long as its display hasn't moved. Captures of windows and whole displays, recordings, and captures taken before this version bring no area back. Requested in the community.
+- **Choose and order the menu bar tiles ([2e478fa]).** Settings › General › Menu bar › Customize Tiles… lists every tile of the menu bar panel: untick one to leave it out, or drag tiles into another order within Capture and Tools. A command left out keeps its shortcut and its place in the status menu, and Restore Defaults puts every tile back. Requested in the community.
 
 ### Changed
 
@@ -714,6 +716,8 @@ Each entry links its implementation commits or merged pull request and credits v
 [#94]: https://github.com/MMFoundation/OhMyShot/issues/94
 [784d49a]: https://github.com/MMFoundation/OhMyShot/commit/784d49a5e96a0fef158eddb2eeaba4ecb258f719
 [eb6dd56]: https://github.com/MMFoundation/OhMyShot/commit/eb6dd5641ec72f060fc4eb2cc55cfadcb6622547
+[ea62844]: https://github.com/MMFoundation/OhMyShot/commit/ea62844ecf6652a53f4fe9df4f295af8bbac6657
+[2e478fa]: https://github.com/MMFoundation/OhMyShot/commit/2e478fadf1a0d34127a458aa7dd0e83cdd923930
 [#88]: https://github.com/MMFoundation/OhMyShot/pull/88
 [#89]: https://github.com/MMFoundation/OhMyShot/pull/89
 [3e80f3a]: https://github.com/MMFoundation/OhMyShot/commit/3e80f3ad3b8359ba899d127cedab9bd7dc1f766b
