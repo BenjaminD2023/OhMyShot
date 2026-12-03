@@ -2,6 +2,23 @@
 
 ## [Unreleased]
 
+## [0.6.2] - 2026-12-03
+
+### Débordement de l’Accès rapide repensé
+
+- **Une pile repliée lisible d’un coup d’œil.** Les captures au-delà des cinq cartes se replient désormais derrière la carte du haut, dont dépassent les bords des autres avec un compteur `+N` au-dessus, au lieu d’un petit badge éloigné des cartes. Laissez le pointeur un instant sur la carte du haut ou sur le compteur et **Autres captures** s’ouvre à côté de la colonne, sans masquer aucune carte. Chaque ligne affiche l’image, l’heure de la capture (avec la date si elle n’est pas d’aujourd’hui) et sa taille ou la durée de l’enregistrement ; les lignes s’éclairent au survol et ont leur propre bouton de fermeture.
+- **S’ouvre quand vous le voulez, se ferme quand vous passez à autre chose.** Survoler la pile en passant n’ouvre plus la liste. Elle se ferme peu après que le pointeur l’a quittée, au clic ailleurs (y compris dans d’autres apps) ou avec `Échap`, qui ferme la liste avant de rendre le clavier à l’app au premier plan. Une carte qui se replie rétrécit dans la pile pendant que le compteur rebondit légèrement, et une carte rappelée redescend de la pile dans la colonne.
+
+### Des raccourcis visibles, des échecs expliqués
+
+- **Capturer, annoter et dessiner plus clairement.** Les boutons libellés de la superposition de capture affichent leur raccourci au survol ; Enregistrer l’écran, Annoter une zone, Capturer du texte et Capture défilante indiquent leur mode avec « ? Touches · Échap Annuler » ; et les touches indisponibles ou les captures échouées s’expliquent à côté du pointeur au lieu d’un simple bip. Avec Clics traversants activé, Dessiner à l’écran et Repères et grille indiquent que les clics et les touches vont aux apps jusqu’à ce que vous choisissiez de nouveau un outil. Les échecs de copie, d’enregistrement, d’épinglage, d’impression, de partage et de téléversement sont expliqués en toutes lettres.
+- **Finitions de Capturer du texte et Traduire une zone.** Le zoom fonctionne de nouveau (`⌘0` pour ajuster, `⌘1` pour la taille réelle), une clé d’API cloud qui n’a pas encore réussi son test indique qu’elle n’est pas encore enregistrée, « Ouvrir dans un panneau » devient « Ouvrir dans une fenêtre », la confirmation de copie apparaît sur la ligne copiée, les cellules des tableaux se modifient d’un double-clic et affichent un avis de modification avec Revenir (`⌘Z` l’annule), et le message affiché quand rien n’est trouvé n’est plus tronqué.
+
+### Les mêmes touches sur les cartes, l’Historique, les épingles et Studio
+
+- **Des commandes cohérentes partout.** `⌘O` ouvre avec l’app par défaut et `⌘E` dans l’éditeur sur les cartes de l’Accès rapide, l’Historique des captures et les épingles, et Enregistrer sous est `⇧⌘S` partout. Dans l’Historique, `⇧⌘S`, `⇧⌘P` et `⌘E` fonctionnent désormais, et son menu contextuel reprend les icônes et l’ordre de la carte. Les épingles pivotent avec `⌘L`/`⌘R`, et leur sous-menu Transformer correspond à celui de la carte. Dessiner à l’écran a sa propre icône, le menu principal gagne Masquer les autres, Tout afficher et Tout ramener au premier plan, une adresse de miroir personnalisée n’affiche plus d’erreur pendant la saisie, et les raccourcis sans rien sur quoi agir expliquent pourquoi.
+- **Studio et enregistrement plus fiables.** Ajouter une vitesse s’applique à la plage sélectionnée ; Couper et Garder uniquement sont indisponibles, avec la raison, quand ils ne laisseraient rien de la vidéo ; les boutons de zoom de la timeline deviennent − et + ; la barre de sélection se place sur la règle au lieu de masquer la barre de zoom ; Revenir à l’original n’a plus l’option destructive comme bouton par défaut ; et une caméra qui remplit le cadre affiche un conseil, avec la bulle à un clic dans la barre des menus. Les termes et la ponctuation du chinois simplifié et traditionnel sont unifiés, et l’anglais, l’espagnol et le français gagnent leurs formes au singulier.
+
 ## [0.6.1] - 2026-12-02
 
 ### Capture et enregistrement des fenêtres Liquid Glass

@@ -2,6 +2,23 @@
 
 ## [Unreleased]
 
+## [0.6.2] - 2026-12-03
+
+### Desbordamiento de Acceso rápido rediseñado
+
+- **Una pila plegada que se entiende de un vistazo.** Las capturas que superan las cinco tarjetas ahora se pliegan detrás de la tarjeta superior, que deja asomar los bordes de las demás con un contador `+N` encima, en lugar de una pequeña insignia separada de las tarjetas. Deja el puntero un momento sobre la tarjeta superior o el contador y **Más capturas** se abre junto a la columna, sin tapar ninguna tarjeta. Cada fila muestra la imagen, la hora (con la fecha si no es de hoy) y el tamaño o la duración de la grabación; las filas se resaltan al pasar el puntero y tienen su propio botón para cerrarlas.
+- **Se abre cuando quieres y se cierra al apartarte.** Pasar el puntero por encima ya no abre la lista. Se cierra poco después de que el puntero se aparte, al hacer clic en cualquier otro sitio (incluidas otras apps) o con `Esc`, que cierra primero la lista y después devuelve el teclado a la app en primer plano. La tarjeta que se pliega se encoge hacia la pila mientras el contador da un pequeño salto, y la que recuperas baja de la pila a la columna.
+
+### Atajos a la vista y errores que se explican
+
+- **Capturar, anotar y dibujar con más claridad.** Los botones con texto de la superposición de captura muestran su atajo al pasar el puntero; Grabar pantalla, Anotar área, Capturar texto y Captura con desplazamiento indican el modo con «?: teclas · Esc: cancelar»; y las teclas no disponibles o las capturas fallidas se explican junto al puntero en lugar de solo emitir un aviso sonoro. Con Hacer clic a través activado, Dibujar en pantalla y Guías y diseño indican que los clics y las teclas van a las apps hasta que vuelvas a elegir una herramienta. Los errores al copiar, guardar, fijar, imprimir, compartir y subir se explican con palabras.
+- **Mejoras en Capturar texto y Traducir área.** El zoom vuelve a funcionar (`⌘0` para ajustar, `⌘1` para tamaño real), una clave de API en la nube que aún no ha superado la prueba indica que todavía no está guardada, «Abrir en un panel» pasa a llamarse «Abrir en ventana», la confirmación de copia aparece en la fila copiada, las celdas de las tablas se editan con doble clic y muestran un aviso de edición con Revertir (`⌘Z` lo deshace), y el mensaje que aparece cuando no se encuentra nada ya no se corta.
+
+### Las mismas teclas en tarjetas, Historial, imágenes fijadas y Studio
+
+- **Comandos coherentes en todas partes.** `⌘O` abre con la app predeterminada y `⌘E` abre en el editor en las tarjetas de Acceso rápido, el Historial de capturas y las imágenes fijadas, y Guardar como es `⇧⌘S` en todas partes. En el Historial, `⇧⌘S`, `⇧⌘P` y `⌘E` ya funcionan, y su menú contextual usa los mismos iconos y el mismo orden que la tarjeta. Las imágenes fijadas giran con `⌘L`/`⌘R` y su submenú Transformar coincide con el de la tarjeta. Dibujar en pantalla tiene su propio icono, el menú principal añade Ocultar otros, Mostrar todo y Traer todo al frente, una dirección de réplica personalizada ya no muestra un error mientras escribes, y los atajos sin nada sobre lo que actuar explican por qué.
+- **Studio y grabación más fiables.** Añadir velocidad se aplica al tramo seleccionado; Cortar y Conservar solo esto se desactivan, con el motivo, cuando dejarían el vídeo vacío; los botones de zoom de la línea de tiempo son − y +; la barra de selección está en la regla en lugar de tapar la barra de zoom; Volver al original ya no tiene como botón predeterminado la opción destructiva; y cuando la cámara ocupa todo el encuadre aparece un aviso, con la burbuja a un clic en la barra de menús. Se han unificado los términos y la puntuación del chino simplificado y tradicional, y el inglés, el español y el francés ganan sus formas en singular.
+
 ## [0.6.1] - 2026-12-02
 
 ### Captura y grabación de ventanas Liquid Glass

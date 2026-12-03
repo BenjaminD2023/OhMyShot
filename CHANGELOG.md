@@ -9,6 +9,34 @@ Each entry links its implementation commits or merged pull request and credits v
 
 ## [Unreleased]
 
+## [0.6.2] - 2026-12-03
+
+### Quick Access overflow, redesigned
+
+- **A folded stack you can read at a glance.** Captures beyond the five-card column now fold into sheets peeking out from behind the top card, with a `+N` count above them, instead of a small badge set apart from the cards. Rest the pointer on the top card or the count and **More Captures** opens beside the column, clear of every card. Each row shows the picture, when it was taken (with the date when it isn't today), and its size or recording length; rows highlight on hover and have their own close button.
+- **Opens when you mean it, closes when you move on.** Passing over the stack no longer opens the list. It closes shortly after the pointer leaves, on a click anywhere else (other apps included), or with `Esc`, which closes the list before it hands the keys back to the app in front. A card folding away shrinks into the stack as the count nudges, and a card brought back drops out of it into the column.
+
+### Shortcuts you can see, failures that say why
+
+- **Clearer capturing, annotating, and drawing.** Labeled buttons on the capture overlay show their keys on hover; Record Screen, Annotate Area, Capture Text, and Scrolling Capture name their mode with `? Keys · Esc Cancel`; and unavailable keys or failed captures explain themselves beside the pointer instead of only beeping. With Click Through on, Draw on Screen and Guides & Layout say that clicks and keys go to the apps until you pick a tool again. Copy, save, pin, print, share, and upload failures are explained in words.
+- **Capture Text and Translate Area polish.** Zoom works again (`⌘0` to fit, `⌘1` for actual size), a cloud API key that hasn't passed its test says it isn't saved yet, Open in Panel is now Open in Window, copy feedback appears on the row you copied, table cells open for editing with a double-click and show an Edited notice with Revert (`⌘Z` undoes it), and the message shown when nothing is found is no longer cut off.
+
+### One set of keys across cards, History, Pins, and Studio
+
+- **Consistent commands everywhere.** `⌘O` opens in the default app and `⌘E` in the editor across Quick Access cards, Capture History, and pins, and Save As is `⇧⌘S` everywhere. History's `⇧⌘S`, `⇧⌘P`, and `⌘E` now work, and its context menu matches the card's icons and order. Pins rotate with `⌘L`/`⌘R`, and their Transform submenu matches the card's. Draw on Screen has its own icon, the main menu gains Hide Others, Show All, and Bring All to Front, a custom mirror address no longer shows an error while you type, and shortcuts with nothing to act on say why.
+- **Steadier Studio and recording.** Add Speed applies to the selected range; Cut and Keep Only are unavailable, with the reason, when they would leave nothing of the movie; the timeline zoom buttons read − and +; the selection bar sits on the ruler instead of covering the zoom bar; Revert to Original no longer defaults to the destructive button; and a camera that fills the frame shows a hint, with the bubble one click away in the menu bar. Chinese terms and punctuation are unified across Simplified and Traditional Chinese, and English, Spanish, and French gain their singular forms.
+
+### Changed
+
+- **Quick Access overflow ([3e80f3a]).** More Captures opens after a short rest on the top card or the `+N` count, closes when the pointer leaves or on a click elsewhere, and `Esc` closes it before handing the keys back.
+- **Save As and pin shortcuts ([3e80f3a]).** Save As is `⇧⌘S` everywhere and Save a Copy as Project moves to `⌥⇧⌘S`. A pin's Lock moves from `⌘L` to `⇧⌘L`, so `⌘L`/`⌘R` rotate pins as they do cards and the editor.
+- **Studio keys ([3e80f3a]).** Delete removes the selected edit only when no control has the keyboard, and a redaction's start nudges with `⌘←`/`⌘→` instead of `⌃←`/`⌃→`, which switch desktops.
+- **Draw on Screen text ([3e80f3a]).** `Esc` while typing keeps the text, as it does in the editor.
+
+### Fixed
+
+- **UI consistency and clarity audit ([3e80f3a]).** Fixed the Quick Access overflow list covering the top card and listing only full dates; capture-overlay buttons that hid their keys; bare beeps for unavailable keys and failed captures; Guides & Layout units, context menu, Clear scope, and undo steps; a corner-radius control that looked like a second stroke width; Capture Text zoom, copy feedback, and its truncated not-found message; History shortcuts that did nothing; Add Speed ignoring the selection; Studio's selection bar covering the zoom bar; and inconsistent Chinese terms.
+
 ## [0.6.1] - 2026-12-02
 
 ### Liquid Glass window capture & recording
@@ -670,6 +698,7 @@ Each entry links its implementation commits or merged pull request and credits v
 [#86]: https://github.com/MMFoundation/OhMyShot/pull/86
 [#88]: https://github.com/MMFoundation/OhMyShot/pull/88
 [#89]: https://github.com/MMFoundation/OhMyShot/pull/89
+[3e80f3a]: https://github.com/MMFoundation/OhMyShot/commit/3e80f3ad3b8359ba899d127cedab9bd7dc1f766b
 [@BenjaminD2023]: https://github.com/BenjaminD2023
 [@bobbyhuang-dev]: https://github.com/bobbyhuang-dev
 [@fzlzjerry]: https://github.com/fzlzjerry
