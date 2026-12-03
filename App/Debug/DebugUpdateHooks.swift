@@ -18,6 +18,9 @@ struct DebugUpdateHooks {
     /// The launcher's view in a window behind the wallpaper (dark or light, after these key codes), and closing it again.
     let renderMenu: (Bool, [UInt16]) -> NSWindow?
     let closeMenuRender: () -> Void
+    /// Settings' Customize Tiles… in a window behind the wallpaper (dark or light), and closing it again.
+    let renderTilesSheet: (Bool) -> NSWindow?
+    let closeTilesSheetRender: () -> Void
     /// A Settings window of the hooks' own, not the one the user may have open.
     let makeSettings: () -> SettingsWindowController
     let capture: (NSWindow, String) async -> Void
@@ -55,6 +58,17 @@ struct DebugUpdateHooks {
             // render=1&mode=dark&keys=125,124&name=: the launcher's view behind the wallpaper as <name>.png
             // (capture-launcher-<light|dark>), after those key codes were pressed in it (125 Down, 124 Right), then
             // closed; without render the real popover opens at the menu bar.
+            // sheet=1 renders Settings' Customize Tiles… in its place (tiles-sheet-<light|dark>).
+            if value("render") == "1", value("sheet") == "1" {
+                let dark = value("mode") == "dark"
+                guard let window = renderTilesSheet(dark) else { return true }
+                Task {
+                    try? await Task.sleep(for: .milliseconds(600))
+                    await capture(window, value("name") ?? "tiles-sheet-\(dark ? "dark" : "light")")
+                    closeTilesSheetRender()
+                }
+                return true
+            }
             if value("render") == "1" {
                 let dark = value("mode") == "dark"
                 let keys = (value("keys") ?? "").split(separator: ",").compactMap { UInt16($0) }

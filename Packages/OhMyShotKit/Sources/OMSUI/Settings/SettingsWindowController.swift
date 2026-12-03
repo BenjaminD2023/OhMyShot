@@ -72,6 +72,8 @@ public struct SettingsDependencies {
     public let updates: UpdateStatus?
     /// The notices of OhMyShot and of the software it is built with (App/Acknowledgments.md), which About shows.
     public let acknowledgments: URL?
+    /// The menu bar launcher's tiles, for Settings › General › Menu bar › Customize Tiles…; nil leaves the button out.
+    public let launcherTiles: (() -> LauncherTileChoices)?
 
     /// What Settings › Sharing does with a finished upload.
     public struct UploadRecordActions {
@@ -146,7 +148,8 @@ public struct SettingsDependencies {
         modelPacks: ModelPackCenter? = nil,
         cloudModels: CloudModelStore? = nil,
         updates: UpdateStatus? = nil,
-        acknowledgments: URL? = nil
+        acknowledgments: URL? = nil,
+        launcherTiles: (() -> LauncherTileChoices)? = nil
     ) {
         self.settings = settings
         self.customShortcuts = customShortcuts ?? CustomCaptureShortcutStore()
@@ -164,6 +167,7 @@ public struct SettingsDependencies {
         self.cloudModels = cloudModels
         self.updates = updates
         self.acknowledgments = acknowledgments
+        self.launcherTiles = launcherTiles
     }
 }
 
@@ -354,7 +358,8 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
                 showOnboarding: dependencies.showOnboarding,
                 retention: retention,
                 updates: dependencies.updates,
-                onReset: { dependencies.backgrounds.setAutomatic(nil) }
+                onReset: { dependencies.backgrounds.setAutomatic(nil) },
+                launcherTiles: dependencies.launcherTiles
             ))
         case .capture:
             host(CaptureSettingsView(settings: dependencies.settings))

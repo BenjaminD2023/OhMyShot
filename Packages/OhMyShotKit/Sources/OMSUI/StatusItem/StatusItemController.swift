@@ -197,6 +197,22 @@ public final class StatusItemController {
     private let quit: () -> Void
     private let debugEntries: [Entry]
 
+    /// Which tiles the launcher shows, and in what order: Settings › General › Menu bar › Customize Tiles…, read each time
+    /// it opens.
+    public var tileLayout: () -> LauncherTileLayout = { LauncherTileLayout() }
+
+    /// The launcher's tiles as they can be chosen, in their own order, for Customize Tiles…: the ways to capture, then
+    /// the tools. A command that has no tile now (Capture Formula without its pack) is not among them.
+    public func launcherTileChoices() -> LauncherTileChoices {
+        let model = makeLauncherModel()
+        func choices(_ entries: [Entry]) -> [LauncherTileChoice] {
+            entries.compactMap { entry in
+                entry.shortcut.map { LauncherTileChoice(id: $0.rawValue, title: entry.title, systemImage: entry.systemImage) }
+            }
+        }
+        return LauncherTileChoices(capture: choices(model.allCaptureTiles), tools: choices(model.allToolTiles))
+    }
+
     /// The window ID is useful only while the popover is open; callers may use this exact ID for a scoped capture.
     public var launcherWindowID: CGWindowID? {
         guard launcher.isShown, let number = launcher.contentViewController?.view.window?.windowNumber, number > 0 else { return nil }
@@ -605,7 +621,7 @@ public final class StatusItemController {
                              imageEntries: imageEntries, historyEntries: historyEntries, pinEntries: pinEntries,
                              priorityEntries: priorityEntries, appEntries: appEntries,
                              debugEntries: debugEntries, openSettings: openSettings,
-                             editShortcut: editShortcut, quit: quit)
+                             editShortcut: editShortcut, quit: quit, tileLayout: tileLayout())
     }
 
     private func showLauncher() {

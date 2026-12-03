@@ -7828,6 +7828,40 @@
         }
       }
     },
+    "Choose the tiles the menu bar shows, and drag them into the order you want. A command left out keeps its shortcut." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Elige los mosaicos que muestra la barra de menús y arrástralos para ordenarlos como quieras. Un comando que quites conserva su atajo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choisissez les tuiles qu’affiche la barre des menus et faites-les glisser dans l’ordre voulu. Une commande retirée garde son raccourci."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "メニューバーに表示するタイルを選び、ドラッグして好きな順序に並べ替えます。表示しないコマンドもショートカットはそのまま使えます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选择菜单栏显示的磁贴，并拖移它们排成你想要的顺序。隐藏的命令仍保留其快捷键。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "選擇選單列顯示的磚塊，並拖移它們排成你想要的順序。隱藏的指令仍保留其快速鍵。"
+          }
+        }
+      }
+    },
     "Choose…" : {
       "localizations" : {
         "es" : {
@@ -12342,6 +12376,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "自訂快速鍵將會清除，並回復為預設快速鍵。"
+          }
+        }
+      }
+    },
+    "Customize Tiles…" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Personalizar mosaicos…"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Personnaliser les tuiles…"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "タイルをカスタマイズ…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自定磁贴…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自訂磚塊…"
           }
         }
       }
@@ -22517,6 +22585,40 @@
         }
       }
     },
+    "Menu Bar Tiles" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mosaicos de la barra de menús"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tuiles de la barre des menus"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "メニューバーのタイル"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "菜单栏磁贴"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "選單列磚塊"
+          }
+        }
+      }
+    },
     "Menu bar" : {
       "localizations" : {
         "es" : {
@@ -31861,6 +31963,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Rétablir la valeur par défaut"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "デフォルトに戻す"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "恢复默认"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回復預設值"
+          }
+        }
+      }
+    },
+    "Restore Defaults" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Restaurar valores predeterminados"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rétablir les réglages par défaut"
           }
         },
         "ja" : {

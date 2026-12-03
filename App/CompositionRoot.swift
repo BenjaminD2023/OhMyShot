@@ -331,6 +331,7 @@ final class CompositionRoot {
         configureCaptureOverlay()
         configureReplay()
         let statusItem = makeStatusItem()
+        statusItem.tileLayout = { [weak self] in self?.settings.launcherTiles ?? LauncherTileLayout() }
         self.statusItem = statusItem
         automation = makeAutomationController()
         automation?.runPreset = { [weak self] in self?.runAutomationPreset($0) }
@@ -1127,7 +1128,8 @@ final class CompositionRoot {
             modelPacks: readerPacks.center,
             cloudModels: shownCloudModels,
             updates: updates?.status,
-            acknowledgments: Bundle.main.url(forResource: "Acknowledgments", withExtension: "md")
+            acknowledgments: Bundle.main.url(forResource: "Acknowledgments", withExtension: "md"),
+            launcherTiles: { [weak self] in self?.statusItem?.launcherTileChoices() ?? .none }
         ))
         controller.onClose = MemoryRelief.releasingOnNextTurn { [weak self] in self?.settingsWindow = nil }
         return controller

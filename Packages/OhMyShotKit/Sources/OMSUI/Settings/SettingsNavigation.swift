@@ -40,6 +40,8 @@ extension SettingsTab {
                 ], keywords: String(localized: "SEARCH_KEYWORDS_UPDATES", defaultValue: "upgrade, new version, latest version, release notes", bundle: .module)),
                 SettingsSearchRow(String(localized: "Menu bar", bundle: .module), terms: [
                     String(localized: "Show icon", bundle: .module),
+                    String(localized: "Customize Tiles…", bundle: .module),
+                    String(localized: "Menu Bar Tiles", bundle: .module),
                 ], keywords: String(localized: "SEARCH_KEYWORDS_MENU_BAR", defaultValue: "status bar, menubar, tray, hide icon", bundle: .module)),
                 SettingsSearchRow(String(localized: "Sound", bundle: .module), terms: [
                     String(localized: "Play sounds", bundle: .module),

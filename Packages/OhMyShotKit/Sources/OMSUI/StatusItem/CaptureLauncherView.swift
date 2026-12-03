@@ -22,6 +22,8 @@ struct CaptureLauncherModel {
     /// Opens Settings › Shortcuts on a shortcut's row, or on the pane for none.
     let editShortcut: (CaptureShortcut?) -> Void
     let quit: () -> Void
+    /// Which tiles show, and in what order (Settings › General › Menu bar › Customize Tiles…).
+    var tileLayout = LauncherTileLayout()
 
     /// The ways to take a capture, first, in reading order; every other command with a shortcut follows them
     /// under Tools, in the status menu's order.
@@ -32,12 +34,22 @@ struct CaptureLauncherModel {
 
     private var commands: [Entry] { visible(captureEntries + toolEntries + pinEntries + historyEntries) }
 
-    var captureTiles: [Entry] {
+    var captureTiles: [Entry] { arranged(allCaptureTiles) }
+
+    var toolTiles: [Entry] { arranged(allToolTiles) }
+
+    /// The ways to capture as tiles, in their own order, those left out in Settings too.
+    var allCaptureTiles: [Entry] {
         Self.captureShortcuts.compactMap { shortcut in commands.first { $0.shortcut == shortcut && !Self.isStatus($0) } }
     }
 
-    var toolTiles: [Entry] {
+    /// Every other command with a shortcut as a tile, in the status menu's order, those left out in Settings too.
+    var allToolTiles: [Entry] {
         commands.filter { entry in !Self.isStatus(entry) && (entry.shortcut.map { !Self.captureShortcuts.contains($0) } ?? false) }
+    }
+
+    private func arranged(_ tiles: [Entry]) -> [Entry] {
+        tileLayout.arranged(tiles) { $0.shortcut?.rawValue ?? "" }
     }
 
     /// Commands that exist only while something runs (a waiting update, cancelling a scrolling capture,

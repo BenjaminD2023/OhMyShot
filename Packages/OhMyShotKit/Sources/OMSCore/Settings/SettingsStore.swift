@@ -16,6 +16,14 @@ public final class SettingsStore {
         didSet { defaults.set(showMenuBarIcon, forKey: Key.showMenuBarIcon) }
     }
 
+    /// Which tiles the menu bar launcher shows, and in what order: every tile in its own order until chosen.
+    public var launcherTiles: LauncherTileLayout {
+        didSet {
+            defaults.set(launcherTiles.order, forKey: Key.launcherTileOrder)
+            defaults.set(launcherTiles.hidden.sorted(), forKey: Key.launcherHiddenTiles)
+        }
+    }
+
     public var playSounds: Bool {
         didSet { defaults.set(playSounds, forKey: Key.playSounds) }
     }
@@ -662,6 +670,8 @@ public final class SettingsStore {
         self.defaults = defaults
         let registered: [Key: Any] = [
             .showMenuBarIcon: true,
+            .launcherTileOrder: [String](),
+            .launcherHiddenTiles: [String](),
             .playSounds: true,
             .sendsUsageData: true,
             .checksForUpdates: true,
@@ -759,6 +769,10 @@ public final class SettingsStore {
         ]
         defaults.register(defaults: Dictionary(uniqueKeysWithValues: registered.map { ($0.key.rawValue, $0.value) }))
         showMenuBarIcon = defaults.bool(forKey: Key.showMenuBarIcon)
+        launcherTiles = LauncherTileLayout(
+            order: defaults.stringArray(forKey: Key.launcherTileOrder) ?? [],
+            hidden: Set(defaults.stringArray(forKey: Key.launcherHiddenTiles) ?? [])
+        )
         playSounds = defaults.bool(forKey: Key.playSounds)
         sendsUsageData = defaults.bool(forKey: Key.sendsUsageData)
         checksForUpdates = defaults.bool(forKey: Key.checksForUpdates)
@@ -904,6 +918,7 @@ public final class SettingsStore {
         // Read back as a launch reads them; each value is set here so whatever observes it hears the change.
         let fresh = SettingsStore(defaults: defaults)
         showMenuBarIcon = fresh.showMenuBarIcon
+        launcherTiles = fresh.launcherTiles
         playSounds = fresh.playSounds
         sendsUsageData = fresh.sendsUsageData
         checksForUpdates = fresh.checksForUpdates
@@ -1059,6 +1074,8 @@ public final class SettingsStore {
     /// Every key the store keeps, each spelled as the setting it holds; `resetToDefaults` goes through them all.
     fileprivate enum Key: String, CaseIterable {
         case showMenuBarIcon
+        case launcherTileOrder
+        case launcherHiddenTiles
         case playSounds
         case sendsUsageData
         case checksForUpdates

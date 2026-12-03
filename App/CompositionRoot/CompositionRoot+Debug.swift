@@ -54,6 +54,11 @@ extension CompositionRoot {
             },
             renderMenu: { [weak self] dark, keys in self?.statusItem?.launcherWindowForDebugging(dark: dark, keys: keys) },
             closeMenuRender: { [weak self] in self?.statusItem?.closeLauncherWindowForDebugging() },
+            renderTilesSheet: { [weak self] dark in
+                guard let self, let statusItem else { return nil }
+                return LauncherTilesSheetDebug.render(settings: settings, choices: statusItem.launcherTileChoices(), dark: dark)
+            },
+            closeTilesSheetRender: { LauncherTilesSheetDebug.close() },
             makeSettings: makeSettings,
             capture: capture
         )

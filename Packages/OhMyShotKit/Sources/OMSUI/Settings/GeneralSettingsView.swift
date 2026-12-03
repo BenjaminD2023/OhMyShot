@@ -14,6 +14,9 @@ struct GeneralSettingsView: View {
     let updates: UpdateStatus?
     /// Additional cleanup (such as resetting the automatic screenshot background preset) after `resetToDefaults()`.
     var onReset: (() -> Void)? = nil
+    /// The menu bar launcher's tiles, for Customize Tiles…; nil leaves the button out.
+    var launcherTiles: (() -> LauncherTileChoices)? = nil
+    @State private var customizesTiles = false
     @State private var launchAtLogin = false
     @State private var loadedLaunchAtLogin = false
     @State private var loginItemError: String?
@@ -95,8 +98,20 @@ struct GeneralSettingsView: View {
                 UpdatesRow(settings: settings, updates: updates)
             }
             SettingsRow(String(localized: "Menu bar", bundle: .module)) {
-                Toggle(isOn: $settings.showMenuBarIcon) {
-                    Text("Show icon", bundle: .module)
+                HStack(spacing: 12) {
+                    Toggle(isOn: $settings.showMenuBarIcon) {
+                        Text("Show icon", bundle: .module)
+                    }
+                    if let launcherTiles {
+                        Button {
+                            customizesTiles = true
+                        } label: {
+                            Text("Customize Tiles…", bundle: .module)
+                        }
+                        .sheet(isPresented: $customizesTiles) {
+                            LauncherTilesSheet(settings: settings, choices: launcherTiles())
+                        }
+                    }
                 }
             }
             SettingsRow(String(localized: "Sound", bundle: .module)) {
