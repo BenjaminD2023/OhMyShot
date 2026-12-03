@@ -457,30 +457,30 @@ final class CaptureCoordinator {
             case .copy:
                 await deliver(
                     captured, appName: context.appName, windowTitle: context.windowTitle,
-                    copiesToClipboard: context.copiesToClipboard, marks: result.document, copy: .always,
+                    copiesToClipboard: context.copiesToClipboard, marks: result.document, copy: .always, area: captured.frame,
                     followUp: CaptureFollowUp(options: context.options)
                 )
             case .save:
                 await deliver(
                     captured, appName: context.appName, windowTitle: context.windowTitle,
-                    copiesToClipboard: context.copiesToClipboard, marks: result.document, savesCopy: true,
+                    copiesToClipboard: context.copiesToClipboard, marks: result.document, savesCopy: true, area: captured.frame,
                     followUp: CaptureFollowUp(options: context.options)
                 )
             case .openInEditor:
                 await deliver(
                     captured, appName: context.appName, windowTitle: context.windowTitle,
-                    marks: result.document, playsSound: false,
+                    marks: result.document, playsSound: false, area: captured.frame,
                     followUp: CaptureFollowUp(action: .annotate, options: context.options)
                 )
             case .pin:
                 await deliver(
                     captured, appName: context.appName, windowTitle: context.windowTitle,
-                    marks: result.document, followUp: CaptureFollowUp(action: .pin, options: context.options)
+                    marks: result.document, area: captured.frame, followUp: CaptureFollowUp(action: .pin, options: context.options)
                 )
             case .upload:
                 await deliver(
                     captured, appName: context.appName, windowTitle: context.windowTitle,
-                    copiesToClipboard: context.copiesToClipboard, marks: result.document,
+                    copiesToClipboard: context.copiesToClipboard, marks: result.document, area: captured.frame,
                     followUp: CaptureFollowUp(action: .upload, options: context.options)
                 )
             }
@@ -786,7 +786,7 @@ final class CaptureCoordinator {
             desktopHide?.release()
             probe.end()
             try Task.checkCancellation()
-            await deliver(frame, appName: appName, windowTitle: windowTitle, copiesToClipboard: copiesToClipboard, followUp: followUp)
+            await deliver(frame, appName: appName, windowTitle: windowTitle, copiesToClipboard: copiesToClipboard, area: rect, followUp: followUp)
         } catch {
             desktopHide?.release()
             guard !Task.isCancelled else { return followUp.finish(nil) }
@@ -875,7 +875,10 @@ final class CaptureCoordinator {
         if let frozen {
             desktopHide?.release()
             runCaptureTask(for: context.followUp) { [self] in
-                await deliver(frozen, appName: context.app, windowTitle: context.title, copiesToClipboard: context.copiesToClipboard, followUp: context.followUp)
+                await deliver(
+                    frozen, appName: context.app, windowTitle: context.title, copiesToClipboard: context.copiesToClipboard, area: rect,
+                    followUp: context.followUp
+                )
             }
         } else {
             runCaptureTask(for: context.followUp, desktopHide: desktopHide) { [self] in

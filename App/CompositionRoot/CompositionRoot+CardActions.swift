@@ -519,9 +519,11 @@ extension CompositionRoot {
         }
     }
 
-    /// Brings a history item back as a Quick Access card.
+    /// Brings a history item back as a Quick Access card. A capture of an area brings its area back too, as the one
+    /// Capture Previous Area and the overlay's L take next, while its display is still where it was.
     func restore(_ entry: HistoryItem) async {
         quickAccess.restore(entry, on: displays.layout.pointerDisplay?.id ?? 0)
+        if let area = entry.area?.area(in: displays.layout) { captures.noteLastArea(area) }
     }
 
     func quickAccessItem(for entry: HistoryItem) async -> QuickAccessItem? {

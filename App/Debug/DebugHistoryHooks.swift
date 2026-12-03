@@ -65,6 +65,27 @@ extension DebugHooks {
             }
         case "history-restore-latest":
             restoreLatestFromHistory()
+        case "history-area-check":
+            // The drawn page kept as a capture of an area, another area taken after it, then the page restored from
+            // Capture History: logs the area the record keeps and what Capture Previous Area takes before and after
+            // (numbers only), then deletes the page again. The screen is never read.
+            guard let image = DebugPanelDemo.image(), let display = displays.layout.primary else { return true }
+            let kept = CGRect(x: display.frame.minX + 120, y: display.frame.minY + 140, width: 400, height: 260)
+            let later = CGRect(x: display.frame.minX + 10, y: display.frame.minY + 10, width: 50, height: 50)
+            Task { [self] in
+                guard let entry = await captures.deliverDemo(image, displayID: display.id, area: kept) else {
+                    return Log.app.notice("debug.history-area-check failed to keep the page")
+                }
+                captures.noteLastArea(later)
+                let before = captures.previousArea.map(NSStringFromRect) ?? "none"
+                // Restore reads the record back from disk, so "after" shows what was written.
+                let record = entry.area.map { NSStringFromRect($0.area) } ?? "none"
+                restoreLatestFromHistory()
+                try? await Task.sleep(for: .milliseconds(500))
+                let after = captures.previousArea.map(NSStringFromRect) ?? "none"
+                Log.app.notice("debug.history-area-check kept=\(NSStringFromRect(kept), privacy: .public) record=\(record, privacy: .public) before=\(before, privacy: .public) after=\(after, privacy: .public)")
+                deleteLatestFromHistory()
+            }
         case "retention":
             // value=never|oneDay|threeDays|oneWeek|oneMonth
             let value = Self.parameter("value", in: url)

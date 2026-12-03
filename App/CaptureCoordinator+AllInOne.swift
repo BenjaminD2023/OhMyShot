@@ -99,7 +99,10 @@ extension CaptureCoordinator {
         if let frozen {
             desktopHide?.release()
             runCaptureTask(for: followUp) { [self, followUp] in
-                await deliver(frozen, appName: context.app, windowTitle: context.title, copiesToClipboard: context.copiesToClipboard, followUp: followUp)
+                await deliver(
+                    frozen, appName: context.app, windowTitle: context.title, copiesToClipboard: context.copiesToClipboard, area: area,
+                    followUp: followUp
+                )
             }
         } else {
             let transientSnapshots = overlay.transientCaptureSnapshots

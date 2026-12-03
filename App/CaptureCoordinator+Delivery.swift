@@ -63,9 +63,11 @@ extension CaptureCoordinator {
     /// Delivers a drawn picture as if it were a capture (history and a card), never touching the
     /// clipboard: for scripted checks that must not read the screen.
     @discardableResult
-    func deliverDemo(_ image: CGImage, displayID: CGDirectDisplayID, followUp: CaptureFollowUp = .none) async -> HistoryItem? {
+    func deliverDemo(
+        _ image: CGImage, displayID: CGDirectDisplayID, area: CGRect? = nil, followUp: CaptureFollowUp = .none
+    ) async -> HistoryItem? {
         let frame = CapturedFrame(image: image, hdrImage: nil, displayID: displayID, frame: CGRect(x: 0, y: 0, width: CGFloat(image.width) / 2, height: CGFloat(image.height) / 2))
-        return await deliver(frame, appName: "Demo", copiesToClipboard: false, followUp: followUp)
+        return await deliver(frame, appName: "Demo", copiesToClipboard: false, area: area, followUp: followUp)
     }
     #endif
 
@@ -95,11 +97,12 @@ extension CaptureCoordinator {
     /// for the editor that can't be kept opens there all the same, outside History until History takes it, so what was
     /// drawn on it is not lost.
     /// `pixelsPerPoint` is the capture's scale where its frame does not give it (a window's, larger by its shadow).
+    /// `area` is the area of the screen a capture of an area took, which its record keeps for Restore (`HistoryItem.area`).
     @discardableResult
     func deliver(
         _ frame: CapturedFrame, appName: String?, windowTitle: String? = nil, copiesToClipboard: Bool = true,
         marks: AnnotationDocument? = nil, copy: Copy = .asSet, savesCopy: Bool = false, showsCard: Bool = true, playsSound: Bool = true,
-        background: CaptureBackground = .automatic, pixelsPerPoint: CGFloat? = nil, followUp: CaptureFollowUp = .none
+        background: CaptureBackground = .automatic, pixelsPerPoint: CGFloat? = nil, area: CGRect? = nil, followUp: CaptureFollowUp = .none
     ) async -> HistoryItem? {
         guard !Task.isCancelled else { followUp.finish(nil); return nil }
         let plan = CaptureDeliveryPlan.resolve(
@@ -115,12 +118,13 @@ extension CaptureCoordinator {
         // One moment for the name and the record, which a copy saved later is named from again.
         let takenAt = Date.now
         let name = settings.nextFileName(date: takenAt, appName: appName, windowTitle: windowTitle)
+        let rememberedArea = Self.rememberedArea(area, of: frame, in: displays.layout)
         // The capture as it was taken, kept in the history under that name.
         let add = { [history, onDeliveryProfile] (png: Data, hold: ((UUID) -> Void)?) in
             let entry = try history.add(
                 data: png, name: name, fileExtension: ImageExporter.Format.png.fileExtension, kind: .screenshot,
                 pixelWidth: frame.image.width, pixelHeight: frame.image.height, appName: appName, pixelsPerPoint: Double(scale),
-                windowTitle: windowTitle, isTemplateNamed: true, date: takenAt
+                windowTitle: windowTitle, isTemplateNamed: true, area: rememberedArea, date: takenAt
             )
             hold?(entry.id)
             guard plan.hasCustomProfile else { return entry }
@@ -166,6 +170,14 @@ extension CaptureCoordinator {
                                   progress: progress, add: add)
             return nil
         }
+    }
+
+    /// An area taken, kept with the display under its middle (the frame's when it is between displays), so it is
+    /// recalled only while that display is where it was.
+    static func rememberedArea(_ area: CGRect?, of frame: CapturedFrame, in layout: DisplayLayout) -> RememberedArea? {
+        guard let area, area.width >= 1, area.height >= 1 else { return nil }
+        guard let display = layout.display(at: CGPoint(x: area.midX, y: area.midY)) ?? layout.display(id: frame.displayID) else { return nil }
+        return RememberedArea(area: area, on: display)
     }
 
     private func renderForDelivery(
