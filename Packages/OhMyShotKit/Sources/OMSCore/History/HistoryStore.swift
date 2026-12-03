@@ -656,7 +656,8 @@ public final class HistoryStore: Sendable {
     }
 
     /// Moves the capture to the Trash, where it can still be recovered, and forgets it. A Studio recording's
-    /// `.studio` project bundle is moved to the Trash beside it rather than deleted permanently.
+    /// `.studio` project bundle is moved to the Trash beside it rather than deleted permanently. `trash` takes each
+    /// file away: the app erases them instead while Settings › General › Deleting says so.
     public func moveToTrash(
         _ item: HistoryItem, trash: (URL) throws -> Void = { try FileManager.default.trashItem(at: $0, resultingItemURL: nil) }
     ) throws {

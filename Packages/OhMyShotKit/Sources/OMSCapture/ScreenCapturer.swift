@@ -294,12 +294,14 @@ public final class ScreenCapturer {
         showsCursor: Bool = false,
         includingOwnWindows: Bool = false,
         includingOwnWindowID: CGWindowID? = nil,
-        includedWindowIDs: Set<CGWindowID> = []
+        includedWindowIDs: Set<CGWindowID> = [],
+        hiding: HiddenChrome = .none
     ) async throws -> CapturedFrame {
         try await capture(
             display: display, region: nil, dynamicRange: dynamicRange, showsCursor: showsCursor,
             includingOwnWindows: includingOwnWindows, includingOwnWindowID: includingOwnWindowID,
-            includedWindowIDs: resolvedIncludedWindowIDs(includedWindowIDs, includingOwnWindows: includingOwnWindows)
+            includedWindowIDs: resolvedIncludedWindowIDs(includedWindowIDs, includingOwnWindows: includingOwnWindows),
+            hiding: hiding
         )
     }
 
@@ -309,11 +311,13 @@ public final class ScreenCapturer {
         on display: DisplayInfo,
         dynamicRange: DynamicRange = .sdr,
         showsCursor: Bool = false,
-        includedWindowIDs: Set<CGWindowID> = []
+        includedWindowIDs: Set<CGWindowID> = [],
+        hiding: HiddenChrome = .none
     ) async throws -> CapturedFrame {
         try await capture(
             display: display, region: rect, dynamicRange: dynamicRange, showsCursor: showsCursor,
-            includingOwnWindows: false, includingOwnWindowID: nil, includedWindowIDs: resolvedIncludedWindowIDs(includedWindowIDs)
+            includingOwnWindows: false, includingOwnWindowID: nil, includedWindowIDs: resolvedIncludedWindowIDs(includedWindowIDs),
+            hiding: hiding
         )
     }
 
@@ -329,7 +333,7 @@ public final class ScreenCapturer {
     /// whichever display's part it falls.
     public func captureArea(
         _ rect: CGRect, in layout: DisplayLayout, wantsHDR: Bool = false, showsCursor: Bool = false,
-        includedWindowIDs: Set<CGWindowID> = []
+        includedWindowIDs: Set<CGWindowID> = [], hiding: HiddenChrome = .none
     ) async throws -> CapturedFrame {
         let displays = layout.displays.filter { !$0.frame.intersection(rect).isEmpty }
         guard let first = displays.first else { throw CaptureError.emptyResult }
@@ -339,7 +343,8 @@ public final class ScreenCapturer {
             let frame = try await capture(
                 display: display, region: rect,
                 dynamicRange: displays.count == 1 ? Self.dynamicRange(wantsHDR: wantsHDR, on: display) : .sdr,
-                showsCursor: showsCursor, includingOwnWindows: false, includingOwnWindowID: nil, includedWindowIDs: included
+                showsCursor: showsCursor, includingOwnWindows: false, includingOwnWindowID: nil, includedWindowIDs: included,
+                hiding: hiding
             )
             if displays.count == 1 { return frame }
             parts.append(frame)
@@ -581,9 +586,10 @@ public final class ScreenCapturer {
 
     /// The source for recording `target` on `display`. Areas and displays are recorded as the screen
     /// shows them, without this app's windows except the pins (as captures take them) and `including`
-    /// (what a recording shows on purpose); a window is recorded on its own, without what covers it.
+    /// (what a recording shows on purpose), and without the menu bar or the Dock that `hiding` leaves out; a window is
+    /// recorded on its own, without what covers it.
     public func recordingSource(
-        for target: RecordingTarget, on display: DisplayInfo, including: Set<CGWindowID> = []
+        for target: RecordingTarget, on display: DisplayInfo, including: Set<CGWindowID> = [], hiding: HiddenChrome = .none
     ) async throws -> RecordingSource {
         if case .window(let window) = target {
             return try await windowRecordingSource(for: window, on: display)
@@ -592,7 +598,7 @@ public final class ScreenCapturer {
         let scDisplay = try await content.display(id: display.id)
         let excluded = try await content.ownApplication().map { [$0] } ?? []
         let excepted = included.isEmpty ? [] : try await content.windows(withIDs: included)
-        let filter = SCContentFilter(display: scDisplay, excludingApplications: excluded, exceptingWindows: excepted)
+        let filter = try await displayFilter(scDisplay, excluding: excluded, excepting: excepted, hiding: hiding)
         let area = if case .area(let rect) = target { rect.intersection(display.frame) } else { display.frame }
         return try Self.displayRecordingSource(filter: filter, area: area, on: display)
     }
@@ -734,6 +740,22 @@ public final class ScreenCapturer {
         return corners
     }
 
+    /// A display's filter leaving out `excluded` apps but for `excepted` windows, and the menu bar and the Dock as
+    /// `hiding` says: the wallpaper shows where they were. The menu bar goes by the filter's own switch; the Dock by
+    /// leaving its app out, but for what it draws beneath the desktop's icons.
+    private func displayFilter(
+        _ display: SCDisplay, excluding excluded: [SCRunningApplication], excepting excepted: [SCWindow], hiding: HiddenChrome
+    ) async throws -> SCContentFilter {
+        var excluded = excluded, excepted = excepted
+        if hiding.dock, let dock = try await content.dock() {
+            excluded.append(dock.application)
+            excepted += dock.kept
+        }
+        let filter = SCContentFilter(display: display, excludingApplications: excluded, exceptingWindows: excepted)
+        if hiding.menuBar { filter.includeMenuBar = false }
+        return filter
+    }
+
     func resolvedIncludedWindowIDs(_ requested: Set<CGWindowID>, includingOwnWindows: Bool = false) -> Set<CGWindowID> {
         includingOwnWindows ? [] : (includedWindowIDs?() ?? []).union(requested)
     }
@@ -745,7 +767,8 @@ public final class ScreenCapturer {
         showsCursor: Bool,
         includingOwnWindows: Bool,
         includingOwnWindowID: CGWindowID?,
-        includedWindowIDs: Set<CGWindowID>
+        includedWindowIDs: Set<CGWindowID>,
+        hiding: HiddenChrome
     ) async throws -> CapturedFrame {
         let scDisplay = try await content.display(id: display.id)
         let excluded = includingOwnWindows ? [] : try await content.ownApplication().map { [$0] } ?? []
@@ -759,7 +782,7 @@ public final class ScreenCapturer {
         }
         let exceptedIDs = includedWindowIDs.union(explicit.map(\.windowID))
         let excepted = exceptedIDs.isEmpty ? [] : try await content.windows(withIDs: exceptedIDs)
-        let filter = SCContentFilter(display: scDisplay, excludingApplications: excluded, exceptingWindows: excepted)
+        let filter = try await displayFilter(scDisplay, excluding: excluded, excepting: excepted, hiding: hiding)
 
         let captured = region.map { $0.intersection(display.frame) } ?? display.frame
         guard !captured.isEmpty else { throw CaptureError.emptyResult }

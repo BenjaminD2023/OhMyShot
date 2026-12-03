@@ -139,7 +139,7 @@ struct HistoryCard: View {
                 }
             }
         }
-        .accessibilityAction(named: Text("Move to Trash", bundle: .module)) { model.requestTrash([item]) }
+        .accessibilityAction(named: Text(verbatim: model.deletion.action)) { model.requestTrash([item]) }
     }
 
     private var uploadFailure: String? {
@@ -343,7 +343,7 @@ struct HistoryCard: View {
                 ) { model.copy([item]) }
                 iconButton("square.and.arrow.down", Text("Save", bundle: .module)) { model.actions.save(item) }
                 iconButton("folder", Text("Show Original in Finder", bundle: .module)) { model.actions.reveal(item) }
-                iconButton("trash", Text("Move to Trash", bundle: .module)) { model.requestTrash([item]) }
+                iconButton(model.deletion.symbol, Text(verbatim: model.deletion.action)) { model.requestTrash([item]) }
             }
         }
     }
@@ -483,7 +483,10 @@ struct HistoryCard: View {
         }
         Divider()
         Button(role: .destructive) { model.requestTrash(targets) } label: {
-            menuRow(multiple ? Text("Move \(targets.count) to Trash", bundle: .module) : Text("Move to Trash", bundle: .module), "trash")
+            let deletion = model.deletion
+            menuRow(multiple
+                ? (deletion.immediately ? Text("Delete \(targets.count)", bundle: .module) : Text("Move \(targets.count) to Trash", bundle: .module))
+                : Text(verbatim: deletion.action), deletion.symbol)
         }
         .keyboardShortcut(.delete)
     }

@@ -3,7 +3,8 @@ import Foundation
 import OMSCore
 import SwiftUI
 
-/// Settings › Screenshots: where a screenshot goes, and the file and picture it is kept as.
+/// Settings › Screenshots: what happens to a screenshot, and the file and picture it is kept as. The folder saves go to
+/// is in General, since recordings and text are saved there too.
 struct ScreenshotsSettingsView: View {
     @Bindable var settings: SettingsStore
     let destinations: UploadDestinationStore
@@ -16,8 +17,8 @@ struct ScreenshotsSettingsView: View {
         SettingsPane {
             SettingsRow(String(localized: "After screenshot", bundle: .module), help: [
                 HelpTopic(String(localized: "After screenshot", bundle: .module), hasDestination
-                    ? Text("Copy puts the capture on the clipboard. Quick Access shows it as a card in the corner of the screen, to copy, save, or drag into another app. Save puts it in the folder below. Upload sends it to your default destination.", bundle: .module)
-                    : Text("Copy puts the capture on the clipboard. Quick Access shows it as a card in the corner of the screen, to copy, save, or drag into another app. Save puts it in the folder below.", bundle: .module)),
+                    ? Text("Copy puts the capture on the clipboard. Quick Access shows it as a card in the corner of the screen, to copy, save, or drag into another app. Save puts it in the folder chosen in General. Upload sends it to your default destination.", bundle: .module)
+                    : Text("Copy puts the capture on the clipboard. Quick Access shows it as a card in the corner of the screen, to copy, save, or drag into another app. Save puts it in the folder chosen in General.", bundle: .module)),
             ]) {
                 AfterCaptureChoices(
                     settings: settings, kind: .screenshot, hasDestination: hasDestination,
@@ -25,23 +26,9 @@ struct ScreenshotsSettingsView: View {
                     keptInHistoryOnly: Text("Captures go only to History.", bundle: .module)
                 )
             }
-            SettingsRow(String(localized: "Save to", bundle: .module)) {
-                HStack(spacing: 8) {
-                    Text(exportPath)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                        .frame(maxWidth: 220, alignment: .leading)
-                        .fixedSize()
-                        .help(exportPath)
-                    Button {
-                        chooseExportDirectory()
-                    } label: {
-                        Text("Choose…", bundle: .module)
-                    }
-                }
-            }
             SettingsRow(String(localized: "Background", bundle: .module), help: [
                 HelpTopic(String(localized: "Background", bundle: .module), Text("Sets the automatic background for new captures. Rounded corners and shadow rounds area and display captures and adds a soft shadow. Window captures keep native rounded corners; their native shadow is controlled separately in Capture › Windows. In Capture › Windows, Screenshot background uses the saved preset selected here, skipping Rounded corners and shadow for windows. Save a background as a preset with the editor’s Background tool.", bundle: .module)),
+                HelpTopic(String(localized: "Hide", bundle: .module), Text("Screenshots of an area or a display leave out the menu bar or the Dock, with the wallpaper in their place. They stay on your screen, and a window’s capture never has them.", bundle: .module)),
             ]) {
                 Picker(selection: Binding(
                         get: { automaticBackground },
@@ -64,6 +51,16 @@ struct ScreenshotsSettingsView: View {
                 .onAppear {
                     backgroundPresets = backgrounds.presets()
                     automaticBackground = backgrounds.automatic()
+                }
+            }
+            SettingsRow(String(localized: "Hide", bundle: .module)) {
+                HStack(spacing: 12) {
+                    Toggle(isOn: $settings.screenshotsHideMenuBar) {
+                        Text("Menu bar", bundle: .module)
+                    }
+                    Toggle(isOn: $settings.screenshotsHideDock) {
+                        Text("Dock", bundle: .module)
+                    }
                 }
             }
 
@@ -241,28 +238,5 @@ extension ScreenshotsSettingsView {
         let span = Watermark.sizeRange.upperBound - Watermark.sizeRange.lowerBound
         guard span > 0 else { return 0 }
         return min(max((settings.watermarkSize - Watermark.sizeRange.lowerBound) / span, 0), 1)
-    }
-
-    fileprivate var exportPath: String {
-        var path = settings.exportDirectory.path(percentEncoded: false)
-        if path.count > 1, path.hasSuffix("/") { path.removeLast() }
-        var home = NSHomeDirectory()
-        if home.count > 1, home.hasSuffix("/") { home.removeLast() }
-        if path == home { return "~" }
-        if path.hasPrefix(home + "/") { return "~" + path.dropFirst(home.count) }
-        return path
-    }
-
-    fileprivate func chooseExportDirectory() {
-        let panel = NSOpenPanel()
-        panel.canChooseDirectories = true
-        panel.canChooseFiles = false
-        panel.canCreateDirectories = true
-        panel.allowsMultipleSelection = false
-        panel.directoryURL = settings.exportDirectory
-        panel.prompt = String(localized: "Choose", bundle: .module)
-        if panel.runModal() == .OK, let url = panel.url {
-            settings.exportDirectory = url
-        }
     }
 }

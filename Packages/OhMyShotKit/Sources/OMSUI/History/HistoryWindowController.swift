@@ -35,7 +35,8 @@ public struct HistoryActions {
     public var combine: ([HistoryItem]) -> Void = { _ in }
     /// Asks where to save, then writes the screenshots as one PDF, a page each, in the order given.
     public var exportPDF: ([HistoryItem], NSWindow?) -> Void = { _, _ in }
-    /// Moves the capture's file to the Trash; its record, marks, and text leave the history with it.
+    /// Moves the capture's file to the Trash, or erases it with Settings › General › Deleting; its record, marks, and
+    /// text leave the history with it.
     public var moveToTrash: (HistoryItem) throws -> Void
     public var isBeingEdited: (HistoryItem) -> Bool = { _ in false }
     /// The file to hand to another app when a capture is dragged out or shared: the capture's own, or a copy in the format

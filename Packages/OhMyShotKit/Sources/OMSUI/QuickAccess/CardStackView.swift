@@ -50,6 +50,13 @@ final class CardStackView: NSView, NSPopoverDelegate {
     /// How large the cards are, and which corner they stack in: the stack's owner sets them before each layout.
     var size = QuickAccessSize.medium
     var corner = QuickAccessCorner.bottomLeft
+    /// Whether a card's Delete erases its capture at once (Settings › General › Deleting): every card says which.
+    var deletesImmediately = false {
+        didSet {
+            guard deletesImmediately != oldValue else { return }
+            for card in cards.values { card.deletesImmediately = deletesImmediately }
+        }
+    }
     var pointerLocation: () -> CGPoint = { NSEvent.mouseLocation }
 
     /// Quick Look for the card that has the keyboard.
@@ -411,6 +418,7 @@ final class CardStackView: NSView, NSPopoverDelegate {
 
     private func makeCard(for item: QuickAccessItem) -> CaptureCardView {
         let card = CaptureCardView(item: item, size: size)
+        card.deletesImmediately = deletesImmediately
         card.onCommand = { [weak self, weak card] command in card.map { self?.onCommand?(command, $0.item) } }
         card.hasTranslate = { [weak self] in self?.hasTranslate?() ?? false }
         card.onTranslate = { [weak self, weak card] in card.map { self?.onTranslate?($0.item) } }

@@ -78,8 +78,8 @@ struct HistoryView: View {
                 : String(localized: "\(count) captures found", bundle: .module)).post()
         }
         .quickLookPreview($model.previewURL, in: model.visiblePreviewURLs)
-        .confirmingTrash($model.trashRequest) { items in model.moveToTrash(items) }
-        .alert(Text("Couldn’t Move to Trash", bundle: .module), isPresented: Binding(
+        .confirmingTrash($model.trashRequest, immediately: model.deletion.immediately) { items in model.moveToTrash(items) }
+        .alert(Text(verbatim: model.deletion.failed), isPresented: Binding(
             get: { model.trashFailure != nil }, set: { if !$0 { model.trashFailure = nil } }
         )) {} message: {
             Text(verbatim: model.trashFailure ?? "")
@@ -316,14 +316,22 @@ struct HistoryView: View {
                 model.trashShown()
             } label: {
                 Label {
-                    model.showsEverything ? Text("Move All to Trash", bundle: .module) : Text("Move Shown to Trash", bundle: .module)
+                    if model.deletion.immediately {
+                        model.showsEverything ? Text("Delete All", bundle: .module) : Text("Delete Shown", bundle: .module)
+                    } else {
+                        model.showsEverything ? Text("Move All to Trash", bundle: .module) : Text("Move Shown to Trash", bundle: .module)
+                    }
                 } icon: {
-                    Image(systemName: "trash")
+                    Image(systemName: model.deletion.symbol)
                 }
             }
-            .help(model.showsEverything
-                ? Text("Move all captures in the history to the Trash", bundle: .module)
-                : Text("Move the captures shown to the Trash", bundle: .module))
+            .help(model.deletion.immediately
+                ? (model.showsEverything
+                    ? Text("Delete all captures in the history", bundle: .module)
+                    : Text("Delete the captures shown", bundle: .module))
+                : (model.showsEverything
+                    ? Text("Move all captures in the history to the Trash", bundle: .module)
+                    : Text("Move the captures shown to the Trash", bundle: .module)))
             .disabled(model.visibleItems.isEmpty)
         }
     }
@@ -559,16 +567,23 @@ struct HistoryView: View {
 
     private var undoTrashToast: some View {
         let count = model.pendingTrashes.count
+        let deletion = model.deletion
         return HStack(spacing: 10) {
-            Image(systemName: "trash")
+            Image(systemName: deletion.symbol)
                 .foregroundStyle(.secondary)
                 .accessibilityHidden(true)
             if count > 1 {
-                Text("Moved \(count) Captures to Trash", bundle: .module)
-                    .font(.callout.weight(.medium))
-                    .monospacedDigit()
+                Group {
+                    if deletion.immediately {
+                        Text("Deleted \(count) Captures", bundle: .module)
+                    } else {
+                        Text("Moved \(count) Captures to Trash", bundle: .module)
+                    }
+                }
+                .font(.callout.weight(.medium))
+                .monospacedDigit()
             } else {
-                Text("Moved to Trash", bundle: .module)
+                Text(verbatim: deletion.done)
                     .font(.callout.weight(.medium))
             }
             Button {
@@ -628,11 +643,13 @@ struct HistoryView: View {
                 .frame(height: 16)
                 .padding(.horizontal, 2)
 
-            SelectionBarButton(symbol: "trash", tint: .red) {
+            SelectionBarButton(symbol: model.deletion.symbol, tint: .red) {
                 model.trashSelection()
             }
-            .help(Text("Move Selected to Trash", bundle: .module))
-            .accessibilityLabel(Text("Move \(selected.count) to Trash", bundle: .module))
+            .help(model.deletion.immediately ? Text("Delete Selected", bundle: .module) : Text("Move Selected to Trash", bundle: .module))
+            .accessibilityLabel(model.deletion.immediately
+                ? Text("Delete \(selected.count)", bundle: .module)
+                : Text("Move \(selected.count) to Trash", bundle: .module))
 
             SelectionBarButton(symbol: "xmark.circle.fill", tint: .secondary) {
                 model.clearSelection()

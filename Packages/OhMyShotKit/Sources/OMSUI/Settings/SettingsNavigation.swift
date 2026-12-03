@@ -44,6 +44,10 @@ extension SettingsTab {
                 SettingsSearchRow(String(localized: "Sound", bundle: .module), terms: [
                     String(localized: "Play sounds", bundle: .module),
                 ], keywords: String(localized: "SEARCH_KEYWORDS_SOUND", defaultValue: "shutter sound, mute, silent", bundle: .module)),
+                SettingsSearchRow(String(localized: "Save to", bundle: .module), keywords: String(localized: "SEARCH_KEYWORDS_SAVE_TO", defaultValue: "folder, location, directory, path, desktop, export", bundle: .module)),
+                SettingsSearchRow(String(localized: "Deleting", bundle: .module), terms: [
+                    String(localized: "Delete captures immediately", bundle: .module),
+                ], keywords: String(localized: "SEARCH_KEYWORDS_DELETING", defaultValue: "trash, permanently, erase, remove, skip the trash, delete forever", bundle: .module)),
                 SettingsSearchRow(String(localized: "Keep captures", bundle: .module), terms: [
                     String(localized: "Open Capture History", bundle: .module),
                 ], keywords: String(localized: "SEARCH_KEYWORDS_KEEP_CAPTURES", defaultValue: "retention, history, delete old captures, expire, disk space", bundle: .module)),
@@ -67,6 +71,7 @@ extension SettingsTab {
                     String(localized: "Snap the selection to text", bundle: .module),
                     String(localized: "Find QR codes and barcodes", bundle: .module),
                     String(localized: "All-In-One remembers the last area", bundle: .module),
+                    String(localized: "Capture Area remembers Area or Window", bundle: .module),
                     String(localized: "Hide desktop icons while capturing", bundle: .module),
                 ], keywords: String(localized: "SEARCH_KEYWORDS_SELECTING", defaultValue: "cursor, mouse, aspect ratio, ratio, scan code, desktop icons", bundle: .module)),
                 SettingsSearchRow(String(localized: "Magnifier", bundle: .module), terms: [
@@ -89,10 +94,13 @@ extension SettingsTab {
                     String(localized: "Save", bundle: .module),
                     String(localized: "Upload", bundle: .module),
                 ], keywords: String(localized: "SEARCH_KEYWORDS_AFTER_SCREENSHOT", defaultValue: "clipboard, auto save, automatically", bundle: .module)),
-                SettingsSearchRow(String(localized: "Save to", bundle: .module), keywords: String(localized: "SEARCH_KEYWORDS_SAVE_TO", defaultValue: "folder, location, directory, path, desktop, export", bundle: .module)),
                 SettingsSearchRow(String(localized: "Background", bundle: .module), terms: [
                     String(localized: "Rounded corners and shadow", bundle: .module),
                 ], keywords: String(localized: "SEARCH_KEYWORDS_BACKGROUND", defaultValue: "padding, backdrop, gradient, beautify, frame", bundle: .module)),
+                SettingsSearchRow(String(localized: "Hide", bundle: .module), terms: [
+                    String(localized: "Menu bar", bundle: .module),
+                    String(localized: "Dock", bundle: .module),
+                ], keywords: String(localized: "SEARCH_KEYWORDS_HIDE_CHROME", defaultValue: "hide menu bar, hide dock, clean desktop, status bar, taskbar", bundle: .module)),
                 SettingsSearchRow(String(localized: "Format", bundle: .module), terms: [
                     String(localized: "Quality", bundle: .module),
                     "PNG",
@@ -148,6 +156,10 @@ extension SettingsTab {
                     String(localized: "Show controls", bundle: .module),
                     String(localized: "Show the pointer", bundle: .module),
                 ], keywords: String(localized: "SEARCH_KEYWORDS_WHILE_RECORDING", defaultValue: "cursor, mouse, toolbar, stop button", bundle: .module)),
+                SettingsSearchRow(String(localized: "Hide", bundle: .module), terms: [
+                    String(localized: "Menu bar", bundle: .module),
+                    String(localized: "Dock", bundle: .module),
+                ], keywords: String(localized: "SEARCH_KEYWORDS_HIDE_CHROME", defaultValue: "hide menu bar, hide dock, clean desktop, status bar, taskbar", bundle: .module)),
                 SettingsSearchRow(String(localized: "Recorded area", bundle: .module), terms: [
                     String(localized: "Outline", bundle: .module),
                     String(localized: "Dim the rest of the screen", bundle: .module),

@@ -545,6 +545,51 @@ public final class SettingsStore {
         }
     }
 
+    /// Screenshots of an area or a display leave out the menu bar and the Dock, the wallpaper showing in their place.
+    /// Off by default: a screenshot is the screen as it shows. A window's capture never has them anyway.
+    public var screenshotsHideMenuBar: Bool {
+        didSet { defaults.set(screenshotsHideMenuBar, forKey: Key.screenshotsHideMenuBar) }
+    }
+
+    public var screenshotsHideDock: Bool {
+        didSet { defaults.set(screenshotsHideDock, forKey: Key.screenshotsHideDock) }
+    }
+
+    /// Recordings of an area or a display leave out the menu bar and the Dock, chosen apart from screenshots.
+    public var recordingsHideMenuBar: Bool {
+        didSet { defaults.set(recordingsHideMenuBar, forKey: Key.recordingsHideMenuBar) }
+    }
+
+    public var recordingsHideDock: Bool {
+        didSet { defaults.set(recordingsHideDock, forKey: Key.recordingsHideDock) }
+    }
+
+    /// What screenshots leave out of the screen.
+    public var screenshotHiddenChrome: HiddenChrome {
+        HiddenChrome(menuBar: screenshotsHideMenuBar, dock: screenshotsHideDock)
+    }
+
+    /// What recordings leave out of the screen.
+    public var recordingHiddenChrome: HiddenChrome {
+        HiddenChrome(menuBar: recordingsHideMenuBar, dock: recordingsHideDock)
+    }
+
+    /// Capture Area opens the way it was last left: choosing an area, or pointing at windows. Off by default: it opens on
+    /// an area, as the system's screenshot shortcut does.
+    public var remembersCaptureMethod: Bool {
+        didSet { defaults.set(remembersCaptureMethod, forKey: Key.remembersCaptureMethod) }
+    }
+
+    /// The way Capture Area was last left, kept across launches; it opens that way only while `remembersCaptureMethod`.
+    public var lastCaptureMethod: CaptureMethod {
+        didSet { defaults.set(lastCaptureMethod.rawValue, forKey: Key.lastCaptureMethod) }
+    }
+
+    /// How Capture Area opens now.
+    public var captureAreaMethod: CaptureMethod {
+        remembersCaptureMethod ? lastCaptureMethod : .area
+    }
+
     /// The area All-In-One last captured, kept across launches.
     public var allInOneArea: RememberedArea? {
         didSet { defaults.set(allInOneArea.flatMap { try? JSONEncoder().encode($0) }, forKey: Key.allInOneArea) }
@@ -587,12 +632,18 @@ public final class SettingsStore {
         didSet { defaults.set(quickAccessClosesAfterAction, forKey: Key.quickAccessClosesAfterAction) }
     }
 
+    /// Whether captures deleted from a Quick Access card or Capture History are erased at once rather than moved to
+    /// the Trash (Settings › General › Deleting). Off by default: the Trash keeps them, as Finder does.
+    public var deletesCapturesImmediately: Bool {
+        didSet { defaults.set(deletesCapturesImmediately, forKey: Key.deletesCapturesImmediately) }
+    }
+
     /// The Quick Access settings together, as the cards read them.
     public var quickAccessPreferences: QuickAccessPreferences {
         QuickAccessPreferences(
             corner: quickAccessCorner, size: quickAccessSize, onPointerDisplay: quickAccessOnPointerDisplay,
             closeAfter: quickAccessCloseAfter, closeAction: quickAccessCloseAction,
-            closesAfterAction: quickAccessClosesAfterAction
+            closesAfterAction: quickAccessClosesAfterAction, deletesImmediately: deletesCapturesImmediately
         )
     }
 
@@ -648,6 +699,11 @@ public final class SettingsStore {
             .snapSelectionToText: false,
             .showsCodesInSelection: true,
             .allInOneRemembersArea: false,
+            .remembersCaptureMethod: false,
+            .screenshotsHideMenuBar: false,
+            .screenshotsHideDock: false,
+            .recordingsHideMenuBar: false,
+            .recordingsHideDock: false,
             .windowShadow: true,
             .selfTimerDelay: Default.selfTimerDelay,
             .pinCornerRadius: 12.0,
@@ -688,6 +744,7 @@ public final class SettingsStore {
             .quickAccessCloseAfter: Default.quickAccessCloseAfter,
             .quickAccessCloseAction: Default.quickAccessCloseAction.rawValue,
             .quickAccessClosesAfterAction: true,
+            .deletesCapturesImmediately: false,
         ]
         defaults.register(defaults: Dictionary(uniqueKeysWithValues: registered.map { ($0.key.rawValue, $0.value) }))
         showMenuBarIcon = defaults.bool(forKey: Key.showMenuBarIcon)
@@ -750,6 +807,12 @@ public final class SettingsStore {
         hidesDesktopIcons = defaults.bool(forKey: Key.hidesDesktopIcons)
         let remembersArea = defaults.bool(forKey: Key.allInOneRemembersArea)
         allInOneRemembersArea = remembersArea
+        remembersCaptureMethod = defaults.bool(forKey: Key.remembersCaptureMethod)
+        screenshotsHideMenuBar = defaults.bool(forKey: Key.screenshotsHideMenuBar)
+        screenshotsHideDock = defaults.bool(forKey: Key.screenshotsHideDock)
+        recordingsHideMenuBar = defaults.bool(forKey: Key.recordingsHideMenuBar)
+        recordingsHideDock = defaults.bool(forKey: Key.recordingsHideDock)
+        lastCaptureMethod = defaults.string(forKey: Key.lastCaptureMethod).flatMap(CaptureMethod.init(rawValue:)) ?? .area
         windowShadow = defaults.bool(forKey: Key.windowShadow)
         windowBackground = defaults.string(forKey: Key.windowBackground).flatMap(WindowBackground.init(rawValue:)) ?? .asScreenshots
         // Only while it is remembered: an area kept before (when remembering was on by default, too) would otherwise come
@@ -765,6 +828,7 @@ public final class SettingsStore {
         quickAccessCloseAfter = Self.quickAccessCloseDelays.contains(closeAfter) ? closeAfter : Default.quickAccessCloseAfter
         quickAccessCloseAction = defaults.string(forKey: Key.quickAccessCloseAction).flatMap(QuickAccessCloseAction.init(rawValue:)) ?? Default.quickAccessCloseAction
         quickAccessClosesAfterAction = defaults.bool(forKey: Key.quickAccessClosesAfterAction)
+        deletesCapturesImmediately = defaults.bool(forKey: Key.deletesCapturesImmediately)
         copyAfterCapture = defaults.bool(forKey: Key.copyAfterCapture)
         uploadAfterCapture = defaults.bool(forKey: Key.uploadAfterCapture)
         copyLinkAfterUpload = defaults.bool(forKey: Key.copyLinkAfterUpload)
@@ -910,12 +974,19 @@ public final class SettingsStore {
         windowShadow = fresh.windowShadow
         windowBackground = fresh.windowBackground
         allInOneRemembersArea = fresh.allInOneRemembersArea
+        remembersCaptureMethod = fresh.remembersCaptureMethod
+        screenshotsHideMenuBar = fresh.screenshotsHideMenuBar
+        screenshotsHideDock = fresh.screenshotsHideDock
+        recordingsHideMenuBar = fresh.recordingsHideMenuBar
+        recordingsHideDock = fresh.recordingsHideDock
+        lastCaptureMethod = fresh.lastCaptureMethod
         quickAccessCorner = fresh.quickAccessCorner
         quickAccessSize = fresh.quickAccessSize
         quickAccessOnPointerDisplay = fresh.quickAccessOnPointerDisplay
         quickAccessCloseAfter = fresh.quickAccessCloseAfter
         quickAccessCloseAction = fresh.quickAccessCloseAction
         quickAccessClosesAfterAction = fresh.quickAccessClosesAfterAction
+        deletesCapturesImmediately = fresh.deletesCapturesImmediately
     }
 
     /// A recording's choice: its own once it has one, else the choice for screenshots as it stands now, kept from then
@@ -1023,6 +1094,12 @@ public final class SettingsStore {
         case copyAfterCapture
         case hidesDesktopIcons
         case allInOneRemembersArea
+        case remembersCaptureMethod
+        case screenshotsHideMenuBar
+        case screenshotsHideDock
+        case recordingsHideMenuBar
+        case recordingsHideDock
+        case lastCaptureMethod
         case windowShadow
         case windowBackground
         case allInOneArea
@@ -1032,6 +1109,7 @@ public final class SettingsStore {
         case quickAccessCloseAfter
         case quickAccessCloseAction
         case quickAccessClosesAfterAction
+        case deletesCapturesImmediately
         case uploadAfterCapture
         case copyLinkAfterUpload
         case saveAfterCapture

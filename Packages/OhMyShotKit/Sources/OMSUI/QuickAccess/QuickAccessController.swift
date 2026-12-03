@@ -652,6 +652,7 @@ public final class QuickAccessController {
         let stack = self.stack ?? makeStack()
         stack.size = preferences.size
         stack.corner = preferences.corner
+        stack.deletesImmediately = preferences.deletesImmediately
         guard let panel else { return }
         let frame = QuickAccessPlacement.panelFrame(
             corner: preferences.corner, visible: visible, panelWidth: CardStackView.width(for: preferences.size),
@@ -849,7 +850,7 @@ public final class QuickAccessController {
         }
         syncPreviewAfterChange()
         if let panel {
-            VoiceOver.announce(String(localized: "Moved to Trash", bundle: .module), from: panel)
+            VoiceOver.announce(CaptureDeletionWording(immediately: actions.preferences().deletesImmediately).done, from: panel)
         }
     }
 
@@ -875,7 +876,7 @@ public final class QuickAccessController {
                 countdownVisuals[item.id] = nil
                 return
             } catch {
-                message = String(localized: "Couldn’t Move to Trash", bundle: .module)
+                message = CaptureDeletionWording(immediately: actions.preferences().deletesImmediately).failed
             }
         }
         if items.contains(where: { $0.id == item.id }) {

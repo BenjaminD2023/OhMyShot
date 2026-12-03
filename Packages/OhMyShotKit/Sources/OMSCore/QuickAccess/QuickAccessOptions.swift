@@ -65,6 +65,8 @@ public struct QuickAccessPreferences: Equatable, Sendable {
     public var closeAction: QuickAccessCloseAction
     /// Whether copying, saving, pinning, printing, or dragging a card closes it automatically.
     public var closesAfterAction: Bool
+    /// Whether a card's Delete erases its capture at once rather than moving it to the Trash.
+    public var deletesImmediately: Bool
 
     public init(
         corner: QuickAccessCorner = .bottomLeft,
@@ -72,7 +74,8 @@ public struct QuickAccessPreferences: Equatable, Sendable {
         onPointerDisplay: Bool = false,
         closeAfter: Int = 0,
         closeAction: QuickAccessCloseAction = .close,
-        closesAfterAction: Bool = true
+        closesAfterAction: Bool = true,
+        deletesImmediately: Bool = false
     ) {
         self.corner = corner
         self.size = size
@@ -80,6 +83,7 @@ public struct QuickAccessPreferences: Equatable, Sendable {
         self.closeAfter = closeAfter
         self.closeAction = closeAction
         self.closesAfterAction = closesAfterAction
+        self.deletesImmediately = deletesImmediately
     }
 
     /// How long a card stays, or nil for ever.

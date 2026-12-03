@@ -58,6 +58,9 @@ enum MainMenu {
         file.addItem(.separator())
         let trash = file.addItem(withTitle: String(localized: "Move to Trash"), action: Selector(("moveToTrash:")), keyEquivalent: "\u{8}")
         trash.keyEquivalentModifierMask = .command
+        // Named as Settings › General › Deleting says each time the menu opens: Move to Trash, or Delete.
+        fileMenuNaming = FileMenuNaming(trash: trash) { [weak settingsTarget] in settingsTarget?.deletesCapturesImmediately ?? false }
+        file.delegate = fileMenuNaming
 
         let edit = submenu(String(localized: "Edit"), in: menu)
         edit.addItem(withTitle: String(localized: "Undo"), action: Selector(("undo:")), keyEquivalent: "z")
@@ -102,6 +105,23 @@ enum MainMenu {
         window.addItem(withTitle: String(localized: "Bring All to Front"), action: #selector(NSApplication.arrangeInFront(_:)), keyEquivalent: "")
         NSApp.windowsMenu = window
         return menu
+    }
+
+    /// The File menu's delegate, kept here: a menu holds its delegate weakly.
+    private static var fileMenuNaming: FileMenuNaming?
+
+    private final class FileMenuNaming: NSObject, NSMenuDelegate {
+        let trash: NSMenuItem
+        let deletesImmediately: () -> Bool
+
+        init(trash: NSMenuItem, deletesImmediately: @escaping () -> Bool) {
+            self.trash = trash
+            self.deletesImmediately = deletesImmediately
+        }
+
+        func menuNeedsUpdate(_ menu: NSMenu) {
+            trash.title = deletesImmediately() ? String(localized: "Delete") : String(localized: "Move to Trash")
+        }
     }
 
     private static func submenu(_ title: String, in menu: NSMenu) -> NSMenu {

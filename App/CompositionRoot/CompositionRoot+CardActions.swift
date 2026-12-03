@@ -306,11 +306,11 @@ extension CompositionRoot {
         guard let entry = history.item(id: item.id) else { throw CocoaError(.fileNoSuchFile) }
         try trashCapture(entry)
         // As in CleanShot, the capture goes as a whole: the copy this card saved goes to the Trash
-        // with it. Both can be put back from the Trash. A copy saved from the editor or Capture History
-        // stays where it was saved.
+        // with it. Both can be put back from the Trash, or both are erased while Settings › General › Deleting
+        // says so. A copy saved from the editor or Capture History stays where it was saved.
         if let saved = item.validatedOwnSavedURL {
             do {
-                try FileManager.default.trashItem(at: saved, resultingItemURL: nil)
+                try removeCaptureFile(saved)
             } catch let error as CocoaError where error.code == .fileNoSuchFile {
                 // The user already removed the copy.
             } catch {
@@ -326,7 +326,7 @@ extension CompositionRoot {
         guard history.item(forFileAt: url)?.id == entry.id else { throw CocoaError(.fileNoSuchFile) }
         var partialFailure: (any Error)?
         do {
-            try history.moveToTrash(entry)
+            try history.moveToTrash(entry, trash: removeCaptureFile)
         } catch {
             guard !FileManager.default.fileExists(atPath: url.path(percentEncoded: false)) else { throw error }
             partialFailure = error
@@ -335,6 +335,15 @@ extension CompositionRoot {
         uploads.cancel(captureID: entry.id)
         retention.sweepWallpaperPictures()
         if let partialFailure { NSApp.presentError(partialFailure) }
+    }
+
+    /// Takes a capture's file away as Settings › General › Deleting says: to the Trash, or erased at once.
+    private func removeCaptureFile(_ url: URL) throws {
+        if settings.deletesCapturesImmediately {
+            try FileManager.default.removeItem(at: url)
+        } else {
+            try FileManager.default.trashItem(at: url, resultingItemURL: nil)
+        }
     }
 
     private func closedQuickAccessCard(_ item: QuickAccessItem) {

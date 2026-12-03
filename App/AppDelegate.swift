@@ -124,6 +124,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// About OhMyShot from the app menu.
+    /// Whether deleting a capture erases it rather than moving it to the Trash, for the File menu's name for ⌘⌫.
+    var deletesCapturesImmediately: Bool { root?.settings.deletesCapturesImmediately ?? false }
+
     @objc func showAbout(_ sender: Any?) {
         root?.showSettings(.about)
     }

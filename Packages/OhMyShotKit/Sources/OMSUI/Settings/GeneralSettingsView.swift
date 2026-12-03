@@ -4,7 +4,7 @@ import OMSCore
 import OSLog
 import SwiftUI
 
-/// Settings › General: the app itself, and how long captures are kept.
+/// Settings › General: the app itself, the folder captures are saved to, and how long captures are kept.
 struct GeneralSettingsView: View {
     @Bindable var settings: SettingsStore
     let openHistory: () -> Void
@@ -107,6 +107,15 @@ struct GeneralSettingsView: View {
 
             SettingsDivider()
 
+            SaveFolderRow(settings: settings, help: [
+                HelpTopic(String(localized: "Save to", bundle: .module), Text("Screenshots, recordings, and text you save go to this folder.", bundle: .module)),
+                HelpTopic(String(localized: "Delete captures immediately", bundle: .module), Text("Captures you delete from a Quick Access card or Capture History are erased instead of going to the Trash, so they can’t be put back. Undo still brings one back for the few seconds before it goes. A copy a card saved goes with it.", bundle: .module)),
+            ])
+            SettingsRow(String(localized: "Deleting", bundle: .module)) {
+                Toggle(isOn: $settings.deletesCapturesImmediately) {
+                    Text("Delete captures immediately", bundle: .module)
+                }
+            }
             SettingsRow(String(localized: "Keep captures", bundle: .module)) {
                 HStack(spacing: 8) {
                     Picker(selection: retention.binding) {
@@ -175,5 +184,59 @@ struct GeneralSettingsView: View {
         if updates != nil { topics.append(UpdatesRow.help) }
         topics.append(HelpTopic(String(localized: "Show icon", bundle: .module), Text("With the icon hidden, open OhMyShot again from Finder or Spotlight to come back here.", bundle: .module)))
         return topics
+    }
+}
+
+/// Save to: the folder screenshots, recordings, and text are saved to, its path middle-truncated and Choose… beside it.
+/// It is in General because every kind of capture shares it.
+struct SaveFolderRow: View {
+    @Bindable var settings: SettingsStore
+    /// What the group the row heads explains.
+    var help: [HelpTopic] = []
+
+    var body: some View {
+        SettingsRow(String(localized: "Save to", bundle: .module), help: help) {
+            HStack(spacing: 8) {
+                Text(path)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .frame(maxWidth: 220, alignment: .leading)
+                    .fixedSize()
+                    .help(path)
+                Button {
+                    choose()
+                } label: {
+                    Text("Choose…", bundle: .module)
+                }
+            }
+        }
+    }
+
+    /// The folder's path, with the home folder as ~.
+    private var path: String {
+        Self.displayPath(settings.exportDirectory, home: NSHomeDirectory())
+    }
+
+    static func displayPath(_ directory: URL, home: String) -> String {
+        var path = directory.path(percentEncoded: false)
+        if path.count > 1, path.hasSuffix("/") { path.removeLast() }
+        var home = home
+        if home.count > 1, home.hasSuffix("/") { home.removeLast() }
+        if path == home { return "~" }
+        if path.hasPrefix(home + "/") { return "~" + path.dropFirst(home.count) }
+        return path
+    }
+
+    private func choose() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.directoryURL = settings.exportDirectory
+        panel.prompt = String(localized: "Choose", bundle: .module)
+        if panel.runModal() == .OK, let url = panel.url {
+            settings.exportDirectory = url
+        }
     }
 }

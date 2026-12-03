@@ -173,6 +173,11 @@ extension DebugHooks {
                 settings.copyAfterRecording = value == 1
             }
             Log.app.notice("debug.copy-after-capture \(settings.copyAfterCapture, privacy: .public)")
+        case "hide-chrome-check":
+            // The display under the pointer captured as it is, without the menu bar, and without the Dock (Settings ›
+            // Screenshots › Hide), and its wallpaper twice: logs how far the menu bar's band and the Dock's are from the
+            // wallpaper each way (the wallpaper against itself measures a moving one); the pixels themselves are dropped.
+            Task { await checkHiddenChromeInCaptures() }
         case "desktop-cover-check":
             // The covers' windows, then the display under the pointer captured as a screenshot is (covers in) and with
             // them left out: logs how much of the picture they change and where, the pixels themselves dropped.
@@ -491,6 +496,73 @@ extension DebugHooks {
             Log.app.notice("debug.desktop-cover desktop alone (\(others.count, privacy: .public) apps left out, \(coverWindows.count, privacy: .public) cover window(s) found): \(shown, privacy: .public) of every 16 pixels differ with the covers excepted, within \(shownBox.map { NSStringFromRect($0) } ?? "nothing", privacy: .public); with them, \(off, privacy: .public) differ from the bare wallpaper")
         } catch {
             Log.app.error("debug.desktop-cover capture failed: \(String(describing: error), privacy: .public)")
+        }
+    }
+
+    /// The display under the pointer captured as it is, without the menu bar, and without the Dock, beside its
+    /// wallpaper taken before and after: how many pixels of the menu bar's band (whole, and its outer thirds, clear of
+    /// other apps' notch windows) and of the Dock's band differ each way. Nothing is kept. On macOS 27 the band left
+    /// without the menu bar keeps a faint shade (mean ~12 of 255) from Window Server's "underbelly" window, which the
+    /// content filter's menu-bar switch leaves in.
+    func checkHiddenChromeInCaptures() async {
+        let layout = displays.layout
+        guard let display = layout.display(at: NSEvent.mouseLocation) ?? layout.primary else { return }
+        do {
+            let screen = NSScreen.screens.first { ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value == display.id }
+            let band = Int((screen.map { $0.frame.maxY - $0.visibleFrame.maxY } ?? 24) * display.backingScale)
+            let dockBand = Int((screen.map { $0.visibleFrame.minY - $0.frame.minY } ?? 0) * display.backingScale)
+            let wallpaperBefore = try await capturer.captureWallpapers(of: [display])[display.id]
+            let plain = try await capturer.captureDisplay(display)
+            let noMenuBar = try await capturer.captureDisplay(display, hiding: HiddenChrome(menuBar: true))
+            let noDock = try await capturer.captureDisplay(display, hiding: HiddenChrome(dock: true))
+            let wallpaperAfter = try await capturer.captureWallpapers(of: [display])[display.id]
+            func top(_ image: CGImage?, _ height: Int) -> CGImage? {
+                guard let image, height > 0 else { return nil }
+                return image.cropping(to: CGRect(x: 0, y: 0, width: image.width, height: height))
+            }
+            func bottom(_ image: CGImage?, _ height: Int) -> CGImage? {
+                guard let image, height > 0 else { return nil }
+                return image.cropping(to: CGRect(x: 0, y: image.height - height, width: image.width, height: height))
+            }
+            func compare(_ first: CGImage?, _ second: CGImage?) -> String {
+                guard let first, let second else { return "n/a" }
+                let samples = ((first.width + 3) / 4) * ((first.height + 3) / 4)
+                let (count, box) = Self.differingPixels(first, second)
+                return "\(count)/\(samples)\(box.map { " in " + NSStringFromRect($0) } ?? "")"
+            }
+            let w = wallpaperAfter
+            // Outside the notch's middle third: the menu bar's own items, without other apps' notch windows.
+            func sides(_ image: CGImage?) -> [CGImage] {
+                guard let image = top(image, band) else { return [] }
+                let third = image.width / 3
+                return [CGRect(x: 0, y: 0, width: third, height: band), CGRect(x: image.width - third, y: 0, width: third, height: band)]
+                    .compactMap { image.cropping(to: $0) }
+            }
+            func spread(_ first: CGImage?, _ second: CGImage?) -> String {
+                let a = sides(first), b = sides(second)
+                guard a.count == 2, b.count == 2 else { return "n/a" }
+                var total = 0, samples = 0, big = 0, sum = 0
+                for (x, y) in zip(a, b) {
+                    guard let da = x.dataProvider?.data, let db = y.dataProvider?.data else { continue }
+                    let pa = CFDataGetBytePtr(da)!, pb = CFDataGetBytePtr(db)!
+                    for row in stride(from: 0, to: x.height, by: 2) {
+                        for column in stride(from: 0, to: x.width, by: 2) {
+                            let i = row * x.bytesPerRow + column * 4, j = row * y.bytesPerRow + column * 4
+                            let d = (0..<3).map { abs(Int(pa[i + $0]) - Int(pb[j + $0])) }.max()!
+                            samples += 1; sum += d
+                            if d > 8 { total += 1 }
+                            if d > 48 { big += 1 }
+                        }
+                    }
+                }
+                return "mean \(samples > 0 ? sum / samples : -1), >8 \(total)/\(samples), >48 \(big)/\(samples)"
+            }
+            let sidesLine = "outer thirds: as is vs wallpaper \(spread(plain.image, w)), hidden vs wallpaper \(spread(noMenuBar.image, w)), wallpaper vs itself \(spread(wallpaperBefore, w))"
+            let menu = sidesLine + "; " + "menu bar band \(band) px: as is vs wallpaper \(compare(top(plain.image, band), top(w, band))), hidden vs wallpaper \(compare(top(noMenuBar.image, band), top(w, band))), as is vs hidden \(compare(top(plain.image, band), top(noMenuBar.image, band))), wallpaper vs itself \(compare(top(wallpaperBefore, band), top(w, band)))"
+            let dock = "Dock band \(dockBand) px: as is vs hidden \(compare(bottom(plain.image, dockBand), bottom(noDock.image, dockBand))), hidden vs wallpaper \(compare(bottom(noDock.image, dockBand), bottom(w, dockBand)))"
+            Log.app.notice("debug.hide-chrome display \(display.id, privacy: .public) \(plain.image.width, privacy: .public)x\(plain.image.height, privacy: .public), wallpaper \(w.map { "\($0.width)x\($0.height)" } ?? "none", privacy: .public); \(menu, privacy: .public); \(dock, privacy: .public)")
+        } catch {
+            Log.app.error("debug.hide-chrome capture failed: \(String(describing: error), privacy: .public)")
         }
     }
 

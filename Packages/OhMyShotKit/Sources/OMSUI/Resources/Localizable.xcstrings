@@ -1732,6 +1732,40 @@
         }
       }
     },
+    "A card waits while the pointer is over it, its menu is open, it is being dragged, Quick Look shows it, it has the keyboard, the editor has its capture open, or its upload is going. It then has at least 4 seconds more, or the selected delay if shorter. Close leaves the capture in Capture History, unless History is set to Never in General, when a card that was not saved takes its capture with it; Save and Close also saves a copy to the folder chosen in General, without asking for a name, and keeps the card if that fails." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Una tarjeta espera mientras el puntero está sobre ella, su menú está abierto, se está arrastrando, Vista rápida la muestra, tiene el teclado, el editor tiene abierta su captura o se está subiendo. Después tiene al menos 4 segundos más, o el tiempo seleccionado si es menor. “Cerrar” deja la captura en el historial de capturas, salvo que el historial esté configurado como “Nunca” en General; en ese caso, una tarjeta que no se ha guardado se lleva su captura con ella. “Guardar y cerrar” también guarda una copia en la carpeta indicada en General, sin pedir un nombre, y conserva la tarjeta si no se puede guardar."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Une carte attend tant que le pointeur la survole, que son menu est ouvert, qu’elle est en cours de glissement, que Coup d’œil l’affiche, qu’elle a le focus clavier, que l’éditeur a sa capture ouverte ou que son téléversement est en cours. Elle dispose ensuite d’au moins 4 secondes de plus, ou du délai choisi s’il est plus court. Fermer laisse la capture dans l’historique des captures, sauf si l’historique est réglé sur Jamais dans Général : une carte non enregistrée emporte alors sa capture avec elle. Enregistrer et fermer enregistre aussi une copie dans le dossier défini dans Général, sans demander de nom, et conserve la carte en cas d’échec."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ポインタが重なっている間、メニューが開いている間、ドラッグ中、クイックルックで表示中、キーボードフォーカスがある間、エディタでそのキャプチャを開いている間、またはアップロード中は、カードは閉じずに待機します。その後、最低4秒（選択した待ち時間がそれより短い場合はその時間）待ってから閉じます。「閉じる」ではキャプチャがキャプチャ履歴に残ります（「一般」で履歴が「しない」になっている場合を除く。その場合、保存していないカードのキャプチャは一緒に削除されます）。「保存して閉じる」では、名前を尋ねずに「一般」で指定したフォルダへコピーも保存し、保存に失敗した場合はカードを残します。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "当指针停在卡片上、卡片菜单已打开、卡片正被拖移、正在用快速查看显示、卡片拥有键盘焦点、编辑器打开了其截图，或其上传正在进行时，卡片会等待，之后至少再保留 4 秒，若所选时间更短，则保留所选时间。“关闭”会将截图留在截图历史中，除非“通用”中的历史记录设为“永不”，此时未存储的卡片关闭时会连同截图一起移除；“存储并关闭”还会将副本存储到“通用”中选择的文件夹，不询问名称，如果存储失败则保留卡片。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "當指標停留在卡片上、其選單已打開、正被拖移、正以「快速查看」顯示、擁有鍵盤焦點、編輯器已打開其擷取內容，或正在上傳時，卡片會保持顯示，之後至少再停留 4 秒，若所選時間較短，則停留所選時間。「關閉」會將擷取內容留在擷取記錄中；但若「一般」中的記錄設為「永不」，未儲存的卡片關閉時會一併移除其擷取內容。「儲存並關閉」也會將拷貝儲存到「一般」中設定的檔案夾，不會詢問名稱；若儲存失敗則保留卡片。"
+          }
+        }
+      }
+    },
     "A card waits while the pointer is over it, its menu is open, it is being dragged, Quick Look shows it, it has the keyboard, the editor has its capture open, or its upload is going. It then has at least 4 seconds more, or the selected delay if shorter. Close leaves the capture in Capture History, unless History is set to Never in General, when a card that was not saved takes its capture with it; Save and Close also saves a copy to the folder in General, without asking for a name, and keeps the card if that fails." : {
       "extractionState" : "stale",
       "localizations" : {
@@ -1768,6 +1802,7 @@
       }
     },
     "A card waits while the pointer is over it, its menu is open, it is being dragged, Quick Look shows it, it has the keyboard, the editor has its capture open, or its upload is going. It then has at least 4 seconds more, or the selected delay if shorter. Close leaves the capture in Capture History, unless History is set to Never in General, when a card that was not saved takes its capture with it; Save and Close also saves a copy to the folder in Screenshots, without asking for a name, and keeps the card if that fails." : {
+      "extractionState" : "stale",
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -6554,6 +6589,74 @@
         }
       }
     },
+    "Capture Area opens the way you last left it: dragging out an area, or clicking a window (Space or Window). Without it, Capture Area always opens on an area. Screen takes the whole display at once, so it isn’t remembered; Capture Fullscreen has its own shortcut." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“Capturar área” se abre como la dejaste la última vez: arrastrando un área o haciendo clic en una ventana (Espacio o Ventana). Si está desactivado, “Capturar área” siempre se abre para elegir un área. “Pantalla” captura toda la pantalla al instante, así que no se recuerda; “Capturar pantalla completa” tiene su propio atajo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Capturer une zone s’ouvre comme vous l’avez laissé la dernière fois : en faisant glisser une zone ou en cliquant sur une fenêtre (Espace ou Fenêtre). Sans cette option, Capturer une zone s’ouvre toujours sur une zone. Écran capture tout l’écran d’un coup et n’est donc pas mémorisé ; Capturer l’écran entier a son propre raccourci."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「範囲をキャプチャ」を前回終えたときの方法で開きます：範囲をドラッグするか、ウインドウをクリックするか（スペースキーまたは「ウインドウ」）です。オフのときは、「範囲をキャプチャ」は常に範囲の選択から始まります。「画面」はディスプレイ全体をすぐにキャプチャするため記憶されません。「全画面をキャプチャ」には専用のショートカットがあります。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“截取区域”会按你上次离开时的方式打开：拖出一个区域，或点按一个窗口（空格键或“窗口”）。关闭此项时，“截取区域”总是从选择区域开始。“屏幕”会立即截取整个显示器，因此不会被记住；“截取全屏”有自己的快捷键。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「擷取區域」會依你上次離開時的方式打開：拖出一個區域，或按一下一個視窗（空白鍵或「視窗」）。關閉此項時，「擷取區域」一律從選取區域開始。「螢幕」會立即擷取整個顯示器，因此不會記住；「擷取全螢幕」有自己的快速鍵。"
+          }
+        }
+      }
+    },
+    "Capture Area remembers Area or Window" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Capturar área recuerda Área o Ventana"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Capturer une zone mémorise Zone ou Fenêtre"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "範囲をキャプチャで範囲かウインドウかを記憶"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "截取区域记住区域或窗口"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「擷取區域」記住區域或視窗"
+          }
+        }
+      }
+    },
     "Capture Formula" : {
       "localizations" : {
         "es" : {
@@ -7135,6 +7238,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "擷取內容不會保留在任何地方。"
+          }
+        }
+      }
+    },
+    "Captures you delete from a Quick Access card or Capture History are erased instead of going to the Trash, so they can’t be put back. Undo still brings one back for the few seconds before it goes. A copy a card saved goes with it." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las capturas que eliminas desde una tarjeta de Acceso rápido o el historial de capturas se borran en lugar de ir a la papelera, así que no se pueden recuperar. “Deshacer” aún las recupera durante los segundos previos a que se borren. La copia que guardó una tarjeta se borra con ella."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les captures supprimées depuis une carte Accès rapide ou l’historique des captures sont effacées au lieu d’aller dans la corbeille, et ne peuvent donc pas être récupérées. Annuler permet encore de les récupérer pendant les quelques secondes avant leur suppression. La copie enregistrée par une carte est supprimée avec elle."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "クイックアクセスのカードやキャプチャ履歴から削除したキャプチャは、ゴミ箱に入れずに消去されるため、元に戻せません。消去されるまでの数秒間は「取り消す」で戻せます。カードが保存したコピーも一緒に消去されます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "从快速访问卡片或截图历史中删除的截图会被直接抹掉，而不是移到废纸篓，因此无法放回。在截图被删除前的几秒内，“撤销”仍可将其恢复。卡片存储的副本也会一并删除。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "從「快速取用」卡片或擷取記錄中刪除的擷取內容會直接清除，而不會丟到垃圾桶，因此無法放回。在刪除前的幾秒內，「還原」仍可將其復原。卡片儲存的副本也會一併刪除。"
           }
         }
       }
@@ -10774,6 +10911,7 @@
       }
     },
     "Copy puts the capture on the clipboard. Quick Access shows it as a card in the corner of the screen, to copy, save, or drag into another app. Save puts it in the folder below." : {
+      "extractionState" : "stale",
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -10808,6 +10946,7 @@
       }
     },
     "Copy puts the capture on the clipboard. Quick Access shows it as a card in the corner of the screen, to copy, save, or drag into another app. Save puts it in the folder below. Upload sends it to your default destination." : {
+      "extractionState" : "stale",
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -10841,7 +10980,144 @@
         }
       }
     },
+    "Copy puts the capture on the clipboard. Quick Access shows it as a card in the corner of the screen, to copy, save, or drag into another app. Save puts it in the folder chosen in General." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“Copiar” pone la captura en el portapapeles. “Acceso rápido” la muestra como una tarjeta en la esquina de la pantalla para copiarla, guardarla o arrastrarla a otra app. “Guardar” la pone en la carpeta elegida en General."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copier place la capture dans le presse-papiers. Accès rapide l’affiche sous forme de carte dans le coin de l’écran, pour la copier, l’enregistrer ou la faire glisser dans une autre app. Enregistrer la place dans le dossier choisi dans Général."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「コピー」はキャプチャをクリップボードに入れます。「クイックアクセス」は画面の隅にカードとして表示し、コピーや保存、ほかのアプリへのドラッグができます。「保存」は「一般」で選択したフォルダに保存します。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“拷贝”将截图放到剪贴板。“快速访问”在屏幕角落以卡片显示截图，可拷贝、存储或拖到其他 App。“存储”将截图放到“通用”中选择的文件夹。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「拷貝」會將擷取內容放到剪貼簿。「快速取用」會在螢幕角落以卡片顯示，供你拷貝、儲存或拖移到其他 App。「儲存」會將其放入「一般」中選擇的檔案夾。"
+          }
+        }
+      }
+    },
+    "Copy puts the capture on the clipboard. Quick Access shows it as a card in the corner of the screen, to copy, save, or drag into another app. Save puts it in the folder chosen in General. Upload sends it to your default destination." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“Copiar” pone la captura en el portapapeles. “Acceso rápido” la muestra como una tarjeta en la esquina de la pantalla para copiarla, guardarla o arrastrarla a otra app. “Guardar” la pone en la carpeta elegida en General. “Subir” la envía a tu destino predeterminado."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copier place la capture dans le presse-papiers. Accès rapide l’affiche sous forme de carte dans le coin de l’écran, pour la copier, l’enregistrer ou la faire glisser dans une autre app. Enregistrer la place dans le dossier choisi dans Général. Téléverser l’envoie vers votre destination par défaut."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「コピー」はキャプチャをクリップボードに入れます。「クイックアクセス」は画面の隅にカードとして表示し、コピーや保存、ほかのアプリへのドラッグができます。「保存」は「一般」で選択したフォルダに保存します。「アップロード」はデフォルトのアップロード先に送信します。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“拷贝”将截图放到剪贴板。“快速访问”在屏幕角落以卡片显示截图，可拷贝、存储或拖到其他 App。“存储”将截图放到“通用”中选择的文件夹。“上传”将截图发送到你的默认上传目标。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「拷貝」會將擷取內容放到剪貼簿。「快速取用」會在螢幕角落以卡片顯示，供你拷貝、儲存或拖移到其他 App。「儲存」會將其放入「一般」中選擇的檔案夾。「上傳」會將其傳送到你的預設目的地。"
+          }
+        }
+      }
+    },
+    "Copy puts the recording on the clipboard. Quick Access shows it as a card in the corner of the screen, to copy, save, or drag into another app. Save puts it in the folder chosen in General." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“Copiar” pone la grabación en el portapapeles. “Acceso rápido” la muestra como una tarjeta en la esquina de la pantalla para copiarla, guardarla o arrastrarla a otra app. “Guardar” la pone en la carpeta elegida en General."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copier place l’enregistrement dans le presse-papiers. Accès rapide l’affiche sous forme de carte dans le coin de l’écran, pour le copier, l’enregistrer ou le faire glisser dans une autre app. Enregistrer le place dans le dossier choisi dans Général."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「コピー」は収録をクリップボードに入れます。「クイックアクセス」は画面の隅にカードとして表示し、コピーや保存、ほかのアプリへのドラッグができます。「保存」は「一般」で選択したフォルダに保存します。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“拷贝”将录制放到剪贴板。“快速访问”在屏幕角落以卡片显示录制，可拷贝、存储或拖到其他 App。“存储”将录制放到“通用”中选择的文件夹。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「拷貝」會將錄影放到剪貼簿。「快速取用」會在螢幕角落以卡片顯示，供你拷貝、儲存或拖移到其他 App。「儲存」會將其放入「一般」中選擇的檔案夾。"
+          }
+        }
+      }
+    },
+    "Copy puts the recording on the clipboard. Quick Access shows it as a card in the corner of the screen, to copy, save, or drag into another app. Save puts it in the folder chosen in General. Upload sends it to your default destination." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“Copiar” pone la grabación en el portapapeles. “Acceso rápido” la muestra como una tarjeta en la esquina de la pantalla para copiarla, guardarla o arrastrarla a otra app. “Guardar” la pone en la carpeta elegida en General. “Subir” la envía a tu destino predeterminado."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copier place l’enregistrement dans le presse-papiers. Accès rapide l’affiche sous forme de carte dans le coin de l’écran, pour le copier, l’enregistrer ou le faire glisser dans une autre app. Enregistrer le place dans le dossier choisi dans Général. Téléverser l’envoie vers votre destination par défaut."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「コピー」は収録をクリップボードに入れます。「クイックアクセス」は画面の隅にカードとして表示し、コピーや保存、ほかのアプリへのドラッグができます。「保存」は「一般」で選択したフォルダに保存します。「アップロード」はデフォルトのアップロード先に送信します。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“拷贝”将录制放到剪贴板。“快速访问”在屏幕角落以卡片显示录制，可拷贝、存储或拖到其他 App。“存储”将录制放到“通用”中选择的文件夹。“上传”将录制发送到你的默认上传目标。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「拷貝」會將錄影放到剪貼簿。「快速取用」會在螢幕角落以卡片顯示，供你拷貝、儲存或拖移到其他 App。「儲存」會將其放入「一般」中選擇的檔案夾。「上傳」會將其傳送到你的預設目的地。"
+          }
+        }
+      }
+    },
     "Copy puts the recording on the clipboard. Quick Access shows it as a card in the corner of the screen, to copy, save, or drag into another app. Save puts it in the folder chosen in Screenshots." : {
+      "extractionState" : "stale",
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -10876,6 +11152,7 @@
       }
     },
     "Copy puts the recording on the clipboard. Quick Access shows it as a card in the corner of the screen, to copy, save, or drag into another app. Save puts it in the folder chosen in Screenshots. Upload sends it to your default destination." : {
+      "extractionState" : "stale",
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -11075,6 +11352,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "圓角"
+          }
+        }
+      }
+    },
+    "Couldn’t Delete" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se ha podido eliminar"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible de supprimer la capture"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "削除できませんでした"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法删除"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法刪除"
           }
         }
       }
@@ -12410,6 +12721,108 @@
         }
       }
     },
+    "Delete %lld" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eliminar %lld"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Supprimer %lld éléments"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld件を削除"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "删除 %lld 项"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "刪除 %lld 項"
+          }
+        }
+      }
+    },
+    "Delete All" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eliminar todo"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tout supprimer"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "すべてを削除"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "全部删除"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "全部刪除"
+          }
+        }
+      }
+    },
+    "Delete All ^[%lld Capture](inflect: true)?" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Eliminar todas las capturas (%lld)?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Supprimer toutes les captures (%lld) ?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld件のキャプチャをすべて削除しますか？"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要删除全部 %lld 个截图吗？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要刪除全部 %lld 個擷取內容嗎？"
+          }
+        }
+      }
+    },
     "Delete Recording" : {
       "localizations" : {
         "es" : {
@@ -12444,6 +12857,74 @@
         }
       }
     },
+    "Delete Selected" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eliminar selección"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Supprimer la sélection"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "選択項目を削除"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "删除所选项"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "刪除所選項目"
+          }
+        }
+      }
+    },
+    "Delete Shown" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eliminar lo mostrado"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Supprimer les éléments affichés"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "表示中の項目を削除"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "删除显示的项"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "刪除顯示的項目"
+          }
+        }
+      }
+    },
     "Delete ^[%lld Capture](inflect: true)" : {
       "localizations" : {
         "es" : {
@@ -12474,6 +12955,108 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "刪除 %lld 個擷取內容"
+          }
+        }
+      }
+    },
+    "Delete ^[%lld Capture](inflect: true)?" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Eliminar ^[%lld captura](inflect: true)?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Supprimer ^[%lld capture](inflect: true) ?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld件のキャプチャを削除しますか？"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要删除 %lld 个截图吗？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要刪除 %lld 個擷取內容嗎？"
+          }
+        }
+      }
+    },
+    "Delete all captures in the history" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eliminar todas las capturas del historial"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Supprimer toutes les captures de l’historique"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "履歴内のすべてのキャプチャを削除します"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "删除截图历史中的全部截图"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "刪除記錄中的所有擷取內容"
+          }
+        }
+      }
+    },
+    "Delete captures immediately" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eliminar capturas de inmediato"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Supprimer les captures immédiatement"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "キャプチャをすぐに削除"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "立即删除截图"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "立即刪除擷取內容"
           }
         }
       }
@@ -12546,6 +13129,40 @@
         }
       }
     },
+    "Delete the captures shown" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eliminar las capturas mostradas"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Supprimer les captures affichées"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "表示中のキャプチャを削除します"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "删除显示的截图和录制"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "刪除顯示的擷取內容"
+          }
+        }
+      }
+    },
     "Delete?" : {
       "localizations" : {
         "es" : {
@@ -12576,6 +13193,108 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "刪除？"
+          }
+        }
+      }
+    },
+    "Deleted" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eliminado"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Supprimé"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "削除しました"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已删除"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已刪除"
+          }
+        }
+      }
+    },
+    "Deleted %lld Captures" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld capturas eliminadas"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld captures supprimées"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld件のキャプチャを削除しました"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已删除 %lld 个截图"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已刪除 %lld 個擷取內容"
+          }
+        }
+      }
+    },
+    "Deleting" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eliminación"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Suppression"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "削除"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "删除"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "刪除"
           }
         }
       }
@@ -12922,6 +13641,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "顯示器"
+          }
+        }
+      }
+    },
+    "Dock" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dock"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dock"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dock"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "程序坞"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dock"
           }
         }
       }
@@ -29627,6 +30380,40 @@
         }
       }
     },
+    "Recordings of an area or a display leave out the menu bar or the Dock, with the wallpaper in their place. They stay on your screen, and a window’s recording never has them." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las grabaciones de un área o una pantalla omiten la barra de menús o el Dock y muestran el fondo de pantalla en su lugar. Siguen en tu pantalla, y la grabación de una ventana nunca los incluye."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les enregistrements d’une zone ou d’un écran omettent la barre des menus ou le Dock, avec le fond d’écran à leur place. Ils restent à l’écran, et l’enregistrement d’une fenêtre ne les contient jamais."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "範囲やディスプレイの収録からメニューバーやDockを除き、その部分には壁紙が映ります。画面上には表示されたままで、ウインドウの収録にはもともと含まれません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "区域或显示器的录制会略去菜单栏或程序坞，以墙纸代替。它们仍会显示在你的屏幕上，而窗口录制本来就不包含它们。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "區域或顯示器的錄影會略去選單列或 Dock，以桌面背景取代。它們仍會顯示在你的螢幕上，而視窗錄影本來就不包含它們。"
+          }
+        }
+      }
+    },
     "Recordings won’t be kept anywhere." : {
       "localizations" : {
         "es" : {
@@ -32765,6 +33552,47 @@
         }
       }
     },
+    "SEARCH_KEYWORDS_DELETING" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "trash, permanently, erase, remove, skip the trash, delete forever"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "papelera, permanentemente, borrar, quitar, sin papelera, eliminar para siempre"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "corbeille, définitivement, effacer, retirer, sans corbeille, supprimer pour toujours"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ゴミ箱, 完全に削除, 消去, 取り除く, ゴミ箱を使わない, 永久に削除"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "废纸篓, 永久, 彻底删除, 抹掉, 移除, 跳过废纸篓"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "垃圾桶, 永久, 徹底刪除, 清除, 移除, 略過垃圾桶"
+          }
+        }
+      }
+    },
     "SEARCH_KEYWORDS_DESTINATIONS" : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
@@ -33171,6 +33999,47 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "參考線, 輔助線, 紅線, 格線, 網格, 版面, 欄位, 對齊, UI 設計, redlines, grid, columns, guides"
+          }
+        }
+      }
+    },
+    "SEARCH_KEYWORDS_HIDE_CHROME" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "hide menu bar, hide dock, clean desktop, status bar, taskbar"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ocultar barra de menús, ocultar Dock, escritorio limpio, barra de estado, barra de tareas"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "masquer la barre des menus, masquer le Dock, bureau propre, barre d’état, barre des tâches"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "メニューバーを隠す, Dockを隠す, デスクトップをすっきり, ステータスバー, タスクバー"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "隐藏菜单栏, 隐藏程序坞, 干净桌面, 状态栏, 任务栏"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "隱藏選單列, 隱藏 Dock, 乾淨桌面, 狀態列, 工作列"
           }
         }
       }
@@ -35746,6 +36615,40 @@
         }
       }
     },
+    "Screenshots of an area or a display leave out the menu bar or the Dock, with the wallpaper in their place. They stay on your screen, and a window’s capture never has them." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las capturas de pantalla de un área o una pantalla omiten la barra de menús o el Dock y muestran el fondo de pantalla en su lugar. Siguen en tu pantalla, y la captura de una ventana nunca los incluye."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les captures d’une zone ou d’un écran omettent la barre des menus ou le Dock, avec le fond d’écran à leur place. Ils restent à l’écran, et la capture d’une fenêtre ne les contient jamais."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "範囲やディスプレイのスクリーンショットからメニューバーやDockを除き、その部分には壁紙が写ります。画面上には表示されたままで、ウインドウのキャプチャにはもともと含まれません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "区域或显示器的截图会略去菜单栏或程序坞，以墙纸代替。它们仍会显示在你的屏幕上，而窗口截图本来就不包含它们。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "區域或顯示器的截圖會略去選單列或 Dock，以桌面背景取代。它們仍會顯示在你的螢幕上，而視窗截圖本來就不包含它們。"
+          }
+        }
+      }
+    },
     "Screenshots you save, drag out, upload, or hand to a shortcut are written in this format; the slider sets how much JPEG and HEIC give up for size. History keeps every capture as a PNG, so editing and reading text are never affected. JPEG has no transparency, so a window’s clear corners turn white. With Freeze the screen and Convert to sRGB off, a HEIC saved as the screenshot is taken also keeps the brightness of an HDR display." : {
       "localizations" : {
         "es" : {
@@ -35776,6 +36679,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "你儲存、拖出、上傳或交給捷徑的截圖會以此格式寫入；滑桿可設定 JPEG 和 HEIC 為縮小檔案而犧牲多少品質。記錄會將每個擷取內容保留為 PNG，因此編輯和讀取文字永遠不受影響。JPEG 不支援透明度，因此視窗的透明角落會變成白色。在「凍結螢幕」和「轉換為 sRGB」都關閉時，擷取當下儲存為截圖的 HEIC 也會保留 HDR 顯示器的亮度。"
+          }
+        }
+      }
+    },
+    "Screenshots, recordings, and text you save go to this folder." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las capturas de pantalla, grabaciones y textos que guardas van a esta carpeta."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les captures d’écran, enregistrements et textes que vous enregistrez vont dans ce dossier."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保存したスクリーンショット、収録、テキストはこのフォルダに入ります。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你存储的截图、录制和文本都会放到这个文件夹。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你儲存的截圖、錄影和文字都會放到這個檔案夾。"
           }
         }
       }
@@ -40901,6 +41838,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "無法輸入此上傳器"
+          }
+        }
+      }
+    },
+    "They are erased with their marks and text, and can’t be put back from the Trash. Copies you saved elsewhere are not affected." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se borran con sus marcas y su texto, y no se pueden recuperar de la papelera. Las copias que guardaste en otro lugar no se ven afectadas."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Elles sont effacées avec leurs annotations et leur texte, et ne peuvent pas être récupérées depuis la corbeille. Les copies enregistrées ailleurs ne sont pas touchées."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "マークアップとテキストとともに消去され、ゴミ箱から戻すことはできません。ほかの場所に保存したコピーは影響を受けません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "它们会连同标注和文字一起被抹掉，且无法从废纸篓放回。存储在其他位置的副本不受影响。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "它們會連同標註和文字一起清除，且無法從垃圾桶放回。儲存在其他位置的副本不受影響。"
           }
         }
       }

@@ -53,6 +53,20 @@ final class CaptureCardView: NSView, NSDraggingSource, NSMenuDelegate, NSSharing
         }
     }
 
+    /// Whether Delete erases the capture at once rather than moving it to the Trash (Settings › General › Deleting):
+    /// the side button, its menu item, and the notice while Undo waits say which.
+    var deletesImmediately = false {
+        didSet {
+            guard deletesImmediately != oldValue else { return }
+            trashButton.title = deletion.action
+            trashButton.symbolName = deletion.symbol
+            if isTrashing { noticeBadge.show(deletion.done, symbol: deletion.symbol) }
+            updateAccessibility()
+        }
+    }
+
+    private var deletion: CaptureDeletionWording { CaptureDeletionWording(immediately: deletesImmediately) }
+
     /// Whether the card has the keyboard: ringed, and its keys answered.
     var isSelected = false {
         didSet {
@@ -90,7 +104,7 @@ final class CaptureCardView: NSView, NSDraggingSource, NSMenuDelegate, NSSharing
             if isTrashing {
                 setHovering(false)
                 noticeReset?.cancel()
-                noticeBadge.show(String(localized: "Moved to Trash", bundle: .module), symbol: "trash")
+                noticeBadge.show(deletion.done, symbol: deletion.symbol)
             } else {
                 showRestingNotice()
             }
@@ -508,7 +522,7 @@ final class CaptureCardView: NSView, NSDraggingSource, NSMenuDelegate, NSSharing
     private func updateAccessibility() {
         setAccessibilityLabel(Self.spokenLabel(for: item))
         if isTrashing {
-            setAccessibilityValue(String(localized: "Moved to Trash", bundle: .module))
+            setAccessibilityValue(deletion.done)
             return
         }
         let state: String? = switch upload {
@@ -980,7 +994,7 @@ final class CaptureCardView: NSView, NSDraggingSource, NSMenuDelegate, NSSharing
         add(revealTitle, "folder", #selector(revealClicked))
         menu.addItem(.separator())
         addSharingItems(to: menu, add: add)
-        add(String(localized: "Move to Trash", bundle: .module), "trash", #selector(trashClicked), .moveToTrash)
+        add(deletion.action, deletion.symbol, #selector(trashClicked), .moveToTrash)
         add(String(localized: "Close", bundle: .module), "xmark", #selector(closeClicked), .close)
         // What the whole stack can do, once there is more than one card.
         if cardCount() > 1 {

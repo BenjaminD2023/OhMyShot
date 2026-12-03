@@ -107,7 +107,7 @@ final class ReplayCoordinator {
             if startWasCancelled(display, announce: announce) { return }
             let microphone = await microphone()
             if startWasCancelled(display, announce: announce) { return }
-            let source = try await capturer.recordingSource(for: .display, on: display)
+            let source = try await capturer.recordingSource(for: .display, on: display, hiding: settings.recordingHiddenChrome)
             if startWasCancelled(display, announce: announce) { return }
             let size = ReplayBuffer.size(fitting: source.pixelWidth, source.pixelHeight)
             let buffer = ReplayBuffer(.init(
