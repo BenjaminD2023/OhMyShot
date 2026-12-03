@@ -2355,12 +2355,12 @@ public final class AnnotationCanvasView: NSView, NSTextViewDelegate, NSMenuItemV
         onSave?()
     }
 
-    /// ⌥⇧⌘S: a copy of the picture where and how the person chooses, in the Save panel.
+    /// ⇧⌘S, as on a card, a pin, and in Capture History: a copy of the picture where and how the person chooses, in the Save panel.
     @objc public func saveScreenshotAs(_ sender: Any?) {
         onSaveAs?()
     }
 
-    /// ⇧⌘S: a copy of the capture and its marks as a project, to open again with every mark editable.
+    /// ⌥⇧⌘S: a copy of the capture and its marks as a project, to open again with every mark editable.
     @objc public func saveProject(_ sender: Any?) {
         onSaveProject?()
     }

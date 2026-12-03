@@ -44,14 +44,57 @@ final class CaptureCardView: NSView, NSDraggingSource, NSMenuDelegate, NSSharing
     var onPointerHover: ((Bool) -> Void)?
     var onPhotoHover: (() -> Void)?
 
+    /// What a press on the card that is not a click or a drag of its file does, as it goes: resizing every card from
+    /// the card's inner edge, or (with Option) moving the whole stack. Each phase carries the pointer on screen.
+    enum GesturePhase: Equatable {
+        case began(CGPoint)
+        case changed(CGPoint)
+        case ended(CGPoint)
+    }
+
+    private enum Gesture {
+        case resize
+        case move
+    }
+
+    /// Dragging the card's inner edge resizes the cards; nil leaves the edge to clicks and drags like the rest.
+    var onResize: ((GesturePhase) -> Void)?
+    /// Dragging the card with Option held moves the stack; nil leaves Option-drags to drag the file.
+    var onMoveStack: ((GesturePhase) -> Void)?
+    private var gesture: Gesture?
+    private var showsResizeCursor = false
+
+    /// How wide the strip along the card's inner edge (the side away from the screen's edge) is where a press resizes
+    /// the cards. It stays clear of the side buttons, which stand `CardControlLayout.inset` in.
+    static let resizeGrip: CGFloat = 6
+
+    /// Copy and Save side by side fit a card narrower than Medium only as the smaller capsules.
+    static func pillWidth(for size: QuickAccessSize) -> CGFloat {
+        size.cardWidth < QuickAccessSize.medium.cardWidth - 10 ? 96 : 112
+    }
+
     /// How large the card is; its Copy and Save capsules narrow with it.
     var size: QuickAccessSize {
         didSet {
             guard size != oldValue else { return }
-            for button in [copyButton, saveButton, undoButton] { button.pillWidth = size == .small ? 96 : 112 }
+            for button in [copyButton, saveButton, undoButton] { button.pillWidth = Self.pillWidth(for: size) }
             needsLayout = true
         }
     }
+
+    /// Whether Delete erases the capture at once rather than moving it to the Trash (Settings › General › Deleting):
+    /// the side button, its menu item, and the notice while Undo waits say which.
+    var deletesImmediately = false {
+        didSet {
+            guard deletesImmediately != oldValue else { return }
+            trashButton.title = deletion.action
+            trashButton.symbolName = deletion.symbol
+            if isTrashing { noticeBadge.show(deletion.done, symbol: deletion.symbol) }
+            updateAccessibility()
+        }
+    }
+
+    private var deletion: CaptureDeletionWording { CaptureDeletionWording(immediately: deletesImmediately) }
 
     /// Whether the card has the keyboard: ringed, and its keys answered.
     var isSelected = false {
@@ -90,7 +133,7 @@ final class CaptureCardView: NSView, NSDraggingSource, NSMenuDelegate, NSSharing
             if isTrashing {
                 setHovering(false)
                 noticeReset?.cancel()
-                noticeBadge.show(String(localized: "Moved to Trash", bundle: .module), symbol: "trash")
+                noticeBadge.show(deletion.done, symbol: deletion.symbol)
             } else {
                 showRestingNotice()
             }
@@ -250,7 +293,7 @@ final class CaptureCardView: NSView, NSDraggingSource, NSMenuDelegate, NSSharing
             line.zPosition = 2
             layer.addSublayer(line)
         }
-        for button in [copyButton, saveButton, undoButton] { button.pillWidth = size == .small ? 96 : 112 }
+        for button in [copyButton, saveButton, undoButton] { button.pillWidth = Self.pillWidth(for: size) }
 
         copyButton.target = self
         copyButton.action = #selector(copyClicked)
@@ -438,18 +481,19 @@ final class CaptureCardView: NSView, NSDraggingSource, NSMenuDelegate, NSSharing
             return
         }
         let isGIF = item.media == .gif
-        let isStudio = !isGIF && item.hasStudioProject
         durationBadge.isGIF = isGIF
-        durationBadge.isStudio = isStudio
-        if isGIF {
-            durationBadge.text = "GIF \(Self.format(duration))"
-        } else if isStudio {
-            durationBadge.text = "\(CaptureMedia.studioBadgeTitle) \(Self.format(duration))"
-        } else {
-            durationBadge.text = Self.format(duration)
-        }
+        durationBadge.isStudio = !isGIF && item.hasStudioProject
+        durationBadge.text = Self.durationTitle(for: item) ?? Self.format(duration)
         durationBadge.isHidden = false
         needsLayout = true
+    }
+
+    /// What a recording's badge reads: its length, after "Studio" for a Studio recording or "GIF" for a GIF.
+    static func durationTitle(for item: QuickAccessItem) -> String? {
+        guard item.kind == .recording, let duration = item.duration else { return nil }
+        if item.media == .gif { return "GIF \(format(duration))" }
+        if item.hasStudioProject { return "\(CaptureMedia.studioBadgeTitle) \(format(duration))" }
+        return format(duration)
     }
 
     /// A recording's length as cards show it: 0:42, 12:05, 1:02:09.
@@ -497,18 +541,22 @@ final class CaptureCardView: NSView, NSDraggingSource, NSMenuDelegate, NSSharing
         selectionRing.borderColor = Theme.cgColor(.keyboardFocusIndicatorColor, for: effectiveAppearance)
     }
 
-    private func updateAccessibility() {
-        let label = switch item.media {
+    /// What VoiceOver calls a capture, on its card or in the list of folded captures.
+    static func spokenLabel(for item: QuickAccessItem) -> String {
+        switch item.media {
         case .screenshot: String(localized: "Screenshot, \(item.pixelWidth) by \(item.pixelHeight) pixels", bundle: .module)
         case .movie:
             item.hasStudioProject
-                ? String(localized: "Studio recording, \(item.duration.map(Self.format) ?? ""), \(item.pixelWidth) by \(item.pixelHeight) pixels", bundle: .module)
-                : String(localized: "Recording, \(item.duration.map(Self.format) ?? ""), \(item.pixelWidth) by \(item.pixelHeight) pixels", bundle: .module)
-        case .gif: String(localized: "GIF, \(item.duration.map(Self.format) ?? ""), \(item.pixelWidth) by \(item.pixelHeight) pixels", bundle: .module)
+                ? String(localized: "Studio recording, \(item.duration.map(format) ?? ""), \(item.pixelWidth) by \(item.pixelHeight) pixels", bundle: .module)
+                : String(localized: "Recording, \(item.duration.map(format) ?? ""), \(item.pixelWidth) by \(item.pixelHeight) pixels", bundle: .module)
+        case .gif: String(localized: "GIF, \(item.duration.map(format) ?? ""), \(item.pixelWidth) by \(item.pixelHeight) pixels", bundle: .module)
         }
-        setAccessibilityLabel(label)
+    }
+
+    private func updateAccessibility() {
+        setAccessibilityLabel(Self.spokenLabel(for: item))
         if isTrashing {
-            setAccessibilityValue(String(localized: "Moved to Trash", bundle: .module))
+            setAccessibilityValue(deletion.done)
             return
         }
         let state: String? = switch upload {
@@ -682,7 +730,15 @@ final class CaptureCardView: NSView, NSDraggingSource, NSMenuDelegate, NSSharing
     // MARK: Hover
 
     func beginDeparture() {
+        // A card leaving under the pointer gives the pointer back, and a resize or move it carried ends here.
+        if let gesture {
+            self.gesture = nil
+            report(.ended(NSEvent.mouseLocation), for: gesture)
+            onHold?(.drag, false)
+            showsResizeCursor = true
+        }
         isDeparting = true
+        updateResizeCursor(at: nil)
         setHovering(false)
     }
 
@@ -695,7 +751,35 @@ final class CaptureCardView: NSView, NSDraggingSource, NSMenuDelegate, NSSharing
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         trackingAreas.forEach(removeTrackingArea)
-        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .mouseMoved, .activeAlways, .inVisibleRect], owner: self))
+    }
+
+    /// Whether `point` (in the card) is on the strip along its inner edge that resizes the cards.
+    func isOnResizeGrip(_ point: CGPoint) -> Bool {
+        guard onResize != nil, acceptsHover, bounds.contains(point) else { return false }
+        guard slidesFromLeft ? point.x >= bounds.maxX - Self.resizeGrip : point.x <= bounds.minX + Self.resizeGrip else { return false }
+        // A button reaching the edge, such as Close or More in a corner, keeps its clicks.
+        if let superview, hitTest(convert(point, to: superview)) is NSControl { return false }
+        return true
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        updateResizeCursor(at: convert(event.locationInWindow, from: nil))
+    }
+
+    /// The left-and-right arrows over the inner edge, the arrow elsewhere. OhMyShot is seldom the app in front while
+    /// a card is pointed at, so the pointer is changed from behind it (`BackgroundCursor`) only while it is over the edge.
+    private func updateResizeCursor(at point: CGPoint?) {
+        guard gesture == nil else { return }
+        if let point, isOnResizeGrip(point) {
+            BackgroundCursor.allow(true, for: .quickAccess)
+            NSCursor.resizeLeftRight.set()
+            showsResizeCursor = true
+        } else if showsResizeCursor {
+            NSCursor.arrow.set()
+            BackgroundCursor.allow(false, for: .quickAccess)
+            showsResizeCursor = false
+        }
     }
 
     override func mouseEntered(with event: NSEvent) {
@@ -706,6 +790,7 @@ final class CaptureCardView: NSView, NSDraggingSource, NSMenuDelegate, NSSharing
     }
 
     override func mouseExited(with event: NSEvent) {
+        updateResizeCursor(at: nil)
         setHovering(false)
         onPointerHover?(false)
     }
@@ -761,12 +846,44 @@ final class CaptureCardView: NSView, NSDraggingSource, NSMenuDelegate, NSSharing
         // Clicking a card must not pull this app in front of the one being worked in.
         NSApp.preventWindowOrdering()
         guard !isTrashing else { return }
-        mouseDownPoint = convert(event.locationInWindow, from: nil)
+        let point = convert(event.locationInWindow, from: nil)
+        // A Control-click is the menu's, wherever it lands.
+        let plainPress = event.clickCount == 1 && !event.modifierFlags.contains(.control)
+        if plainPress, isOnResizeGrip(point) {
+            begin(.resize)
+            return
+        }
+        if plainPress, onMoveStack != nil, event.modifierFlags.contains(.option) {
+            begin(.move)
+            return
+        }
+        mouseDownPoint = point
         // A picture opens in the editor; a recording in the recording window.
         if event.clickCount == 2 { onCommand?(.annotate) }
     }
 
+    private func begin(_ gesture: Gesture) {
+        self.gesture = gesture
+        mouseDownPoint = nil
+        onHold?(.drag, true)
+        BackgroundCursor.allow(true, for: .quickAccess)
+        (gesture == .resize ? NSCursor.resizeLeftRight : NSCursor.closedHand).set()
+        report(.began(NSEvent.mouseLocation), for: gesture)
+    }
+
+    private func report(_ phase: GesturePhase, for gesture: Gesture) {
+        switch gesture {
+        case .resize: onResize?(phase)
+        case .move: onMoveStack?(phase)
+        }
+    }
+
     override func mouseDragged(with event: NSEvent) {
+        if let gesture {
+            (gesture == .resize ? NSCursor.resizeLeftRight : NSCursor.closedHand).set()
+            report(.changed(NSEvent.mouseLocation), for: gesture)
+            return
+        }
         guard let start = mouseDownPoint else { return }
         let point = convert(event.locationInWindow, from: nil)
         guard hypot(point.x - start.x, point.y - start.y) > 3 else { return }
@@ -781,6 +898,14 @@ final class CaptureCardView: NSView, NSDraggingSource, NSMenuDelegate, NSSharing
 
     /// A click on the picture, not a drag, gives the card the keyboard.
     override func mouseUp(with event: NSEvent) {
+        if let gesture {
+            self.gesture = nil
+            report(.ended(NSEvent.mouseLocation), for: gesture)
+            onHold?(.drag, false)
+            showsResizeCursor = true
+            updateResizeCursor(at: convert(event.locationInWindow, from: nil))
+            return
+        }
         let clicked = mouseDownPoint != nil && event.clickCount == 1
         mouseDownPoint = nil
         if clicked { onFocus?() }
@@ -980,7 +1105,7 @@ final class CaptureCardView: NSView, NSDraggingSource, NSMenuDelegate, NSSharing
         add(revealTitle, "folder", #selector(revealClicked))
         menu.addItem(.separator())
         addSharingItems(to: menu, add: add)
-        add(String(localized: "Move to Trash", bundle: .module), "trash", #selector(trashClicked), .moveToTrash)
+        add(deletion.action, deletion.symbol, #selector(trashClicked), .moveToTrash)
         add(String(localized: "Close", bundle: .module), "xmark", #selector(closeClicked), .close)
         // What the whole stack can do, once there is more than one card.
         if cardCount() > 1 {
@@ -993,7 +1118,7 @@ final class CaptureCardView: NSView, NSDraggingSource, NSMenuDelegate, NSSharing
                     add(String(localized: "Export All as PDF…", bundle: .module), "doc.richtext", #selector(exportAllPDFClicked))
                 }
             }
-            add(String(localized: "Save All", bundle: .module), "square.and.arrow.down.on.square", #selector(saveAllClicked), .saveAll)
+            add(String(localized: "Save All", bundle: .module), "tray.and.arrow.down", #selector(saveAllClicked), .saveAll)
             add(String(localized: "Close All", bundle: .module), "xmark.square", #selector(closeAllClicked), .closeAll)
         }
         return menu

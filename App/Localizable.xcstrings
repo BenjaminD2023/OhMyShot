@@ -200,7 +200,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ 在文本结束前停止了，已改用这台 Mac 的识别结果。"
+            "value" : "%@ 在文字结束前停止了，已改用这台 Mac 的识别结果。"
           }
         },
         "zh-Hant" : {
@@ -583,6 +583,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "允許後，所有使用 open 或 osascript 的腳本和命令列工具都能截圖並在 OhMyShot 中打開檔案。你之後可以在「設定」›「自動化」中移除此權限。"
+          }
+        }
+      }
+    },
+    "Already saving the last 15 seconds." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ya se están guardando los últimos 15 segundos."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les 15 dernières secondes sont déjà en cours d’enregistrement."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "直近15秒はすでに保存中です。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在存储最后 15 秒。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在儲存最後 15 秒。"
           }
         }
       }
@@ -1026,6 +1060,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "自動下載並安裝更新"
+          }
+        }
+      }
+    },
+    "Bring All to Front" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Traer todo al frente"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tout ramener au premier plan"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "すべてを手前に移動"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "前置全部窗口"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "將全部視窗移至最前"
           }
         }
       }
@@ -2591,7 +2659,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "命令：%@\n\n它将可以截屏、在 OhMyShot 中打开文件，并将截图上传到你已配置的存储。你之后可以在“设置 › 自动化”中移除其权限。"
+            "value" : "命令：%@\n\n它将可以截图、在 OhMyShot 中打开文件，并将截图上传到你已配置的存储。你之后可以在“设置 › 自动化”中移除其权限。"
           }
         },
         "zh-Hant" : {
@@ -2625,7 +2693,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "命令：%@\n\n这会授权所有命令行工具和脚本，而不仅仅是这一次请求。它们可以截屏、在 OhMyShot 中打开文件，并将截图上传到你已配置的存储。你之后可以在“设置 › 自动化”中移除此权限。"
+            "value" : "命令：%@\n\n这会授权所有命令行工具和脚本，而不仅仅是这一次请求。它们可以截图、在 OhMyShot 中打开文件，并将截图上传到你已配置的存储。你之后可以在“设置 › 自动化”中移除此权限。"
           }
         },
         "zh-Hant" : {
@@ -2840,6 +2908,40 @@
         }
       }
     },
+    "Couldn’t copy the picture. The clipboard is unchanged." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo copiar la imagen. El portapapeles no ha cambiado."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible de copier l’image. Le presse-papiers n’a pas changé."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "画像をコピーできませんでした。クリップボードは変更されていません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法拷贝图片，剪贴板未改变。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法拷貝圖片，剪貼簿未改變。"
+          }
+        }
+      }
+    },
     "Couldn’t delete from %@" : {
       "localizations" : {
         "es" : {
@@ -2982,6 +3084,108 @@
         }
       }
     },
+    "Couldn’t read the picture on the clipboard." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo leer la imagen del portapapeles."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible de lire l’image du presse-papiers."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "クリップボードの画像を読み込めませんでした。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法读取剪贴板里的图片。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法讀取剪貼簿裡的圖片。"
+          }
+        }
+      }
+    },
+    "Couldn’t read the picture to pin it." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo leer la imagen para fijarla."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible de lire l’image pour l’épingler."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "画像を読み込めなかったため、ピン留めできませんでした。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法读取图片，没能贴图。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法讀取圖片，未能釘選。"
+          }
+        }
+      }
+    },
+    "Couldn’t read the picture to print it." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo leer la imagen para imprimirla."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible de lire l’image pour l’imprimer."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "画像を読み込めなかったため、プリントできませんでした。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法读取图片，没能打印。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法讀取圖片，未能列印。"
+          }
+        }
+      }
+    },
     "Couldn’t reopen OhMyShot" : {
       "localizations" : {
         "es" : {
@@ -3073,7 +3277,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "自定义截图快捷键"
+            "value" : "自定截图快捷键"
           }
         },
         "zh-Hant" : {
@@ -3107,7 +3311,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "自定义快捷键"
+            "value" : "自定快捷键"
           }
         },
         "zh-Hant" : {
@@ -3590,13 +3794,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "单窗口录制不会包含屏幕涂鸦。请录制区域或整个屏幕以保留涂鸦内容。"
+            "value" : "单窗口录制不会包含屏幕画笔的内容。请录制区域或整个屏幕来保留你画的内容。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "單一視窗錄影不會包含螢幕塗鴉。請錄製區域或整個螢幕以保留塗鴉內容。"
+            "value" : "單一視窗錄影不會包含螢幕畫筆的內容。請錄製區域或整個螢幕來保留你畫的內容。"
           }
         }
       }
@@ -4355,6 +4559,40 @@
         }
       }
     },
+    "Hide Others" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ocultar otros"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Masquer les autres"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ほかを隠す"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "隐藏其他"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "隱藏其他"
+          }
+        }
+      }
+    },
     "Hide Pins" : {
       "localizations" : {
         "es" : {
@@ -4793,7 +5031,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已保留：%1$@\n未保存：%2$@\n\nOhMyShot 已保留录制草稿，将在下次启动时重试。"
+            "value" : "已保留：%1$@\n未存储：%2$@\n\nOhMyShot 已保留录制草稿，将在下次启动时重试。"
           }
         },
         "zh-Hant" : {
@@ -5443,7 +5681,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "存在多个同名的自定义截图快捷键，请改用其 ID。"
+            "value" : "存在多个同名的自定截图快捷键，请改用其 ID。"
           }
         },
         "zh-Hant" : {
@@ -5596,6 +5834,40 @@
         }
       }
     },
+    "No pins to hide or show." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No hay imágenes fijadas que ocultar o mostrar."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucune épingle à masquer ou à afficher."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "表示または非表示にするピンがありません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有可隐藏或显示的贴图。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "沒有可隱藏或顯示的釘選圖片。"
+          }
+        }
+      }
+    },
     "No readable pictures were found in the shared items." : {
       "localizations" : {
         "es" : {
@@ -5626,6 +5898,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "在分享的項目中找不到可讀取的圖片。"
+          }
+        }
+      }
+    },
+    "No recently closed card to restore." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No hay ninguna tarjeta cerrada recientemente que restaurar."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucune carte récemment fermée à rouvrir."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "復元できる最近閉じたカードがありません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有可恢复的最近关闭的卡片。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "沒有可恢復的最近關閉的卡片。"
           }
         }
       }
@@ -5830,6 +6136,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "目前沒有保留任何內容。請在選單列的「保留最後 15 秒」中選擇一個顯示器。"
+          }
+        }
+      }
+    },
+    "Nothing on the clipboard to pin." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No hay nada en el portapapeles para fijar."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rien à épingler dans le presse-papiers."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "クリップボードにピン留めできるものがありません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "剪贴板里没有可贴图的内容。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "剪貼簿裡沒有可釘選的內容。"
           }
         }
       }
@@ -7042,13 +7382,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在这台 Mac 上识别图片中的公式并返回原始 LaTeX，不会复制到剪贴板。需要“数学公式”模型包。"
+            "value" : "在这台 Mac 上识别图片中的公式并返回原始 LaTeX，不会拷贝到剪贴板。需要“数学公式”模型包。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在這台 Mac 上辨識圖片中的公式並回傳原始 LaTeX，不會複製到剪貼簿。需要「數學公式」模型包。"
+            "value" : "在這台 Mac 上辨識圖片中的公式並回傳原始 LaTeX，不會拷貝到剪貼簿。需要「數學公式」模型套件。"
           }
         }
       }
@@ -7082,7 +7422,7 @@
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "辨識螢幕上的公式。下一步動作會收到原始 LaTeX，剪貼簿則使用「設定」中的公式定界符。需要「數學公式」模型包。"
+            "value" : "辨識螢幕上的公式。下一步動作會收到原始 LaTeX，剪貼簿則使用「設定」中的公式定界符。需要「數學公式」模型套件。"
           }
         }
       }
@@ -7942,7 +8282,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "因磁盘空间不足，录制在 %@ 停止，尚未保存任何画面。"
+            "value" : "因磁盘空间不足，录制在 %@ 停止，尚未存储任何画面。"
           }
         },
         "zh-Hant" : {
@@ -7976,7 +8316,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "因磁盘空间不足，录制已在 %@ 停止，且暂无法完成保存。请释放空间 — OhMyShot 已保留草稿，将在下次启动时重试。"
+            "value" : "因磁盘空间不足，录制已在 %@ 停止，且暂无法完成存储。请释放空间 — OhMyShot 已保留草稿，将在下次启动时重试。"
           }
         },
         "zh-Hant" : {
@@ -8050,7 +8390,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "录制在捕获第一帧前就停止了，未保存任何录制文件。"
+            "value" : "录制在捕获第一帧前就停止了，未存储任何录制文件。"
           }
         },
         "zh-Hant" : {
@@ -8436,6 +8776,40 @@
         }
       }
     },
+    "Replay is off. Choose a display in Keep Last 15 Seconds in the menu bar." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La repetición está desactivada. Elige una pantalla en “Conservar los últimos 15 segundos” en la barra de menús."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le replay est désactivé. Choisissez un écran dans Conserver les 15 dernières secondes, dans la barre des menus."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "リプレイはオフです。メニューバーの「直近15秒を保持」でディスプレイを選択してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回放已关闭。请在菜单栏的“保留最后 15 秒”中选择一个显示器。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重播已關閉。請在選單列的「保留最後 15 秒」中選擇一個顯示器。"
+          }
+        }
+      }
+    },
     "Replay requires macOS 27 or later." : {
       "localizations" : {
         "es" : {
@@ -8731,7 +9105,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "运行自定义截图快捷键"
+            "value" : "运行自定截图快捷键"
           }
         },
         "zh-Hant" : {
@@ -9185,7 +9559,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "屏幕共享在捕获第一帧前就停止了，未保存任何录制文件。\n\n%@"
+            "value" : "屏幕共享在捕获第一帧前就停止了，未存储任何录制文件。\n\n%@"
           }
         },
         "zh-Hant" : {
@@ -9536,6 +9910,40 @@
         }
       }
     },
+    "Show All" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostrar todo"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tout afficher"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "すべてを表示"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "全部显示"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "顯示全部"
+          }
+        }
+      }
+    },
     "Show Desktop Icons" : {
       "localizations" : {
         "es" : {
@@ -9798,13 +10206,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "关闭屏幕画笔"
+            "value" : "停止屏幕画笔"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "關閉螢幕畫筆"
+            "value" : "停止螢幕畫筆"
           }
         }
       }
@@ -9900,7 +10308,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Studio 录制仅部分保存"
+            "value" : "Studio 录制仅部分存储"
           }
         },
         "zh-Hant" : {
@@ -10138,7 +10546,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "未找到该自定义截图快捷键。"
+            "value" : "未找到该自定截图快捷键。"
           }
         },
         "zh-Hant" : {
@@ -10411,13 +10819,47 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "无法保存此截图的导出设置以供下次启动使用。"
+            "value" : "无法存储此截图的导出设置以供下次启动使用。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "無法儲存此擷取項目的輸出設定以供下次啟動使用。"
+          }
+        }
+      }
+    },
+    "The copied file isn’t a picture, so it can’t be pinned." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El archivo copiado no es una imagen, así que no se puede fijar."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le fichier copié n’est pas une image : impossible de l’épingler."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "コピーしたファイルは画像ではないため、ピン留めできません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "拷贝的文件不是图片，无法贴图。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "拷貝的檔案不是圖片，無法釘選。"
           }
         }
       }
@@ -10728,6 +11170,40 @@
         }
       }
     },
+    "The recording couldn’t be read. It may have been moved or damaged." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se ha podido leer la grabación. Puede que se haya movido o esté dañada."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible de lire l’enregistrement. Il a peut-être été déplacé ou endommagé."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "収録を読み込めませんでした。移動されたか、破損している可能性があります。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法读取该录制。它可能已被移动或损坏。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法讀取該錄製。它可能已被移動或損毀。"
+          }
+        }
+      }
+    },
     "The recording couldn’t start." : {
       "localizations" : {
         "es" : {
@@ -10785,7 +11261,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "保存的删除链接不是有效的网址，未打开任何链接。"
+            "value" : "存储的删除链接不是有效的网址，未打开任何链接。"
           }
         },
         "zh-Hant" : {
@@ -10819,7 +11295,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "无法打开已保存的标注。"
+            "value" : "无法打开已存储的标注。"
           }
         },
         "zh-Hant" : {
@@ -10864,6 +11340,40 @@
         }
       }
     },
+    "The window couldn’t be captured. Try again." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se ha podido capturar la ventana. Inténtalo de nuevo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible de capturer la fenêtre. Réessayez."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ウインドウを取り込めませんでした。再試行してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法截取该窗口，请重试。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法擷取該視窗，請再試一次。"
+          }
+        }
+      }
+    },
     "This custom capture shortcut no longer exists. Choose another one in Shortcuts." : {
       "localizations" : {
         "es" : {
@@ -10887,7 +11397,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "此自定义截图快捷键已不存在，请在“快捷指令”中重新选择。"
+            "value" : "此自定截图快捷键已不存在，请在“快捷指令”中重新选择。"
           }
         },
         "zh-Hant" : {
@@ -11945,7 +12455,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "录制在 %@ 写入失败，尚未保存任何画面。"
+            "value" : "录制在 %@ 写入失败，尚未存储任何画面。"
           }
         },
         "zh-Hant" : {
@@ -11979,7 +12489,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "录制在 %@ 写入失败，且暂无法完成保存。OhMyShot 已保留草稿，将在下次启动时重试。"
+            "value" : "录制在 %@ 写入失败，且暂无法完成存储。OhMyShot 已保留草稿，将在下次启动时重试。"
           }
         },
         "zh-Hant" : {
@@ -12189,7 +12699,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "光标与缩放数据"
+            "value" : "指针与缩放数据"
           }
         },
         "zh-Hant" : {

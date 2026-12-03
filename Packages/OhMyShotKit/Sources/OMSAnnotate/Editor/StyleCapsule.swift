@@ -870,12 +870,14 @@ final class StyleCapsule: NSView {
 
     // MARK: Corner Radius & Counter Stepper
 
-    /// Corner radius preset selector menu chip (0, 4, 10, 18 pt) for `.rectangle` and `.highlightBox`.
+    /// Corner radius preset selector menu chip (0, 4, 10, 18 pt) for `.rectangle` and `.highlightBox`. A drawn corner
+    /// leads its value: the sizes beside it are in points too, and "4 pt" alone read as one more of them.
     private func cornerRadiusChip() -> CapsuleChip {
         let value = Int(settings.cornerRadius.rounded())
-        let chip = textChip("\(value) pt ▾") {}
+        let chip = CapsuleChip(image: Self.cornerIcon, title: "\(value) ▾") {}
         chip.setAccessibilityLabel(String(localized: "Corner Radius, \(value) points", bundle: .module))
         chip.toolTip = String(localized: "Corner Radius", bundle: .module)
+        chip.tagsTitle = true
         chip.handlerOverride = { [weak self, weak chip] in
             guard let chip else { return }
             self?.showCornerRadii(from: chip)
@@ -1388,6 +1390,24 @@ final class StyleCapsule: NSView {
         image.isTemplate = true
         return image
     }
+
+    /// One rounded corner, 12 pt, for the corner radius chip; a template, so the chip's ink colors it.
+    static let cornerIcon: NSImage = {
+        let image = NSImage(size: CGSize(width: 12, height: 12), flipped: false) { _ in
+            let path = NSBezierPath()
+            path.move(to: CGPoint(x: 1.5, y: 1))
+            path.line(to: CGPoint(x: 1.5, y: 5.5))
+            path.appendArc(withCenter: CGPoint(x: 6.5, y: 5.5), radius: 5, startAngle: 180, endAngle: 90, clockwise: true)
+            path.line(to: CGPoint(x: 11, y: 10.5))
+            path.lineWidth = 1.5
+            path.lineCapStyle = .round
+            NSColor.black.setStroke()
+            path.stroke()
+            return true
+        }
+        image.isTemplate = true
+        return image
+    }()
 
     private static func lookIcon(_ look: TextBlock.Look) -> NSImage {
         let font = NSFont.systemFont(ofSize: 13, weight: .bold)

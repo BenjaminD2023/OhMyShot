@@ -54,4 +54,27 @@ struct HoverTagTests {
         button.toolTip = nil
         #expect(!button.showsHoverTag)
     }
+
+    /// Where the system's tooltip cannot show, a titled chip set to tag its title says its help in a tag too.
+    @Test func aTitledChipSetToTagItsTitleUsesTheTag() {
+        let button = HoverTagButton(title: "Capture", image: NSImage(), target: nil, action: nil)
+        button.imagePosition = .imageLeading
+        button.toolTip = "Capture the area (Return)"
+        #expect(!button.showsHoverTag)
+
+        button.tagsTitle = true
+        #expect(button.showsHoverTag)
+        #expect(button.toolTip == "Capture the area (Return)")
+        #expect(button.accessibilityHelp() == "Capture the area (Return)")
+    }
+
+    /// A button tracks the pointer only for the system's tooltip, which a chip with a tag has none of: it tracks the
+    /// pointer itself, or its tag would never come.
+    @Test func tracksThePointerItself() {
+        let button = HoverTagButton(title: "", image: NSImage(), target: nil, action: nil)
+        button.imagePosition = .imageOnly
+        button.toolTip = "Find an app or window"
+        button.updateTrackingAreas()
+        #expect(button.trackingAreas.contains { $0.owner === button && $0.options.contains(.mouseEnteredAndExited) })
+    }
 }

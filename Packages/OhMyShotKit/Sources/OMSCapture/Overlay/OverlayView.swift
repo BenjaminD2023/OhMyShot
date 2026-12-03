@@ -266,6 +266,7 @@ final class OverlayView: NSView {
         toolbar.isHidden = !shown
         toolbar.alphaValue = 1
         toolbar.markAreaOnly(false)
+        toolbar.taking = purpose.barTaking
         toolbar.showModes(isAllInOne)
         let takesW = purpose == .screenshot || purpose == .record
         toolbar.markPurpose(nil)

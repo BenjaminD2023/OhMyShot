@@ -148,6 +148,66 @@ struct StudioAdvancedEditingTests {
         #expect(document.project.speeds.count == 2)
     }
 
+    /// Add Speed takes the stretch chosen on the clip, as the Speed menu does: choosing a stretch leaves the playhead at
+    /// its end, where a stretch of Add Speed's own used to go instead. A cut that would leave nothing of the movie is
+    /// known beforehand, so Cut can be dimmed and say so; a redaction removed leaves nothing chosen.
+    @Test func addSpeedTakesTheChosenStretchAndCutKnowsWhenItWouldEmptyTheMovie() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "OMSStudioChosenStretch-\(UUID())")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let source = folder.appending(path: "source.mp4")
+        try Data(count: 1_000).write(to: source)
+        let telemetry = StudioTelemetry(width: 160, height: 100, pixelsPerPoint: 2, samples: [.init(time: 0, x: 80, y: 50, cursor: 0)])
+        let document = StudioDocument(
+            source: source, telemetry: telemetry, project: StudioProject(), duration: 10,
+            recordingSize: CGSize(width: 320, height: 200), folder: folder, hasBeenExported: false, background: { _, _ in nil }
+        )
+        defer { document.releasePreview() }
+        let undo = UndoManager()
+        undo.groupsByEvent = false
+        document.undoManagerProvider = { undo }
+        func step(_ change: () -> Void) {
+            undo.beginUndoGrouping()
+            change()
+            undo.endUndoGrouping()
+        }
+
+        // The playhead is where the drag ended; the stretch chosen is the one that speeds up.
+        document.time = 6
+        document.selection = .range(3...6)
+        #expect(document.canAddSpeed)
+        step { document.addSpeed() }
+        #expect(document.project.speeds == [.init(start: 3, end: 6, rate: 2)])
+        #expect(document.selectedSpeed == 3)
+
+        // With speeds from the playhead to the end there is no room for one of Add Speed's own, yet a chosen stretch still takes it.
+        step { document.selection = .range(6...10); document.setSpeed(4) }
+        document.selection = .none
+        document.time = 7
+        #expect(!document.canAddSpeed)
+        document.selection = .range(0...2)
+        #expect(document.canAddSpeed)
+
+        // Cutting all that is left would leave no movie.
+        #expect(document.canCutChosenRange)
+        #expect(!document.cutWouldEmptyMovie(0...4) && document.cutWouldEmptyMovie(0...10))
+        step { document.cut(0...6) }
+        #expect(document.cutWouldEmptyMovie(6...10) && !document.cutWouldEmptyMovie(6...9))
+        document.selection = .range(6...10)
+        #expect(!document.canCutChosenRange)
+        step { document.deleteSelection() }
+        #expect(document.project.cuts == [0...6])
+
+        // A redaction removed is no longer what is chosen, and Undo names it as its button does.
+        var id: UUID?
+        step { id = document.addRedaction(at: 8) }
+        let redaction = try #require(id)
+        document.selection = .redaction(redaction)
+        step { document.deleteRedaction(redaction) }
+        #expect(document.selection == .none)
+        #expect(undo.undoActionName == "Remove Redaction")
+    }
+
     // MARK: 2. Video Crop
 
     @Test func cropCodableNormalizationAndCenteredPresets() throws {

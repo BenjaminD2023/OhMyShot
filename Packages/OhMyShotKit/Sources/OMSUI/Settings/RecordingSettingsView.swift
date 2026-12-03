@@ -23,6 +23,7 @@ struct RecordingSettingsView: View {
         SettingsPane {
             SettingsRow(String(localized: "Countdown", bundle: .module), help: [
                 HelpTopic(String(localized: "Show controls", bundle: .module), Text("A small bar by the recording with the time, Pause, Restart, Delete, and Stop. It stays out of the recording. The menu bar shows the time too; click it to stop.", bundle: .module)),
+                HelpTopic(String(localized: "Hide", bundle: .module), Text("Recordings of an area or a display leave out the menu bar or the Dock, with the wallpaper in their place. They stay on your screen, and a window’s recording never has them.", bundle: .module)),
                 HelpTopic(String(localized: "Recorded area", bundle: .module), Text("How an area you record shows on screen, from the countdown to the end: a white outline, the rest of the display dimmed, or a red frame just outside it. None of it is in the recording. A window or a whole display is not marked.", bundle: .module)),
                 HelpTopic(String(localized: "Audio", bundle: .module), Text("Video or GIF, computer audio, the microphone, clicks, and keystrokes are chosen on the bar under what you are about to record.", bundle: .module)),
             ]) {
@@ -47,6 +48,16 @@ struct RecordingSettingsView: View {
                     }
                     Toggle(isOn: $settings.recordingShowsCursor) {
                         Text("Show the pointer", bundle: .module)
+                    }
+                }
+            }
+            SettingsRow(String(localized: "Hide", bundle: .module)) {
+                HStack(spacing: 12) {
+                    Toggle(isOn: $settings.recordingsHideMenuBar) {
+                        Text("Menu bar", bundle: .module)
+                    }
+                    Toggle(isOn: $settings.recordingsHideDock) {
+                        Text("Dock", bundle: .module)
                     }
                 }
             }
@@ -154,8 +165,8 @@ struct RecordingSettingsView: View {
 
             SettingsRow(String(localized: "After recording", bundle: .module), help: [
                 HelpTopic(String(localized: "After recording", bundle: .module), hasDestination
-                    ? Text("Copy puts the recording on the clipboard. Quick Access shows it as a card in the corner of the screen, to copy, save, or drag into another app. Save puts it in the folder chosen in Screenshots. Upload sends it to your default destination.", bundle: .module)
-                    : Text("Copy puts the recording on the clipboard. Quick Access shows it as a card in the corner of the screen, to copy, save, or drag into another app. Save puts it in the folder chosen in Screenshots.", bundle: .module)),
+                    ? Text("Copy puts the recording on the clipboard. Quick Access shows it as a card in the corner of the screen, to copy, save, or drag into another app. Save puts it in the folder chosen in General. Upload sends it to your default destination.", bundle: .module)
+                    : Text("Copy puts the recording on the clipboard. Quick Access shows it as a card in the corner of the screen, to copy, save, or drag into another app. Save puts it in the folder chosen in General.", bundle: .module)),
             ]) {
                 AfterCaptureChoices(
                     settings: settings, kind: .recording, hasDestination: hasDestination,

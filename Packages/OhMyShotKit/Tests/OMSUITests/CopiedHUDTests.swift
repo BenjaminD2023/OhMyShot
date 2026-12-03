@@ -11,6 +11,16 @@ struct CopiedHUDTests {
         #expect(CopiedHUD.defaultDuration(for: String(repeating: "a", count: 55)) == .milliseconds(3200))
     }
 
+    /// A HUD that only says sentences keeps a short one up long enough to read: a sentence in Chinese counts few
+    /// characters. A longer time, asked for or by length, still stands.
+    @Test func aSentenceHUDHoldsShortSentencesLongEnoughToRead() {
+        let sentences = CopiedHUD(minimumHold: .milliseconds(2500))
+        #expect(sentences.hold(for: "截图失败。") == .milliseconds(2500))
+        #expect(sentences.hold(for: String(repeating: "a", count: 55)) == .milliseconds(3200))
+        #expect(sentences.hold(for: "截图失败。", duration: .seconds(4)) == .seconds(4))
+        #expect(CopiedHUD().hold(for: "#112233") == .milliseconds(900))
+    }
+
     @Test func originFlipsAndClampsLongMessagesInsideVisibleBounds() {
         let visible = CGRect(x: 0, y: 0, width: 1000, height: 800)
         let longSize = CGSize(width: 600, height: 24)

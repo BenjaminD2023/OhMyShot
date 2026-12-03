@@ -91,7 +91,6 @@ final class AllInOneBar: NSView {
         if NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency {
             let solid = NSView()
             solid.wantsLayer = true
-            solid.layer?.borderWidth = 0.5
             container = solid
         } else {
             let glass = NSGlassEffectView()
@@ -207,6 +206,17 @@ final class AllInOneBar: NSView {
         layer?.shadowPath = CGPath(roundedRect: bounds, cornerWidth: radius, cornerHeight: radius, transform: nil)
     }
 
+    /// What the session does with what is chosen, which Area's, Window's, and Screen's help say: Capture Area takes
+    /// a picture, Record Screen records, and Annotate Area opens it to draw on.
+    enum Taking {
+        case capture
+        case record
+        case annotate
+    }
+
+    /// Set before `showModes` and `usesWindowPreview`, whose help it words.
+    var taking: Taking = .capture
+
     /// Shows All-In-One's modes (text, scrolling, recording, and measuring) beside area, window, and screen; Capture
     /// Area's bar has only those three. A and F choose Area and Screen only in All-In-One, so only there do their
     /// tooltips name them.
@@ -215,10 +225,16 @@ final class AllInOneBar: NSView {
             for choice in [Choice.auto, .text, .scroll, .record, .measure] { buttons[choice]?.isHidden = !shows }
             modesDivider.isHidden = !shows
         }
-        setHelp(shows ? String(localized: "Select only an area (A)", bundle: .module)
-            : String(localized: "Drag to capture an area", bundle: .module), for: .area)
-        setHelp(shows ? String(localized: "Capture this whole screen (F)", bundle: .module)
-            : String(localized: "Capture this whole screen", bundle: .module), for: .fullscreen)
+        let (area, screen) = switch taking {
+        case .capture:
+            (String(localized: "Drag to capture an area", bundle: .module), String(localized: "Capture this whole screen", bundle: .module))
+        case .record:
+            (String(localized: "Drag to record an area", bundle: .module), String(localized: "Record this whole screen", bundle: .module))
+        case .annotate:
+            (String(localized: "Drag to annotate an area", bundle: .module), String(localized: "Annotate this whole screen", bundle: .module))
+        }
+        setHelp(shows ? String(localized: "Select only an area (A)", bundle: .module) : area, for: .area)
+        setHelp(shows ? String(localized: "Capture this whole screen (F)", bundle: .module) : screen, for: .fullscreen)
         needsLayout = true
     }
 
@@ -230,6 +246,8 @@ final class AllInOneBar: NSView {
             String(localized: "Open the window chooser (W)", bundle: .module)
         } else if usesPreview {
             String(localized: "All Windows (W) · Space selects on screen", bundle: .module)
+        } else if taking == .annotate {
+            String(localized: "Click a window to annotate it (Space)", bundle: .module)
         } else {
             String(localized: "Click a window to capture it (Space)", bundle: .module)
         }
@@ -406,10 +424,21 @@ final class AllInOneBar: NSView {
     @objc private func hideClicked() { onHide?() }
 }
 
-/// A borderless bar button that reports the pointer entering and leaving it, for its hover highlight; a symbol
-/// alone names itself in a hover tag.
+/// A borderless bar button that reports the pointer entering and leaving it, for its hover highlight. Its help
+/// comes in a hover tag whether it is a symbol alone or titled: the bars stand over the capture overlay, where the
+/// system's tooltip never shows, so a titled chip's shortcut would never be seen.
 final class BarButton: HoverTagButton {
     var onHover: ((Bool) -> Void)?
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        tagsTitle = true
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
 
     /// Its frame is the chip: no bezel margins, which made a symbol-only chip as tall as its symbol's own
     /// alignment rect wanted rather than the chip's height.

@@ -869,6 +869,29 @@ struct OverlayKeyTests {
         view.reset(pointer: CGPoint(x: 400, y: 300), mode: .area, windows: [], showsToolbar: true, purpose: .screenshot)
         #expect(view.debugHintText == nil)
     }
+
+    /// The overlays that look like Capture Area's, or show only a crosshair, name themselves before an area is chosen
+    /// and say that ? lists their keys; the name goes once a drag begins.
+    @Test func theOverlayNamesWhatItIsForBeforeAnAreaIsChosen() throws {
+        let view = OverlayView(display: Self.display)
+        let names: [(OverlayController.Purpose, String)] = [
+            (.record, "Record Screen"), (.annotate, "Annotate Area"), (.text, "Capture Text"), (.scroll, "Scrolling Capture"),
+        ]
+        for (purpose, name) in names {
+            view.reset(pointer: CGPoint(x: 400, y: 300), mode: .area, windows: [], showsToolbar: purpose.showsModeBar, purpose: purpose)
+            view.layoutSubtreeIfNeeded()
+            #expect(view.debugHintText == "\(name) · ? Keys · Esc Cancel")
+            let hint = try #require(view.debugHintFrame)
+            #expect(view.bounds.insetBy(dx: 5, dy: 5).contains(hint))
+            if purpose.showsModeBar { #expect(!hint.intersects(view.debugToolbarFrame)) }
+        }
+
+        var selection = SelectionModel(bounds: Self.display.frame, pixelsPerPoint: Self.display.pixelsPerPoint)
+        selection.begin(at: CGPoint(x: 100, y: 100))
+        selection.drag(to: CGPoint(x: 300, y: 260))
+        view.show(selection: selection, showsReading: true, isDragging: true)
+        #expect(view.debugHintText == nil)
+    }
     #endif
 
     @Test func windowClickKeepsTheTargetHighlightedAtMouseDown() throws {

@@ -182,7 +182,9 @@ extension RecordingCoordinator {
             let duration = try? await asset.load(.duration).seconds,
             let size = try? await asset.loadTracks(withMediaType: .video).first?.load(.naturalSize)
         else {
+            // Said by the pointer, as a recording that couldn't start is: a beep alone left Edit… looking dead.
             NSSound.beep()
+            notice.show(String(localized: "The recording couldn’t be read. It may have been moved or damaged."), near: NSEvent.mouseLocation)
             return nil
         }
         return (duration, size)

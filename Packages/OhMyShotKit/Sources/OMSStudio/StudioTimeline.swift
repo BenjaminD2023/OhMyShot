@@ -193,7 +193,7 @@ struct StudioTimeline: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel(Text("Timeline", bundle: .module))
         .accessibilityIdentifier("studio-timeline")
-        .help(Text("← and → move the playhead. Option-← and Option-→ choose an edit. I and O mark a range; Delete removes it. Scroll to move along a zoomed timeline.", bundle: .module))
+        .help(Text("← and → move the playhead; comma and period step a frame; J, K, and L play back, pause, and play on. Option-← and Option-→ choose an edit. I and O mark a range; Delete removes it. Scroll to move along a zoomed timeline.", bundle: .module))
     }
 
     private var viewportControls: some View {
@@ -222,11 +222,12 @@ struct StudioTimeline: View {
                 .help(Text("Reset timeline zoom (⌘0)", bundle: .module))
                 .accessibilityLabel(Text("Reset timeline zoom, currently \(TransportBar.oneDecimal(viewport.zoomLevel)) times", bundle: .module))
             }
-            Button { viewport.zoom(by: 0.5, around: document.time) } label: { Image(systemName: "minus.magnifyingglass") }
+            // Plain minus and plus beside the scale's reading: the magnifying glass with a plus is Add Zoom's, a row above.
+            Button { viewport.zoom(by: 0.5, around: document.time) } label: { Image(systemName: "minus") }
                 .accessibilityLabel(Text("Zoom Out Timeline", bundle: .module))
                 .help(Text("Zoom Out Timeline (⌘-)", bundle: .module))
                 .disabled(viewport.isFit)
-            Button { viewport.zoom(by: 2, around: document.time) } label: { Image(systemName: "plus.magnifyingglass") }
+            Button { viewport.zoom(by: 2, around: document.time) } label: { Image(systemName: "plus") }
                 .accessibilityLabel(Text("Zoom In Timeline", bundle: .module))
                 .help(Text("Zoom In Timeline (⌘+)", bundle: .module))
                 .disabled(!viewport.canZoomIn)
@@ -347,7 +348,7 @@ struct StudioTimeline: View {
         }
     }
 
-    /// Floating capsule above a selected clip range offering Cut and Keep Only.
+    /// Floating capsule over a selected clip range offering Cut and Keep Only: in the ruler's band, clear of the zoom lane's chips.
     @ViewBuilder
     private func rangeActionCapsule(width: CGFloat) -> some View {
         if let range = document.selectedRange, drag == nil, viewport.contains(range.lowerBound, range.upperBound) {
@@ -366,7 +367,10 @@ struct StudioTimeline: View {
                     Label { Text("Cut", bundle: .module) } icon: { Image(systemName: "scissors") }
                 }
                 .accessibilityLabel(Text("Cut", bundle: .module))
-                .help(Text("Leave the chosen range out of the movie", bundle: .module))
+                .disabled(!document.canCutChosenRange)
+                .help(document.canCutChosenRange
+                    ? Text("Leave the chosen range out of the movie", bundle: .module)
+                    : Text("Cutting this stretch would leave nothing of the movie", bundle: .module))
                 Divider()
                     .frame(height: 12)
                 Button {
@@ -387,7 +391,7 @@ struct StudioTimeline: View {
             .overlay(capsule.strokeBorder(lineColor, lineWidth: lineWidth))
             .shadow(color: .black.opacity(0.18), radius: 8, y: 2)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { rangeCapsuleWidth = $0 }
-            .offset(x: originX, y: max(2, Self.clipTop - 32))
+            .offset(x: originX, y: 0)
         }
     }
 

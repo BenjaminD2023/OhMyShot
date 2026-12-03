@@ -342,6 +342,35 @@ struct PictureEditingTests {
         #expect(session.cropRatio == .free)
     }
 
+    /// With nothing else to cancel, Escape puts the tool in hand down, as it does in place; the next one is not the
+    /// canvas's to answer.
+    @Test func escapePutsTheToolInHandDownOnceNothingElseIsLeft() throws {
+        let session = makeSession()
+        let (canvas, window) = makeCanvas(session)
+        defer { window.close() }
+        session.lockTool(.rectangle)
+        #expect(session.tool == .rectangle && session.isToolLocked)
+        let escape = try #require(NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil,
+            characters: "\u{1B}", charactersIgnoringModifiers: "\u{1B}", isARepeat: false, keyCode: 53
+        ))
+        #expect(canvas.handleKey(escape))
+        #expect(session.tool == .select && !session.isToolLocked)
+        #expect(!canvas.handleKey(escape))
+
+        // A selection goes first, the tool after it.
+        var document = session.document
+        let mark = rectangle()
+        document.items = [mark]
+        step(session) { session.commit(document, actionName: "Add") }
+        session.tool = .pen
+        session.select([mark.id])
+        #expect(canvas.handleKey(escape))
+        #expect(session.selection.isEmpty && session.tool == .pen)
+        #expect(canvas.handleKey(escape))
+        #expect(session.tool == .select)
+    }
+
     /// Escape leaves Crop once there is nothing to put back, as it leaves Background, and crops nothing.
     @Test func escapeLeavesCropWhenTheFrameIsUntouched() throws {
         let session = makeSession()

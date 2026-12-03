@@ -117,6 +117,8 @@ public final class RecordingWindowController: NSWindowController, NSWindowDelega
     private var windowLease: ActiveResources.Lease?
     private var closeCompletions: [(Bool) -> Void] = []
     private var preparingToClose: Task<Void, Never>?
+    /// Says by the pointer why the window stays open, held long enough to read.
+    private lazy var closeNotice = CopiedHUD(minimumHold: .milliseconds(2500))
     private var didClose = false
     private var keepFailure: (any Error)?
     var confirmDiscard: @MainActor (NSWindow, any Error) async -> Bool = { window, error in
@@ -283,7 +285,13 @@ public final class RecordingWindowController: NSWindowController, NSWindowDelega
         guard preparingToClose == nil, !didClose else { return }
         preparingToClose = Task {
             defer { preparingToClose = nil }
-            guard let window, !model.isTrimming, !(isBusy && keeping == nil && makingGIFTask == nil) else { return completeClose(false) }
+            guard let window, !(isBusy && keeping == nil && makingGIFTask == nil) else { return completeClose(false) }
+            if model.isTrimming {
+                // The trim bar holds the window open: it comes forward and says so, rather than Close and Quit doing nothing.
+                window.makeKeyAndOrderFront(nil)
+                closeNotice.show(String(localized: "Finish or cancel trimming first.", bundle: .module), near: NSEvent.mouseLocation)
+                return completeClose(false)
+            }
             let gif = makingGIFTask
             gif?.cancel()
             await gif?.value
@@ -574,11 +582,12 @@ public final class RecordingWindowController: NSWindowController, NSWindowDelega
         alert.alertStyle = .warning
         alert.messageText = String(localized: "Revert to the original recording?", bundle: .module)
         alert.informativeText = String(localized: "Any trimming, sound, size, or quality edits will be lost.", bundle: .module)
+        // Cancel first, so Return keeps the edits, as every other confirmation here puts the safe choice first.
+        alert.addButton(withTitle: String(localized: "Cancel", bundle: .module))
         let revertButton = alert.addButton(withTitle: String(localized: "Revert to Original", bundle: .module))
         revertButton.hasDestructiveAction = true
-        alert.addButton(withTitle: String(localized: "Cancel", bundle: .module))
         alert.beginSheetModal(for: window) { [weak self] response in
-            if response == .alertFirstButtonReturn { self?.revert() }
+            if response == .alertSecondButtonReturn { self?.revert() }
         }
     }
 

@@ -377,11 +377,12 @@ final class TextResultCard: NSView {
     private let title = NSTextField(labelWithString: "")
     private let count = NSTextField(labelWithString: "")
     private let preview = NSTextField(wrappingLabelWithString: "")
-    private let detail = NSTextField(labelWithString: "")
+    /// What to try when nothing was found: two lines at most, so a narrow card or a long language cuts no word.
+    private let detail = NSTextField(wrappingLabelWithString: "")
     /// Who read the text, or why this Mac's reading was copied instead: two lines at most.
     private let note = NSTextField(wrappingLabelWithString: "")
     let joinButton = CardButton(style: .chip, title: "", symbolName: "arrow.right.to.line")
-    let openInPanelButton = CardButton(style: .chip, title: String(localized: "Open in Panel", bundle: .module), symbolName: "arrow.up.forward.square")
+    let openInPanelButton = CardButton(style: .chip, title: String(localized: "Open in Window", bundle: .module), symbolName: "macwindow")
     var canOpenInPanel = true {
         didSet {
             openInPanelButton.isHidden = !canOpenInPanel
@@ -422,13 +423,15 @@ final class TextResultCard: NSView {
         detail.textColor = .secondaryLabelColor
         note.font = .systemFont(ofSize: 11)
         note.textColor = .secondaryLabelColor
-        note.maximumNumberOfLines = 2
-        // Wrapped by words and cut at its second line: a truncating break would measure, and show, one line.
-        note.lineBreakMode = .byWordWrapping
-        note.usesSingleLineMode = false
-        note.cell?.wraps = true
-        note.cell?.isScrollable = false
-        note.cell?.truncatesLastVisibleLine = true
+        for field in [detail, note] {
+            field.maximumNumberOfLines = 2
+            // Wrapped by words and cut at its second line: a truncating break would measure, and show, one line.
+            field.lineBreakMode = .byWordWrapping
+            field.usesSingleLineMode = false
+            field.cell?.wraps = true
+            field.cell?.isScrollable = false
+            field.cell?.truncatesLastVisibleLine = true
+        }
         joinButton.target = self
         joinButton.action = #selector(toggleJoin)
         openInPanelButton.target = self
@@ -544,8 +547,8 @@ final class TextResultCard: NSView {
         if !preview.isHidden {
             height += 4 + previewHeight(width: inner)
         }
-        if !detail.isHidden { height += 4 + 16 }
-        if !note.isHidden { height += 4 + noteHeight(width: inner) }
+        if !detail.isHidden { height += 4 + wrappedHeight(of: detail, width: inner) }
+        if !note.isHidden { height += 4 + wrappedHeight(of: note, width: inner) }
         if !joinButton.isHidden || !openInPanelButton.isHidden {
             height += 10 + chipRowsHeight(width: inner)
         }
@@ -592,12 +595,13 @@ final class TextResultCard: NSView {
         }
         if !detail.isHidden {
             y += 4
-            detail.frame = CGRect(x: column - 2, y: y, width: right - column + 2, height: 16)
-            y += 16
+            let height = wrappedHeight(of: detail, width: right - column)
+            detail.frame = CGRect(x: column - 2, y: y, width: right - column + 2, height: height)
+            y += height
         }
         if !note.isHidden {
             y += 4
-            let height = noteHeight(width: right - column)
+            let height = wrappedHeight(of: note, width: right - column)
             note.frame = CGRect(x: column - 2, y: y, width: right - column + 2, height: height)
             y += height
         }
@@ -656,10 +660,10 @@ final class TextResultCard: NSView {
         }
     }
 
-    /// At most two lines of note (the field's own limit), with the room its cell draws them in.
-    private func noteHeight(width: CGFloat) -> CGFloat {
-        let full = note.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height
-        let lineHeight = NSLayoutManager().defaultLineHeight(for: note.font ?? .systemFont(ofSize: 11))
+    /// At most two lines of the detail or the note (the field's own limit), with the room its cell draws them in.
+    private func wrappedHeight(of field: NSTextField, width: CGFloat) -> CGFloat {
+        let full = field.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height
+        let lineHeight = NSLayoutManager().defaultLineHeight(for: field.font ?? .systemFont(ofSize: 11))
         return ceil(min(full, lineHeight * 2 + 4))
     }
 

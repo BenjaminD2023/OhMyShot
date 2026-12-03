@@ -317,7 +317,11 @@ final class AllInOneSetupView: AreaSetupView<AllInOneActionBar> {
     }
 
     private func choose(_ choice: AllInOneChoice, area: CGRect? = nil, wholeDisplay: Bool = false) {
-        if case .screenshot(.upload) = choice, !offersUpload { return NSSound.beep() }
+        if case .screenshot(.upload) = choice, !offersUpload {
+            NSSound.beep()
+            onNotice?(String(localized: "No upload destination is set up. Add one in Settings › Sharing.", bundle: .module))
+            return
+        }
         // A size being typed is set first: what is taken is what the fields say.
         endTyping()
         onChoose?(choice, area ?? self.area, wholeDisplay)
@@ -609,16 +613,16 @@ final class AllInOneActionBar: CapsuleBar {
             ? String(localized: "Annotate the area (Return)", bundle: .module)
             : showsCopy || sizingOnly
             ? String(localized: "Capture the area (Return)", bundle: .module)
-            : String(localized: "Capture and copy the area (Return or Command-C)", bundle: .module)
+            : String(localized: "Capture and copy the area (Return or ⌘C)", bundle: .module)
         primaryActionTitle = primaryTitle
         let capture = add(.screenshot(nil), symbol: primarySymbol, title: primaryTitle, help: captureHelp)
         setTitle(primaryTitle, of: capture, emphasized: true)
         if !sizingOnly {
             addDivider()
             if showsCopy {
-                add(.screenshot(.copy), symbol: "doc.on.doc", label: String(localized: "Copy", bundle: .module), help: String(localized: "Capture and copy (Command-C)", bundle: .module))
+                add(.screenshot(.copy), symbol: "doc.on.doc", label: String(localized: "Copy", bundle: .module), help: String(localized: "Capture and copy (⌘C)", bundle: .module))
             }
-            add(.screenshot(.save), symbol: "square.and.arrow.down", label: String(localized: "Save", bundle: .module), help: String(localized: "Capture and save to the export folder (Command-S)", bundle: .module))
+            add(.screenshot(.save), symbol: "square.and.arrow.down", label: String(localized: "Save", bundle: .module), help: String(localized: "Capture and save to the export folder (⌘S)", bundle: .module))
             add(.screenshot(.annotate), symbol: "pencil.and.scribble", label: String(localized: "Annotate", bundle: .module), help: String(localized: "Capture and annotate (E)", bundle: .module))
             add(.screenshot(.pin), symbol: "pin", label: String(localized: "Pin", bundle: .module), help: String(localized: "Capture and pin to the screen (P)", bundle: .module))
             if offersUpload {

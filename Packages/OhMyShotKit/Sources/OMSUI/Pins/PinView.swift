@@ -677,7 +677,12 @@ final class PinView: NSView, NSDraggingSource {
             pin.annotatePin()
         case "t" where pin.isPicture && modifiers == [.command, .shift]:
             pin.recognizePinText()
-        case "l" where modifiers == .command:
+        // ⌘L and ⌘R turn the picture, as on a card and in the editor; the lock has its own key.
+        case "l" where pin.isPicture && modifiers == .command:
+            pin.transformImage(.rotateLeft)
+        case "r" where pin.isPicture && modifiers == .command:
+            pin.transformImage(.rotateRight)
+        case "l" where modifiers == [.command, .shift]:
             pin.setLocked(!pin.isLocked)
         case "w" where modifiers == [.command, .option]:
             pin.closeAllPins()
@@ -754,7 +759,7 @@ final class PinView: NSView, NSDraggingSource {
             if afterLiveText {
                 menu.addItem(item(String(localized: "Copy Image", bundle: .module), "photo", key: selection ? "" : "c") { pin.copyPin() })
             } else if selection {
-                menu.addItem(item(String(localized: "Copy Text", bundle: .module), "doc.on.doc", key: "c") { [weak self] in self?.copySelectedText() })
+                menu.addItem(item(String(localized: "Copy Text", bundle: .module), "doc.plaintext", key: "c") { [weak self] in self?.copySelectedText() })
                 menu.addItem(item(String(localized: "Copy Image", bundle: .module), "photo") { pin.copyPin() })
             } else {
                 menu.addItem(item(String(localized: "Copy", bundle: .module), "doc.on.doc", key: "c") { pin.copyPin() })
@@ -772,11 +777,12 @@ final class PinView: NSView, NSDraggingSource {
                 menu.addItem(item(String(localized: "Translate…", bundle: .module), "translate") { pin.translatePin() })
             }
             let transform = NSMenu()
-            transform.addItem(item(String(localized: "Rotate Right (90°)", bundle: .module), "rotate.right") { pin.transformImage(.rotateRight) })
-            transform.addItem(item(String(localized: "Rotate Left (90°)", bundle: .module), "rotate.left") { pin.transformImage(.rotateLeft) })
+            // The card's Transform ▸: the same names in the same order, and no symbols, as in the pin's other submenus.
+            transform.addItem(item(String(localized: "Rotate Left", bundle: .module), nil, key: "l") { pin.transformImage(.rotateLeft) })
+            transform.addItem(item(String(localized: "Rotate Right", bundle: .module), nil, key: "r") { pin.transformImage(.rotateRight) })
             transform.addItem(.separator())
-            transform.addItem(item(String(localized: "Flip Horizontal", bundle: .module), "arrow.left.and.right.righttriangle.left.righttriangle.right") { pin.transformImage(.flipHorizontal) })
-            transform.addItem(item(String(localized: "Flip Vertical", bundle: .module), "arrow.up.and.down.righttriangle.up.righttriangle.down") { pin.transformImage(.flipVertical) })
+            transform.addItem(item(String(localized: "Flip Horizontal", bundle: .module), nil) { pin.transformImage(.flipHorizontal) })
+            transform.addItem(item(String(localized: "Flip Vertical", bundle: .module), nil) { pin.transformImage(.flipVertical) })
             let transformItem = NSMenuItem(title: String(localized: "Transform", bundle: .module), action: nil, keyEquivalent: "")
             transformItem.image = NSImage(systemSymbolName: "rotate.right", accessibilityDescription: nil)
             transformItem.submenu = transform
@@ -784,12 +790,12 @@ final class PinView: NSView, NSDraggingSource {
         case .text:
             let selection = textView?.selectionToCopy != nil
             if afterLiveText {
-                menu.addItem(item(String(localized: "Copy All Text", bundle: .module), "doc.on.doc", key: selection ? "" : "c") { pin.copyPin() })
+                menu.addItem(item(String(localized: "Copy All Text", bundle: .module), "doc.plaintext", key: selection ? "" : "c") { pin.copyPin() })
             } else if selection {
                 menu.addItem(item(String(localized: "Copy", bundle: .module), "doc.on.doc", key: "c") { [weak self] in self?.copySelectedText() })
-                menu.addItem(item(String(localized: "Copy All Text", bundle: .module), "doc.on.doc") { pin.copyPin() })
+                menu.addItem(item(String(localized: "Copy All Text", bundle: .module), "doc.plaintext") { pin.copyPin() })
             } else {
-                menu.addItem(item(String(localized: "Copy Text", bundle: .module), "doc.on.doc", key: "c") { pin.copyPin() })
+                menu.addItem(item(String(localized: "Copy Text", bundle: .module), "doc.plaintext", key: "c") { pin.copyPin() })
             }
             if !afterLiveText {
                 menu.addItem(item(String(localized: "Select All Text", bundle: .module), "character.cursor.ibeam", key: "a") { [weak self] in self?.selectAllText() })
@@ -824,7 +830,7 @@ final class PinView: NSView, NSDraggingSource {
             opacity.addItem(stepItem)
         }
         opacity.addItem(.separator())
-        let opacityTip = NSMenuItem(title: String(localized: "Tip: ⌥ + Scroll to Adjust Opacity", bundle: .module), action: nil, keyEquivalent: "")
+        let opacityTip = NSMenuItem(title: String(localized: "Tip: ⌥ Scroll to Adjust Opacity", bundle: .module), action: nil, keyEquivalent: "")
         opacityTip.isEnabled = false
         opacity.addItem(opacityTip)
         let opacityItem = NSMenuItem(title: String(localized: "Opacity", bundle: .module), action: nil, keyEquivalent: "")
@@ -837,13 +843,13 @@ final class PinView: NSView, NSDraggingSource {
         let borderItem = item(String(localized: "Border", bundle: .module), nil) { pin.toggleBorder() }
         borderItem.state = pin.showsBorder ? .on : .off
         menu.addItem(borderItem)
-        let lock = item(String(localized: "Lock", bundle: .module), "lock", key: "l") { pin.setLocked(true) }
+        let lock = item(String(localized: "Lock", bundle: .module), "lock", key: "l", modifiers: [.command, .shift]) { pin.setLocked(true) }
         lock.toolTip = String(localized: "Clicks go through the pin to what is under it. Click the lock icon on the pin or unlock it from the menu bar.", bundle: .module)
         menu.addItem(lock)
         let dragHintTitle: String = if case .text = content {
-            String(localized: "⌘ + Drag to Move · ⌘ + Scroll to Zoom · ⌥ + Scroll for Opacity", bundle: .module)
+            String(localized: "⌘ Drag to Move · ⌘ Scroll to Zoom", bundle: .module)
         } else {
-            String(localized: "⌘ + Drag to Move · ⌥ + Scroll for Opacity", bundle: .module)
+            String(localized: "⌘ Drag to Move", bundle: .module)
         }
         let dragHint = NSMenuItem(title: dragHintTitle, action: nil, keyEquivalent: "")
         dragHint.isEnabled = false

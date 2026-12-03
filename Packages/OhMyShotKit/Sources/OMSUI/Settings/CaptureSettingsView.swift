@@ -16,6 +16,7 @@ struct CaptureSettingsView: View {
                 HelpTopic(String(localized: "All-In-One remembers the last area", bundle: .module), Text("All-In-One opens with the area it last took, framed to adjust or take again. Without it, All-In-One opens with nothing chosen, and L brings back the last area you took since OhMyShot opened.", bundle: .module)),
                 HelpTopic(String(localized: "Color picker magnification", bundle: .module), Text("Controls how much each screen pixel is enlarged in the centered screenshot picker. The size stays the same when you change magnification. Applies to the next screenshot or Annotate Area capture; Pick Color is unchanged.", bundle: .module)),
                 HelpTopic(String(localized: "Copy color shortcut", bundle: .module), Text("Before starting an area selection, or while using Pick Color, this left-click shortcut copies the pointed color without closing the overlay. Other clicks keep their usual behavior.", bundle: .module)),
+                HelpTopic(String(localized: "Capture Area remembers Area or Window", bundle: .module), Text("Capture Area opens the way you last left it: dragging out an area, or clicking a window (Space or Window). Without it, Capture Area always opens on an area. Screen takes the whole display at once, so it isn’t remembered; Capture Fullscreen has its own shortcut.", bundle: .module)),
                 HelpTopic(String(localized: "Hide desktop icons while capturing", bundle: .module), Text("Covers desktop icons with the wallpaper while taking a capture or recording, then shows them again as soon as it finishes.", bundle: .module)),
             ]) {
                 VStack(alignment: .leading, spacing: 6) {
@@ -53,6 +54,9 @@ struct CaptureSettingsView: View {
                     }
                     Toggle(isOn: $settings.allInOneRemembersArea) {
                         Text("All-In-One remembers the last area", bundle: .module)
+                    }
+                    Toggle(isOn: $settings.remembersCaptureMethod) {
+                        Text("Capture Area remembers Area or Window", bundle: .module)
                     }
                     Toggle(isOn: $settings.hidesDesktopIconsWhileCapturing) {
                         Text("Hide desktop icons while capturing", bundle: .module)

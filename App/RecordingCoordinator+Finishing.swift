@@ -29,6 +29,8 @@ extension RecordingCoordinator {
     /// Confirms before discarding the active recording from the status bar menu (prevents accidental single-click loss).
     func confirmAndDelete() {
         guard session != nil else { return }
+        // The alert takes the keys from the app being recorded; a cancel hands them back.
+        let recorded = NSWorkspace.shared.frontmostApplication.flatMap { $0 == .current ? nil : $0 }
         let alert = NSAlert()
         alert.alertStyle = .warning
         alert.messageText = String(localized: "Delete Recording?")
@@ -39,6 +41,9 @@ extension RecordingCoordinator {
         NSApp.activate(ignoringOtherApps: true)
         if alert.runModal() == .alertSecondButtonReturn {
             delete()
+        } else if let recorded, !recorded.isActive {
+            NSApp.yieldActivation(to: recorded)
+            recorded.activate(from: .current, options: [])
         }
     }
 

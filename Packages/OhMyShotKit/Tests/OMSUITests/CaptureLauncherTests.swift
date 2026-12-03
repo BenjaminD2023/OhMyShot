@@ -1,4 +1,5 @@
 import AppKit
+import OMSCore
 import SwiftUI
 import Testing
 @testable import OMSUI
@@ -51,6 +52,48 @@ struct CaptureLauncherTests {
         #expect(captured == 1)
         hidden = true
         #expect(launcher.captureTiles.isEmpty)
+    }
+
+    /// Customize Tiles… leaves tiles out and puts them in another order, in each group; the arrow keys follow the tiles
+    /// as they then stand.
+    @Test func tilesFollowTheLayoutChosenInSettings() {
+        var launcher = model(
+            [
+                .init(title: "Capture Area", shortcut: .captureArea) {},
+                .init(title: "Capture Window", shortcut: .captureWindow) {},
+                .init(title: "Capture Fullscreen", shortcut: .captureFullscreen) {},
+            ],
+            tools: [
+                .init(title: "Capture Text", shortcut: .captureText) {},
+                .init(title: "Pick Color", shortcut: .pickColor) {},
+            ]
+        )
+        #expect(launcher.captureTiles.map(\.title) == ["Capture Area", "Capture Window", "Capture Fullscreen"])
+        launcher.tileLayout = LauncherTileLayout(order: ["captureFullscreen", "captureArea", "pickColor"], hidden: ["captureWindow"])
+        #expect(launcher.captureTiles.map(\.title) == ["Capture Fullscreen", "Capture Area"])
+        #expect(launcher.toolTiles.map(\.title) == ["Pick Color", "Capture Text"])
+        // Customize Tiles… still lists every tile, in its own order.
+        #expect(launcher.allCaptureTiles.map(\.title) == ["Capture Area", "Capture Window", "Capture Fullscreen"])
+        #expect(launcher.rows.prefix(2).map { $0.entries.map(\.title) } == [["Capture Fullscreen", "Capture Area"], ["Pick Color", "Capture Text"]])
+        launcher.tileLayout = LauncherTileLayout(hidden: ["captureText", "pickColor"])
+        #expect(launcher.toolTiles.isEmpty)
+    }
+
+    @Test func customizeTilesListsEveryTileWhateverIsLeftOut() {
+        let controller = StatusItemController(
+            captureEntries: [
+                .init(title: "Capture Area", systemImage: "rectangle.dashed", shortcut: .captureArea) {},
+                .init(title: "Capture Window", systemImage: "macwindow", shortcut: .captureWindow) {},
+                .init(title: "Getting Started…") {},
+            ],
+            toolEntries: [.init(title: "Pick Color", systemImage: "eyedropper", shortcut: .pickColor) {}],
+            openSettings: {}, editShortcut: { _ in }, quit: {}
+        )
+        controller.tileLayout = { LauncherTileLayout(order: ["captureWindow"], hidden: ["captureArea"]) }
+        let choices = controller.launcherTileChoices()
+        #expect(choices.capture.map(\.id) == ["captureArea", "captureWindow"])
+        #expect(choices.capture.first?.systemImage == "rectangle.dashed")
+        #expect(choices.tools.map(\.title) == ["Pick Color"])
     }
 
     @Test func onlyAreaCaptureShortcutsKeepAnOpenLauncherAvailable() {
@@ -364,5 +407,18 @@ struct CaptureLauncherTests {
         #expect(pausedTitles.count == 3)
         #expect(pausedTitles.contains(String(localized: "Resume", bundle: .module)))
         #expect(pausedTitles.contains(String(localized: "Unmute Microphone", bundle: .module)))
+    }
+
+    @Test func recordingMenuOffersTheCamerasWayBackWhileItFillsTheRecording() {
+        let controller = StatusItemController(captureEntries: [], openSettings: {}, editShortcut: { _ in }, quit: {})
+        var toggles = 0
+        let titles = { (fills: Bool) in
+            controller.makeRecordingMenu(
+                actions: .init(toggleCameraFill: { toggles += 1 }, cameraFills: fills, stop: {}), paused: false
+            ).items.filter { !$0.isSeparatorItem }.map(\.title)
+        }
+        #expect(titles(true) == [String(localized: "Show Camera in a Bubble", bundle: .module), String(localized: "Stop Recording", bundle: .module)])
+        #expect(titles(false).first == String(localized: "Fill the Recording with the Camera", bundle: .module))
+        #expect(controller.makeRecordingMenu(actions: .init(stop: {}), paused: false).items.count == 1)
     }
 }

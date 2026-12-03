@@ -148,6 +148,7 @@ struct RecognizedImagePane: View {
                         percent: percent,
                         isFit: isFit,
                         isActual: isActual,
+                        fitIsActual: abs(actualFactor - fitFactor) / max(actualFactor, 0.001) < 0.02,
                         canZoomOut: effectiveFactor > minFactor * 1.02,
                         canZoomIn: effectiveFactor < maxFactor * 0.98,
                         zoomOut: {
@@ -350,6 +351,7 @@ struct RecognizedImagePane: View {
         percent: Int,
         isFit: Bool,
         isActual: Bool,
+        fitIsActual: Bool,
         canZoomOut: Bool,
         canZoomIn: Bool,
         zoomOut: @escaping () -> Void,
@@ -367,24 +369,26 @@ struct RecognizedImagePane: View {
             .accessibilityLabel(Text("Zoom Out", bundle: .module))
             .help(Text("Zoom Out (⌘-)", bundle: .module))
 
-            Button(action: isFit ? zoomActual : zoomFit) {
-                Text(verbatim: isFit ? String(localized: "Fit", bundle: .module) : "\(percent)%")
+            // The reading of the zoom. Once zoomed, a click on it goes back to the whole picture.
+            Button(action: zoomFit) {
+                Text(verbatim: isFit && !isActual ? String(localized: "Fit", bundle: .module) : "\(percent)%")
                     .font(.caption.monospacedDigit())
                     .frame(minWidth: 38, minHeight: 20)
             }
+            .allowsHitTesting(!isFit)
             .keyboardShortcut("0", modifiers: .command)
-            .accessibilityLabel(isFit ? Text("Actual Size", bundle: .module) : Text("Zoom to Fit", bundle: .module))
-            .help(isFit ? Text("Actual Size (100%)", bundle: .module) : Text("Zoom to Fit (⌘0)", bundle: .module))
+            .accessibilityLabel(Text("Zoom to Fit", bundle: .module))
+            .accessibilityValue(Text(verbatim: "\(percent)%"))
+            .help(Text("Zoom to Fit (⌘0)", bundle: .module))
 
-            if !isActual {
+            // Left out where fitting already shows the picture at its own size.
+            if !isActual, !fitIsActual {
                 Button(action: zoomActual) {
-                    Text(verbatim: "100%")
-                        .font(.caption.monospacedDigit())
-                        .padding(.horizontal, 4)
-                        .frame(minHeight: 20)
+                    Image(systemName: "1.magnifyingglass")
+                        .frame(width: 20, height: 20)
                 }
                 .accessibilityLabel(Text("Actual Size", bundle: .module))
-                .help(Text("Show image at actual size", bundle: .module))
+                .help(Text("Actual Size (⌘1)", bundle: .module))
             }
 
             Button(action: zoomIn) {
@@ -399,6 +403,12 @@ struct RecognizedImagePane: View {
                 Button(action: zoomIn) { EmptyView() }
                     .disabled(!canZoomIn)
                     .keyboardShortcut("=", modifiers: .command)
+                    .opacity(0)
+                    .frame(width: 0, height: 0)
+                    .accessibilityHidden(true)
+                Button(action: zoomActual) { EmptyView() }
+                    .disabled(isActual)
+                    .keyboardShortcut("1", modifiers: .command)
                     .opacity(0)
                     .frame(width: 0, height: 0)
                     .accessibilityHidden(true)
@@ -539,8 +549,13 @@ struct TextPane: View {
                         message: Text("Try an image with larger text or more contrast.", bundle: .module)
                     )
                 }
-            case .failed(let title, let message, _):
-                PanelPlaceholder(symbol: "exclamationmark.triangle", title: Text(verbatim: title), message: Text(verbatim: message))
+            case .failed(let title, let message, let canRetry):
+                PanelPlaceholder(symbol: "exclamationmark.triangle", title: Text(verbatim: title), message: Text(verbatim: message)) {
+                    if canRetry {
+                        Button { model.rereadOnThisMac() } label: { Text("Try Again", bundle: .module) }
+                            .padding(.top, 6)
+                    }
+                }
                 if model.readsInCloud, let cloud = model.cloudModel {
                     CloudStatus(model: model, cloud: cloud)
                 }
@@ -549,10 +564,15 @@ struct TextPane: View {
                     TranslationPane(model: model)
                 } else if model.pane == .table, let table = model.currentTable {
                     TablePreview(model: model, table: table)
+                    if model.shownTableIsEdited {
+                        TableEditedNotice(model: model)
+                    }
                 } else {
                     RecognizedTextEditor(model: model)
                     if model.edited {
                         EditedNotice(model: model)
+                    } else if model.source == .handwriting {
+                        HandwritingNotice(model: model)
                     }
                     if let counts = model.beingRead, model.source == .device {
                         FormulaNotice(counts: counts)
@@ -582,13 +602,22 @@ struct TextPane: View {
         Button { model.rereadOnThisMac() } label: {
             Text(String(localized: "Re-read on This Mac", bundle: .module))
         }
+        .help(Text("Read the picture again with this Mac’s text recognition, in place of the text shown", bundle: .module))
         if model.localHandwritingReader != nil {
-            Button { model.readHandwritingOnThisMac() } label: {
-                Text(model.isReadingHandwriting
-                    ? String(localized: "Reading handwriting…", bundle: .module)
-                    : String(localized: "Read Handwriting on This Mac", bundle: .module))
+            if model.isReadingHandwriting {
+                HStack(spacing: 6) {
+                    ProgressView().controlSize(.small)
+                    Text("Reading handwriting…", bundle: .module)
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                    Button { model.cancelHandwritingReading() } label: { Text("Cancel", bundle: .module) }
+                }
+            } else {
+                Button { model.readHandwritingOnThisMac() } label: {
+                    Text(String(localized: "Read Handwriting on This Mac", bundle: .module))
+                }
+                .help(Text("Read the picture as handwriting with the Tables and Charts model pack. It can take a while.", bundle: .module))
             }
-            .disabled(model.isReadingHandwriting)
         }
     }
 }
@@ -770,10 +799,11 @@ struct TranslationStatus: View {
                         .accessibilityLabel(Text(verbatim: model.spokenTranslationSummary ?? summary))
                 }
                 if model.translation?.isTextOnly == true {
-                    Text("Text-only translation", bundle: .module)
+                    Text("Picture not translated", bundle: .module)
                         .font(.caption)
                         .foregroundStyle(.tertiary)
                         .lineLimit(1)
+                        .help(Text("Edited text and a model’s reading no longer line up with the picture, so only the text is translated.", bundle: .module))
                 }
                 Spacer(minLength: 8)
                 if let language = model.translation?.outcome.needsDownload.first {
@@ -807,6 +837,54 @@ struct EditedNotice: View {
                 Button { model.revert() } label: { Text("Revert", bundle: .module) }
                     .controlSize(.small)
                     .help(Text("Replace your edits with the text as read (⌘Z undoes it)", bundle: .module))
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+        }
+    }
+}
+
+/// Once a cell is edited, the table no longer says what was read while the text beside it still does; this
+/// says so and offers the table as read again.
+struct TableEditedNotice: View {
+    let model: TextRecognitionModel
+    @Environment(\.undoManager) private var undoManager
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Divider()
+            HStack(spacing: 8) {
+                Text("Edited. Text still shows what was read.", bundle: .module)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                Spacer(minLength: 8)
+                Button { model.revertTables(undoManager: undoManager) } label: { Text("Revert", bundle: .module) }
+                    .controlSize(.small)
+                    .help(Text("Put the table back as it was read (⌘Z undoes it)", bundle: .module))
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+        }
+    }
+}
+
+/// Under the text while it shows the handwriting reading: whose reading it is, and the way back to the first one.
+struct HandwritingNotice: View {
+    let model: TextRecognitionModel
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Divider()
+            HStack(spacing: 8) {
+                Text("Read as handwriting on this Mac", bundle: .module)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                Spacer(minLength: 8)
+                Button { model.showStandardReading() } label: { Text("Show Standard Reading", bundle: .module) }
+                    .controlSize(.small)
+                    .help(Text("Show the text this Mac read first, without reading the picture again", bundle: .module))
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 8)

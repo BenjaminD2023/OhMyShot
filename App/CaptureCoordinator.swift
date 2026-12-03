@@ -172,9 +172,12 @@ final class CaptureCoordinator {
         copiesToClipboard: Bool = true, freezes: Bool? = nil, choosing area: CGRect? = nil,
         followUp: CaptureFollowUp = .none, includingLauncherWindowID: CGWindowID? = nil
     ) {
+        // Opened the way it was last left while Settings › Capture › Selecting say so; an area given ahead is an area.
+        let remembers = area == nil && settings.remembersCaptureMethod
+        let method = remembers ? settings.captureAreaMethod : .area
         begin(
-            mode: .area, copiesToClipboard: copiesToClipboard, freezes: freezes, area: area, followUp: followUp,
-            includingLauncherWindowID: includingLauncherWindowID
+            mode: method == .window ? .window : .area, copiesToClipboard: copiesToClipboard, freezes: freezes, area: area,
+            followUp: followUp, includingLauncherWindowID: includingLauncherWindowID, remembersMethod: remembers
         )
     }
 
@@ -218,6 +221,8 @@ final class CaptureCoordinator {
         overlay.captureLoupeMagnification = settings.captureLoupeMagnification
         overlay.measureTolerance = settings.measureTolerance
         overlay.lastArea = lastRecalledArea
+        overlay.onCaptureMethodChange = { [weak self] method in self?.settings.lastCaptureMethod = method }
+        overlay.hiddenChrome = settings.screenshotHiddenChrome
         overlay.onWindowSnapshotError = { [weak self] frame in
             guard let self else { return }
             let message = String(localized: "The window couldn’t be captured. Try again.")
@@ -453,30 +458,30 @@ final class CaptureCoordinator {
             case .copy:
                 await deliver(
                     captured, appName: context.appName, windowTitle: context.windowTitle,
-                    copiesToClipboard: context.copiesToClipboard, marks: result.document, copy: .always,
+                    copiesToClipboard: context.copiesToClipboard, marks: result.document, copy: .always, area: captured.frame,
                     followUp: CaptureFollowUp(options: context.options)
                 )
             case .save:
                 await deliver(
                     captured, appName: context.appName, windowTitle: context.windowTitle,
-                    copiesToClipboard: context.copiesToClipboard, marks: result.document, savesCopy: true,
+                    copiesToClipboard: context.copiesToClipboard, marks: result.document, savesCopy: true, area: captured.frame,
                     followUp: CaptureFollowUp(options: context.options)
                 )
             case .openInEditor:
                 await deliver(
                     captured, appName: context.appName, windowTitle: context.windowTitle,
-                    marks: result.document, playsSound: false,
+                    marks: result.document, playsSound: false, area: captured.frame,
                     followUp: CaptureFollowUp(action: .annotate, options: context.options)
                 )
             case .pin:
                 await deliver(
                     captured, appName: context.appName, windowTitle: context.windowTitle,
-                    marks: result.document, followUp: CaptureFollowUp(action: .pin, options: context.options)
+                    marks: result.document, area: captured.frame, followUp: CaptureFollowUp(action: .pin, options: context.options)
                 )
             case .upload:
                 await deliver(
                     captured, appName: context.appName, windowTitle: context.windowTitle,
-                    copiesToClipboard: context.copiesToClipboard, marks: result.document,
+                    copiesToClipboard: context.copiesToClipboard, marks: result.document, area: captured.frame,
                     followUp: CaptureFollowUp(action: .upload, options: context.options)
                 )
             }
@@ -691,7 +696,8 @@ final class CaptureCoordinator {
             do {
                 let frame = try await capturer.captureDisplay(
                     display, dynamicRange: ScreenCapturer.dynamicRange(wantsHDR: effective.wantsHDR, on: display),
-                    showsCursor: effective.showsPointer, includedWindowIDs: includedWindowIDs
+                    showsCursor: effective.showsPointer, includedWindowIDs: includedWindowIDs,
+                    hiding: settings.screenshotHiddenChrome
                 )
                 desktopHide?.release()
                 probe.end()
@@ -707,9 +713,10 @@ final class CaptureCoordinator {
         }
     }
 
+    /// Says the failure by the pointer, which VoiceOver hears read; the beep alone told a sighted user nothing.
     func reportCaptureFailure() {
         NSSound.beep()
-        VoiceOver.announce(String(localized: "The capture failed."))
+        notice.show(String(localized: "The capture failed."), near: NSEvent.mouseLocation, duration: .milliseconds(2500))
     }
 
     /// Whether a capture asks for the extended-range copy of the screen: only a HEIC kept as the display shows it can
@@ -757,7 +764,8 @@ final class CaptureCoordinator {
         do {
             let visibleBefore = Set(WindowCatalog.snapshot(layout: displays.layout, excludingPID: getpid()).map(\.id))
             let captured = try await capturer.captureArea(
-                rect, in: displays.layout, wantsHDR: effective.wantsHDR, showsCursor: capturedShowsCursor, includedWindowIDs: includedWindowIDs
+                rect, in: displays.layout, wantsHDR: effective.wantsHDR, showsCursor: capturedShowsCursor, includedWindowIDs: includedWindowIDs,
+                hiding: settings.screenshotHiddenChrome
             )
             try Task.checkCancellation()
             let visibleAfter = Set(WindowCatalog.snapshot(layout: displays.layout, excludingPID: getpid()).map(\.id))
@@ -770,7 +778,8 @@ final class CaptureCoordinator {
                 frame = restored
             } else if effective.showsPointer && !capturedShowsCursor {
                 frame = try await capturer.captureArea(
-                    rect, in: displays.layout, wantsHDR: effective.wantsHDR, showsCursor: true, includedWindowIDs: includedWindowIDs
+                    rect, in: displays.layout, wantsHDR: effective.wantsHDR, showsCursor: true, includedWindowIDs: includedWindowIDs,
+                    hiding: settings.screenshotHiddenChrome
                 )
             } else {
                 frame = captured
@@ -778,7 +787,7 @@ final class CaptureCoordinator {
             desktopHide?.release()
             probe.end()
             try Task.checkCancellation()
-            await deliver(frame, appName: appName, windowTitle: windowTitle, copiesToClipboard: copiesToClipboard, followUp: followUp)
+            await deliver(frame, appName: appName, windowTitle: windowTitle, copiesToClipboard: copiesToClipboard, area: rect, followUp: followUp)
         } catch {
             desktopHide?.release()
             guard !Task.isCancelled else { return followUp.finish(nil) }
@@ -807,7 +816,7 @@ final class CaptureCoordinator {
 
     private func begin(
         mode: OverlayController.Mode, copiesToClipboard: Bool = true, freezes: Bool? = nil, area: CGRect? = nil,
-        followUp: CaptureFollowUp = .none, includingLauncherWindowID: CGWindowID? = nil
+        followUp: CaptureFollowUp = .none, includingLauncherWindowID: CGWindowID? = nil, remembersMethod: Bool = false
     ) {
         guard !overlay.isActive, preparation == nil else { return followUp.finish(nil) }
         // A new capture replaces a Self-Timer still counting down, rather than leaving it under the overlay.
@@ -823,7 +832,7 @@ final class CaptureCoordinator {
         overlay.freezesScreen = freezes ?? effective.freezesScreen
         let sessionOptions = OverlayController.SessionOptions(
             windowSelectionSnapshots: .init(shadow: effective.windowShadow, showsCursor: effective.showsPointer),
-            overrides: sessionOverrides(for: followUp.options)
+            overrides: sessionOverrides(for: followUp.options), remembersMethod: remembersMethod
         )
         let startOverlay: (TemporaryDesktopHide?) -> Void = { [weak self] desktopHide in
             guard let self, !overlay.isActive else { desktopHide?.release(); followUp.finish(nil); return }
@@ -874,7 +883,10 @@ final class CaptureCoordinator {
         if let frozen {
             desktopHide?.release()
             runCaptureTask(for: context.followUp) { [self] in
-                await deliver(frozen, appName: context.app, windowTitle: context.title, copiesToClipboard: context.copiesToClipboard, followUp: context.followUp)
+                await deliver(
+                    frozen, appName: context.app, windowTitle: context.title, copiesToClipboard: context.copiesToClipboard, area: rect,
+                    followUp: context.followUp
+                )
             }
         } else {
             runCaptureTask(for: context.followUp, desktopHide: desktopHide) { [self] in

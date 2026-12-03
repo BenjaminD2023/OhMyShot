@@ -144,9 +144,12 @@ private struct ModelPackRow: View {
                 .frame(width: 22)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
+                // A name a few points too long for the well is set a little smaller, not cut ("Chinese and Japanese T…").
                 Text(pack.name)
                     .fontWeight(.medium)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+                    .help(pack.name)
                 if !pack.summary.isEmpty {
                     Text(pack.summary)
                         .font(.caption)
@@ -281,6 +284,9 @@ struct ModelPackMirrorRow: View {
     @Bindable var settings: SettingsStore
     @State private var customMode = false
     @State private var customText = ""
+    /// Whether the address as typed has been offered (Return, or leaving the field): only then is it judged.
+    @State private var customOffered = false
+    @FocusState private var customFocused: Bool
 
     static let hfMirrorURL = "https://hf-mirror.com"
 
@@ -331,14 +337,19 @@ struct ModelPackMirrorRow: View {
                 .fixedSize()
 
                 if selectedPreset == .custom {
-                    TextField(text: $customText, prompt: Text(verbatim: "https://hf-mirror.com")) {
+                    TextField(text: $customText, prompt: Text(verbatim: "https://mirror.example.com")) {
                         Text("Custom mirror URL", bundle: .module)
                     }
                     .labelsHidden()
                     .frame(width: 250)
+                    .focused($customFocused)
+                    // Kept on Return or on leaving the field, never while typing: half an address is no mirror.
                     .onSubmit(commitCustom)
-                    .onChange(of: customText) { _, _ in commitCustom() }
-                    if customInvalid {
+                    .onChange(of: customFocused) { _, focused in
+                        if !focused { commitCustom() }
+                    }
+                    .onChange(of: customText) { _, _ in customOffered = false }
+                    if customInvalid, customOffered {
                         SettingsWarning(Text("Enter a valid https:// mirror address, such as https://hf-mirror.com.", bundle: .module))
                             .frame(maxWidth: 340, alignment: .leading)
                             .fixedSize(horizontal: false, vertical: true)
@@ -388,10 +399,13 @@ struct ModelPackMirrorRow: View {
     private func commitCustom() {
         let trimmed = customText.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty {
+            // No address is the default host, which the pop-up then says.
             settings.modelPackMirrorURL = ""
+            customMode = false
         } else if let normalized = ModelPack.normalizedMirrorOrigin(trimmed) {
             settings.modelPackMirrorURL = normalized.absoluteString
         }
+        customOffered = true
     }
 }
 
@@ -457,7 +471,7 @@ private struct ModelPackConsent: View {
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 4)
-                    Button { attempt += 1 } label: { Text("Retry", bundle: .module) }
+                    Button { attempt += 1 } label: { Text("Try Again", bundle: .module) }
                         .controlSize(.small)
                 }
             }

@@ -46,7 +46,8 @@ public final class ScreenGuidesController {
         }
     }
 
-    public static let colors: [RGBA] = [.red, .blue, .green, .orange, .purple, .black]
+    /// The guide colors, in the order the editor's palette has them.
+    public static let colors: [RGBA] = [.red, .orange, .green, .blue, .purple, .black]
 
     /// Whether the guide canvases are currently on screen.
     public private(set) var isActive = false
@@ -327,13 +328,17 @@ public final class ScreenGuidesController {
         onUnitChange?(newUnit)
     }
 
+    /// What the toolbar's note and VoiceOver say while Click Through is on: the canvas has given the keyboard up with
+    /// the clicks, so T and Escape cannot bring editing back, and a click on the toolbar does.
+    static var clickThroughNote: String {
+        String(localized: "Clicks and keys go to the apps. Pick a tool to edit guides again.", bundle: .module)
+    }
+
     public func setClicksThrough(_ on: Bool) {
         let shouldSelectCanvas = !on && clicksThrough && !canvasInputEnabled
         updateClickThroughState(on)
         toolbar?.refresh()
-        VoiceOver.announce(on
-            ? String(localized: "Clicks go through to the apps", bundle: .module)
-            : String(localized: "Editing guides", bundle: .module))
+        VoiceOver.announce(on ? Self.clickThroughNote : String(localized: "Editing guides", bundle: .module))
         if shouldSelectCanvas { onToolSelected?() }
     }
 
@@ -376,8 +381,9 @@ public final class ScreenGuidesController {
         board.panel.orderFrontRegardless()
     }
 
-    private func restoreCanvasKeyboardIfNeeded() {
-        guard canvasInputEnabled && !clicksThrough else { return }
+    /// The canvas under the pointer takes the keys back, after the Layout popover's fields had them, or another canvas.
+    func restoreCanvasKeyboardIfNeeded() {
+        guard isActive, canvasInputEnabled && !clicksThrough else { return }
         board(at: NSEvent.mouseLocation)?.takeKeyboard()
     }
 
@@ -547,7 +553,9 @@ public final class ScreenGuidesController {
         guard hasGuides else { return }
         willChange()
         for board in boards { board.view.guides = [] }
-        storedGuidesByDisplay = [:]
+        // The guides on screen go. Those kept for a display that is not connected now stay for when it is back: they
+        // cannot be seen to be meant, and once Guides closes no Undo would bring them back.
+        if boards.isEmpty { storedGuidesByDisplay = [:] }
         clearSelection()
         syncAndSave()
     }

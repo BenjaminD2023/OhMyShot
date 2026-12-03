@@ -7,21 +7,59 @@ public enum QuickAccessPlacement {
     public static let edge: CGFloat = 26
 
     /// The panel that holds the stack, `margin` wider than the cards on each side (room for their shadows), with
-    /// the cards `edge` from the vertical and horizontal sides of `corner`.
-    public static func panelFrame(corner: QuickAccessCorner, visible: CGRect, panelWidth: CGFloat, panelHeight: CGFloat, margin: CGFloat) -> CGRect {
+    /// the cards `edge` from the vertical and horizontal sides of `corner`, and `offset` further in from them. The
+    /// offset gives way where the cards would cross the far side of the display, so a stack that grows stays on it.
+    public static func panelFrame(
+        corner: QuickAccessCorner, visible: CGRect, panelWidth: CGFloat, panelHeight: CGFloat, margin: CGFloat,
+        offset: CGSize = .zero
+    ) -> CGRect {
+        let inward = keptOffset(offset, cards: CGSize(width: panelWidth - margin * 2, height: panelHeight - margin * 2), visible: visible)
         let x: CGFloat = corner.slidesFromLeft
-            ? visible.minX + edge - margin
-            : visible.maxX - edge + margin - panelWidth
+            ? visible.minX + edge + inward.width - margin
+            : visible.maxX - edge - inward.width + margin - panelWidth
         let y: CGFloat = corner.isTop
-            ? visible.maxY - edge + margin - panelHeight
-            : visible.minY + edge - margin
+            ? visible.maxY - edge - inward.height + margin - panelHeight
+            : visible.minY + edge + inward.height - margin
         return CGRect(x: x, y: y, width: panelWidth, height: panelHeight)
+    }
+
+    /// `offset`, no larger than leaves cards of `cards` points inside `visible` with `edge` to spare.
+    public static func keptOffset(_ offset: CGSize, cards: CGSize, visible: CGRect) -> CGSize {
+        CGSize(
+            width: min(max(offset.width, 0), max(visible.width - edge * 2 - cards.width, 0)),
+            height: min(max(offset.height, 0), max(visible.height - edge * 2 - cards.height, 0))
+        )
     }
 
     /// The tallest the stack of cards can be on a display, margins left out.
     public static func tallestStack(visible: CGRect) -> CGFloat {
         visible.height - edge * 2
     }
+
+    /// Where cards put down at `cards` (their outline on screen) stand from now on: the corner of `visible` nearest
+    /// their middle, which is where they come in from and grow away from, and how far in from it they are. Cards put
+    /// down at the usual distance from the edges, or closer, are in the corner itself.
+    public static func placement(ofCards cards: CGRect, in visible: CGRect) -> (corner: QuickAccessCorner, offset: CGSize) {
+        let left = cards.midX < visible.midX, top = cards.midY > visible.midY
+        let corner: QuickAccessCorner = switch (left, top) {
+        case (true, true): .topLeft
+        case (false, true): .topRight
+        case (true, false): .bottomLeft
+        case (false, false): .bottomRight
+        }
+        let across = left ? cards.minX - visible.minX : visible.maxX - cards.maxX
+        let upOrDown = top ? visible.maxY - cards.maxY : cards.minY - visible.minY
+        // Within a few points of the corner's place counts as the corner, so a stack nudged back snaps home.
+        func inward(_ distance: CGFloat) -> CGFloat {
+            let beyond = (distance - edge).rounded()
+            return beyond < snap ? 0 : beyond
+        }
+        let offset = CGSize(width: inward(across), height: inward(upOrDown))
+        return (corner, keptOffset(offset, cards: cards.size, visible: visible))
+    }
+
+    /// How close to the corner's place cards put down count as in the corner.
+    public static let snap: CGFloat = 12
 
     /// The display the stack goes to for a capture taken on `capture`: the one with the pointer when that is
     /// asked for and known.

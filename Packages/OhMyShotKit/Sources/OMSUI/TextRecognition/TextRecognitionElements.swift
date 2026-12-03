@@ -18,6 +18,7 @@ struct TablePreview: View {
     @State private var editingCell: CellID?
     @State private var returningToCell: CellID?
     @State private var draftText = ""
+    @State private var copiedFormat: TextRecognitionModel.TableFormat?
     @FocusState private var editingFocus: CellID?
     @FocusState private var focusedCell: CellID?
     @Environment(\.displayScale) private var displayScale
@@ -71,9 +72,9 @@ struct TablePreview: View {
                 .padding(1)
             }
             HStack(spacing: 8) {
-                Button { commitEdit(); model.copyTable(as: .markdown) } label: { Text("Copy as Markdown", bundle: .module) }
-                Button { commitEdit(); model.copyTable(as: .tsv) } label: { Text("Copy TSV", bundle: .module) }
-                Button { commitEdit(); model.copyTable(as: .csv) } label: { Text("Copy as CSV", bundle: .module) }
+                copyButton(.markdown, Text("Copy as Markdown", bundle: .module))
+                copyButton(.tsv, Text("Copy as TSV", bundle: .module))
+                copyButton(.csv, Text("Copy as CSV", bundle: .module))
                 Button { commitEdit(); model.exportTableCSV() } label: { Text("Export CSV…", bundle: .module) }
             }
             .controlSize(.small)
@@ -103,6 +104,25 @@ struct TablePreview: View {
             guard !Task.isCancelled, editingCell == nil else { return }
             focusedCell = cell
             returningToCell = nil
+        }
+    }
+
+    /// A format's Copy, which says "Copied" itself for a moment; its title keeps its room, so the row holds still.
+    private func copyButton(_ format: TextRecognitionModel.TableFormat, _ title: Text) -> some View {
+        Button {
+            commitEdit()
+            guard model.copyTable(as: format) else { return }
+            copiedFormat = format
+            Task {
+                try? await Task.sleep(for: .seconds(1.2))
+                if copiedFormat == format { copiedFormat = nil }
+            }
+        } label: {
+            title
+                .opacity(copiedFormat == format ? 0 : 1)
+                .overlay {
+                    if copiedFormat == format { Text("Copied", bundle: .module) }
+                }
         }
     }
 
@@ -138,7 +158,7 @@ struct TablePreview: View {
                 Text(verbatim: value)
                     .font(isHeader ? .body.weight(.semibold) : .body)
                     .monospacedDigit()
-                    .textSelection(.enabled)
+                    // Not selectable: a selectable text keeps the double-click that starts the edit.
                     .multilineTextAlignment(isFigures ? .trailing : .leading)
                     .frame(maxWidth: 260, alignment: isFigures ? .trailing : .leading)
                     .focusable(interactions: .edit)
@@ -318,8 +338,11 @@ struct FoundRow: View {
     var onHover: (Bool) -> Void = { _ in }
     @State private var hovering = false
     @State private var copied = false
+    @State private var copiedFormula: FormulaCopy?
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private enum FormulaCopy { case latex, mathML }
 
     var body: some View {
         HStack(spacing: 8) {
@@ -375,8 +398,26 @@ struct FoundRow: View {
     }
 
     @ViewBuilder private func formulaButtons(_ latex: String) -> some View {
-        Button { model.copyFormula(latex) } label: { Text(String(localized: "Copy LaTeX", bundle: .module)) }
-        Button { model.copyFormulaAsMathML(latex) } label: { Text(String(localized: "Copy MathML", bundle: .module)) }
+        formulaButton(.latex, Text("Copy LaTeX", bundle: .module)) { model.copyFormula(latex) }
+        formulaButton(.mathML, Text("Copy MathML", bundle: .module)) { model.copyFormulaAsMathML(latex) }
+    }
+
+    /// A formula's Copy, which shows the checkmark itself as the row's other Copy does.
+    private func formulaButton(_ kind: FormulaCopy, _ title: Text, copy: @escaping () -> Bool) -> some View {
+        Button {
+            guard copy() else { return }
+            copiedFormula = kind
+            Task {
+                try? await Task.sleep(for: .seconds(1.2))
+                if copiedFormula == kind { copiedFormula = nil }
+            }
+        } label: {
+            title
+                .opacity(copiedFormula == kind ? 0 : 1)
+                .overlay {
+                    if copiedFormula == kind { Image(systemName: "checkmark") }
+                }
+        }
     }
 
     private func copy() {

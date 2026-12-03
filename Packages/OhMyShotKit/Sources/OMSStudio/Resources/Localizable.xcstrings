@@ -1568,36 +1568,36 @@
         }
       }
     },
-    "Capture History is set to Never. Save an editable project or export the edited movie to keep a copy." : {
+    "Capture History is set to Never. Export an editable project package or the edited movie to keep a copy." : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "El historial de capturas está configurado en Nunca. Guarda un proyecto editable o exporta el vídeo editado para conservar una copia."
+            "value" : "El historial de capturas está configurado en Nunca. Exporta un paquete de proyecto editable o el vídeo editado para conservar una copia."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "L’historique des captures est réglé sur Jamais. Enregistrez un projet modifiable ou exportez la vidéo modifiée pour en garder une copie."
+            "value" : "L’historique des captures est réglé sur Jamais. Exportez un paquet de projet modifiable ou la vidéo modifiée pour en garder une copie."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "キャプチャ履歴が「しない」に設定されています。コピーを残すには、編集可能なプロジェクトを保存するか、編集済みムービーを書き出してください。"
+            "value" : "キャプチャ履歴が「しない」に設定されています。コピーを残すには、編集可能なプロジェクトパッケージか、編集済みムービーを書き出してください。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "截图历史已设为“从不”。请保存可编辑工程或导出编辑后的视频以保留副本。"
+            "value" : "截图历史已设为“从不”。请导出可编辑的项目包或编辑后的影片，以保留副本。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "擷取記錄已設為「永不」。請儲存可編輯專案或輸出編輯後的影片以保留副本。"
+            "value" : "擷取記錄已設為「永不」。請輸出可編輯的專案套件或編輯後的影片，以保留副本。"
           }
         }
       }
@@ -1943,6 +1943,40 @@
         }
       }
     },
+    "Choose the redaction’s color" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Elegir el color de la ocultación"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choisir la couleur du masquage"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "墨消しの色を選択"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选择遮盖的颜色"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "選擇遮蔽的顏色"
+          }
+        }
+      }
+    },
     "Chosen" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -2008,6 +2042,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "所選剪除"
+          }
+        }
+      }
+    },
+    "Chosen Redaction" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ocultación elegida"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Masquage choisi"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "選択中の墨消し"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "所选遮盖"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "所選遮蔽"
           }
         }
       }
@@ -3072,36 +3140,36 @@
         }
       }
     },
-    "Delete Redaction" : {
+    "Cutting this stretch would leave nothing of the movie" : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Eliminar ocultación"
+            "value" : "Cortar este tramo no dejaría nada de la película"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Supprimer le masquage"
+            "value" : "Couper ce passage ne laisserait rien de la vidéo"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "墨消しを削除"
+            "value" : "この区間をカットするとムービーに何も残りません"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "删除遮盖"
+            "value" : "剪除这一段后，影片将不剩任何内容"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "刪除遮蔽"
+            "value" : "剪除這一段後，影片將不剩任何內容"
           }
         }
       }
@@ -3140,36 +3208,36 @@
         }
       }
     },
-    "Drag a redaction to move it or drag an edge to resize it. Arrow keys move it by one frame; Control changes the start and Shift changes the end." : {
+    "Drag a redaction to move it or drag an edge to resize it. Arrow keys move it by one frame; with Command they move its start, with Shift its end." : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Arrastra una ocultación para moverla o arrastra un borde para cambiar su duración. Las flechas la mueven un fotograma; Control cambia el inicio y Mayúsculas cambia el final."
+            "value" : "Arrastra una ocultación para moverla o arrastra un borde para cambiar su duración. Las flechas la mueven un fotograma; con Comando mueven su inicio y con Mayúsculas su final."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Faites glisser un masquage pour le déplacer ou un bord pour modifier sa durée. Les flèches le déplacent d’une image ; Contrôle modifie le début et Maj la fin."
+            "value" : "Faites glisser un masquage pour le déplacer ou un bord pour modifier sa durée. Les flèches le déplacent d’une image ; avec Commande elles déplacent son début, avec Maj sa fin."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "墨消しをドラッグして移動、または端をドラッグして長さを調整します。矢印キーで1フレーム移動、Controlで開始、Shiftで終了を変更します。"
+            "value" : "墨消しをドラッグして移動、または端をドラッグして長さを調整します。矢印キーで1フレーム移動し、Commandを押すと開始、Shiftを押すと終了が動きます。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "拖动遮盖段可移动，拖动边缘可调整时长。方向键可逐帧移动，按住 Control 调整起点，按住 Shift 调整终点。"
+            "value" : "拖移遮盖段可移动，拖移边缘可调整时长。方向键可逐帧移动，按住 Command 调整起点，按住 Shift 调整终点。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "拖移遮蔽段可移動，拖移邊緣可調整時長。方向鍵可逐影格移動，按住 Control 調整起點，按住 Shift 調整終點。"
+            "value" : "拖移遮蔽段可移動，拖移邊緣可調整時長。方向鍵可逐影格移動，按住 Command 調整起點，按住 Shift 調整終點。"
           }
         }
       }
@@ -3231,7 +3299,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "拖动或使用方向键调整，按住 Shift 可加大步长。"
+            "value" : "拖移或使用方向键调整，按住 Shift 可加大步长。"
           }
         },
         "zh-Hant" : {
@@ -3265,7 +3333,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在预览画面上拖动遮罩可移动，拖动四角可调整大小。"
+            "value" : "在预览画面上拖移遮罩可移动，拖移四角可调整大小。"
           }
         },
         "zh-Hant" : {
@@ -3368,13 +3436,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "可编辑工程包含未剪裁、未遮盖的原始视频、指针与点击数据以及摄像头或音轨。除非选择剥离，否则也会包含已记录的按键。若只需分享编辑结果，请导出视频。"
+            "value" : "可编辑项目包含未剪裁、未遮盖的原始影片、指针与点按数据以及摄像头或音轨。除非选择剥离，否则也会包含已记录的按键。若只需分享编辑结果，请导出影片。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "可編輯專案包含未剪裁、未遮蔽的原始影片、指標與點擊資料，以及攝影機或音軌。除非選擇移除，否則也會包含已記錄的按鍵。若只需分享編輯結果，請輸出影片。"
+            "value" : "可編輯專案包含未剪裁、未遮蔽的原始影片、指標與點按資料，以及攝影機或音軌。除非選擇移除，否則也會包含已記錄的按鍵。若只需分享編輯結果，請輸出影片。"
           }
         }
       }
@@ -3754,7 +3822,7 @@
         }
       }
     },
-    "Fade In" : {
+    "Fade in" : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -3788,7 +3856,7 @@
         }
       }
     },
-    "Fade Out" : {
+    "Fade out" : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -4026,7 +4094,7 @@
         }
       }
     },
-    "Frame Rate" : {
+    "Frame rate" : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -5218,6 +5286,40 @@
       }
     },
     "Mute Audio" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Silenciar audio"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couper le son"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "オーディオをミュート"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "静音音频"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "將音訊靜音"
+          }
+        }
+      }
+    },
+    "Mute audio" : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -6747,6 +6849,40 @@
         }
       }
     },
+    "Remove Redaction" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eliminar ocultación"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Supprimer le masquage"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "墨消しを削除"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移除遮盖"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移除遮蔽"
+          }
+        }
+      }
+    },
     "Remove Speed" : {
       "localizations" : {
         "es" : {
@@ -7495,40 +7631,6 @@
         }
       }
     },
-    "Save Project…" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Guardar proyecto…"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Enregistrer le projet…"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "プロジェクトを保存…"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "保存工程…"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "儲存專案…"
-          }
-        }
-      }
-    },
     "Save a Copy (⌘S)" : {
       "localizations" : {
         "es" : {
@@ -7586,7 +7688,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "关闭前要保存这段录制吗？"
+            "value" : "关闭前要存储这段录制吗？"
           }
         },
         "zh-Hant" : {
@@ -8946,7 +9048,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "无法保存编辑后的视频"
+            "value" : "无法存储编辑后的影片"
           }
         },
         "zh-Hant" : {
@@ -10188,36 +10290,36 @@
         }
       }
     },
-    "← and → move the playhead. Option-← and Option-→ choose an edit. I and O mark a range; Delete removes it. Scroll to move along a zoomed timeline." : {
+    "← and → move the playhead; comma and period step a frame; J, K, and L play back, pause, and play on. Option-← and Option-→ choose an edit. I and O mark a range; Delete removes it. Scroll to move along a zoomed timeline." : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "← y → mueven el cabezal. Option-← y Option-→ eligen una edición. I y O marcan un intervalo; Delete lo elimina. Desplázate por la línea de tiempo ampliada con el scroll."
+            "value" : "← y → mueven el cabezal; coma y punto avanzan un fotograma; J, K y L reproducen hacia atrás, pausan y reproducen hacia delante. Option-← y Option-→ eligen una edición. I y O marcan un intervalo; Delete lo elimina. Desplázate por la línea de tiempo ampliada con el scroll."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "← et → déplacent la tête de lecture. Option-← et Option-→ choisissent une modification. I et O délimitent une plage ; Delete la retire. Faites défiler la timeline agrandie pour vous déplacer."
+            "value" : "← et → déplacent la tête de lecture ; virgule et point avancent d’une image ; J, K et L lisent en arrière, mettent en pause et lisent en avant. Option-← et Option-→ choisissent une modification. I et O délimitent une plage ; Delete la retire. Faites défiler la timeline agrandie pour vous déplacer."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "← と → で再生ヘッドを移動します。Option-← と Option-→ で編集を選択します。I と O で範囲を指定し、Delete で取り除きます。拡大したタイムラインはスクロールで移動できます。"
+            "value" : "← と → で再生ヘッドを移動し、カンマとピリオドで1フレームずつ進めます。J、K、L で逆再生、一時停止、再生します。Option-← と Option-→ で編集を選択します。I と O で範囲を指定し、Delete で取り除きます。拡大したタイムラインはスクロールで移動できます。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "← 和 → 移动播放头。Option-← 和 Option-→ 选择编辑对象。I 和 O 标记范围；Delete 移除所选内容。滚动可在放大的时间线上移动。"
+            "value" : "← 和 → 移动播放头；逗号和句号逐帧步进；J、K、L 倒放、暂停、正放。Option-← 和 Option-→ 选择编辑对象。I 和 O 标记范围；Delete 移除所选内容。滚动可在放大的时间线上移动。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "← 和 → 移動播放頭。Option-← 和 Option-→ 選擇編輯物件。I 和 O 標記範圍；Delete 移除所選內容。捲動可在放大的時間列上移動。"
+            "value" : "← 和 → 移動播放頭；逗號和句號逐影格步進；J、K、L 倒轉播放、暫停、播放。Option-← 和 Option-→ 選擇編輯物件。I 和 O 標記範圍；Delete 移除所選內容。捲動可在放大的時間列上移動。"
           }
         }
       }

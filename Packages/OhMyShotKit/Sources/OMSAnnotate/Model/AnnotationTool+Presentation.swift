@@ -67,11 +67,17 @@ nonisolated extension AnnotationTool {
         }
     }
 
-    /// The tool's help tag: its name and key, and for the highlighter how it meets text.
+    /// The tool's help tag: its name and key, and under them what its chip cannot show: how the highlighter meets text,
+    /// and that a tool put down after one mark stays in hand after a double-click (the ring around its chip).
     var help: String {
         let title = "\(name) (\(String(key).uppercased()))"
-        guard self == .highlighter else { return title }
-        return title + "\n" + String(localized: "Snaps to text. Hold ⌘ to draw freely.", bundle: .module)
+        if self == .highlighter {
+            return title + "\n" + String(localized: "Snaps to text. Hold ⌘ to draw freely.", bundle: .module)
+        }
+        if isPutDownAfterMark {
+            return title + "\n" + String(localized: "Double-click to keep it in hand.", bundle: .module)
+        }
+        return title
     }
 
     /// The undo step a mark dragged out with the tool makes.

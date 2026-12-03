@@ -44,10 +44,20 @@ extension CompositionRoot {
             textCapture.openClipboardImage()
             return
         case .togglePins:
-            if pins.isEmpty { NSSound.beep() } else { pins.setHidden(!pins.areHidden) }
+            // From their shortcuts, with nothing to act on, both say so by the pointer: a beep alone, often muted, read
+            // as a shortcut that did nothing. Their menu items are dimmed instead.
+            if pins.isEmpty {
+                failureNotice.show(String(localized: "No pins to hide or show."), near: NSEvent.mouseLocation)
+            } else {
+                pins.setHidden(!pins.areHidden)
+            }
             return
         case .restoreRecentlyClosed:
-            if quickAccess.canRestoreRecentlyClosed { quickAccess.restoreRecentlyClosed() } else { NSSound.beep() }
+            if quickAccess.canRestoreRecentlyClosed {
+                quickAccess.restoreRecentlyClosed()
+            } else {
+                failureNotice.show(String(localized: "No recently closed card to restore."), near: NSEvent.mouseLocation)
+            }
             return
         case .toggleDesktopIcons:
             setDesktopIconsHidden(!settings.hidesDesktopIcons)

@@ -448,6 +448,18 @@ private final class BubbleView: NSView {
     private var displayOptions: (any NSObjectProtocol)?
     private var style = CameraStyle()
     private var fills = false
+    /// Where the hint stands while the camera fills: under the head of the picture, which has no outside to stand on
+    /// and whose foot is the control bar's.
+    private let hintAnchor = NSView(frame: CGRect(x: 0, y: 0, width: 1, height: 1))
+    private var hintTracking: NSTrackingArea?
+    private var hintTimeout: Task<Void, Never>?
+
+    /// How the camera is moved, filled, and brought back: the pointer's hint and VoiceOver's help.
+    private var hint: String {
+        fills
+            ? String(localized: "Double-click to show the camera in a bubble.", bundle: .module)
+            : String(localized: "Drag to move. Double-click to fill the recording.", bundle: .module)
+    }
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -471,8 +483,45 @@ private final class BubbleView: NSView {
         setAccessibilityElement(true)
         setAccessibilityRole(.image)
         setAccessibilityLabel(String(localized: "Camera", bundle: .module))
-        setAccessibilityHelp(String(localized: "Drag to move. Double-click to fill the recording.", bundle: .module))
+        addSubview(hintAnchor)
+        setAccessibilityHelp(hint)
         updateActions()
+    }
+
+    /// Says the hint in the app's own tag, which stays out of recordings. Filling, the pointer never leaves the
+    /// picture, so the tag goes on its own.
+    private func showHint() {
+        takeHintDown()
+        HoverTag.shared.schedule(hint, for: fills ? hintAnchor : self, edge: .minY, gap: 8)
+        guard fills else { return }
+        hintTimeout = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(5))
+            guard !Task.isCancelled else { return }
+            self?.takeHintDown()
+        }
+    }
+
+    private func takeHintDown() {
+        hintTimeout?.cancel()
+        hintTimeout = nil
+        HoverTag.shared.withdraw(from: self)
+        HoverTag.shared.withdraw(from: hintAnchor)
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let hintTracking { removeTrackingArea(hintTracking) }
+        let area = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self)
+        addTrackingArea(area)
+        hintTracking = area
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        showHint()
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        takeHintDown()
     }
 
     /// The camera menu's commands for VoiceOver: fill or back to the bubble, and the four corners.
@@ -528,6 +577,9 @@ private final class BubbleView: NSView {
         if self.fills != fills {
             self.fills = fills
             updateActions()
+            setAccessibilityHelp(hint)
+            // Filling, the way back is a double-click nothing else shows: say so as it fills.
+            if fills, window?.isVisible == true { showHint() } else { takeHintDown() }
         }
         // Before the camera's first frame, the capsule surface: never a dark disc in a recording.
         let dark = NSApp.effectiveAppearance.isDark
@@ -565,6 +617,7 @@ private final class BubbleView: NSView {
         edge.isHidden = fills || !NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
         layer?.shadowPath = fills ? nil : outline(bounds, radius: radius)
         CATransaction.commit()
+        hintAnchor.frame.origin = CGPoint(x: bounds.midX, y: bounds.maxY - 56)
     }
 
     /// The bubble's outline in `rect`: a circle, or a square with continuous corners of `radius`.
@@ -575,6 +628,7 @@ private final class BubbleView: NSView {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     override func mouseDown(with event: NSEvent) {
+        takeHintDown()
         if event.clickCount == 2 {
             lastDrag = nil
             onDoubleClick?()

@@ -271,7 +271,7 @@ final class ControlBarView: NSView {
         self.actions = actions
         self.showsMicrophone = showsMicrophone
         drawButton = actions.drawOnScreen != nil
-            ? CardButton(style: .barIcon, title: String(localized: "Draw on Screen", bundle: .module), symbolName: "pencil.and.scribble")
+            ? CardButton(style: .barIcon, title: String(localized: "Draw on Screen", bundle: .module), symbolName: "hand.draw")
             : nil
         super.init(frame: .zero)
         wantsLayer = true

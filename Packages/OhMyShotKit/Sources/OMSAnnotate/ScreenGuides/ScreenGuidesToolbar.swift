@@ -53,6 +53,8 @@ final class GuidesToolbar: NSPanel, ScreenCanvasToolbarFrameSource {
     private var popover: NSPopover?
     private var popoverModel: LayoutPopoverModel?
     private weak var popoverAnchor: NSView?
+    /// Under the capsule while Click Through is on: where clicks and keys go, and how to edit again.
+    let note = ScreenCanvasToolbarNote()
 
     init(
         controller: ScreenGuidesController,
@@ -130,7 +132,9 @@ final class GuidesToolbar: NSPanel, ScreenCanvasToolbarFrameSource {
 
     func refresh() {
         bar.refresh()
+        syncNote()
         if let popoverModel, let controller = bar.controller {
+            if popoverModel.unit != controller.unit { popoverModel.unit = controller.unit }
             if popoverModel.config != controller.layout {
                 popoverModel.config = controller.layout
                 scheduleLayoutPopoverResize()
@@ -159,6 +163,23 @@ final class GuidesToolbar: NSPanel, ScreenCanvasToolbarFrameSource {
         popover = nil
         popoverModel = nil
         popoverAnchor = nil
+        syncNote()
+    }
+
+    /// With Click Through on, the note says where clicks and keys go and how to edit again, unless the Layout popover
+    /// stands where it would; the chips' hover tags stand clear of it.
+    private func syncNote() {
+        if bar.controller?.clicksThrough == true, !isPopoverShown {
+            note.show(ScreenGuidesController.clickThroughNote, beside: self) { [weak self] in self?.capsuleFrame ?? .zero }
+        } else {
+            note.hide()
+        }
+        bar.hoverTagGap = note.hoverTagGap
+    }
+
+    override func orderOut(_ sender: Any?) {
+        note.hide()
+        super.orderOut(sender)
     }
 
     private func scheduleLayoutPopoverResize() {
@@ -177,6 +198,8 @@ final class GuidesToolbar: NSPanel, ScreenCanvasToolbarFrameSource {
             return
         }
         let model = LayoutPopoverModel(config: controller.layout)
+        model.unit = controller.unit
+        model.backingScale = anchor.window?.backingScaleFactor ?? 2
         model.onChange = { [weak self, weak controller] config, recordUndo in
             controller?.updateLayout(config, recordUndo: recordUndo)
             self?.scheduleLayoutPopoverResize()
@@ -189,10 +212,26 @@ final class GuidesToolbar: NSPanel, ScreenCanvasToolbarFrameSource {
         popover.behavior = .transient
         popover.animates = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         popover.contentViewController = makeContent(model)
+        popover.delegate = self
         GuidesLayoutPopoverPlacement.show(popover, relativeTo: anchor)
         self.popoverModel = model
         self.popover = popover
         self.popoverAnchor = anchor
+        syncNote()
+    }
+}
+
+extension GuidesToolbar: NSPopoverDelegate {
+    /// Closed by Escape, a click elsewhere, or its chip: the canvas takes back the keys the popover's fields took, so
+    /// G, L, the arrows, and Escape answer without a click that would place a guide, and the note its place.
+    func popoverDidClose(_ notification: Notification) {
+        if (notification.object as? NSPopover) === popover {
+            popover = nil
+            popoverModel = nil
+            popoverAnchor = nil
+        }
+        bar.controller?.restoreCanvasKeyboardIfNeeded()
+        syncNote()
     }
 }
 
@@ -221,6 +260,14 @@ final class GuidesToolbarView: NSView {
     private var toolChips: [ScreenGuidesController.Tool: RailChip] = [:]
     private var inkChips: [RailChip] = []
     private var actionChips: [Action: RailChip] = [:]
+
+    /// How far off their chips the hover tags stand: past the toolbar's note while it is up.
+    var hoverTagGap: CGFloat = 12 {
+        didSet {
+            guard hoverTagGap != oldValue else { return }
+            for chip in Array(toolChips.values) + inkChips + Array(actionChips.values) { chip.hoverTagGap = hoverTagGap }
+        }
+    }
 
     init(controller: ScreenGuidesController) {
         self.controller = controller
@@ -272,7 +319,7 @@ final class GuidesToolbarView: NSView {
         add(.labels, symbol: "ruler", name: labelsName, help: "\(labelsName) (L)", toggle: true)
         let snapName = String(localized: "Snap to Grid", bundle: .module)
         add(.snap, symbol: "scope", name: snapName, help: "\(snapName) (S)", toggle: true)
-        add(.sets, symbol: "bookmark", name: String(localized: "Guide Sets", bundle: .module), help: String(localized: "Guide Sets & Presets", bundle: .module))
+        add(.sets, symbol: "bookmark", name: String(localized: "Guide Sets", bundle: .module), help: String(localized: "Guide Sets, Presets & Units", bundle: .module))
         addDivider()
 
         add(.undo, symbol: "arrow.uturn.backward", name: String(localized: "Undo", bundle: .module), help: String(localized: "Undo (⌘Z)", bundle: .module))
@@ -281,8 +328,7 @@ final class GuidesToolbarView: NSView {
         add(.clear, symbol: "trash", name: clear, help: "\(clear) (⌘⌫)")
         addDivider()
 
-        let through = String(localized: "Click Through", bundle: .module)
-        add(.clickThrough, symbol: "cursorarrow.click.2", name: through, help: "\(through) (T)", toggle: true)
+        add(.clickThrough, symbol: "cursorarrow.click.2", name: String(localized: "Click Through", bundle: .module), help: ScreenCanvasToolbarNote.clickThroughHelp, toggle: true)
         add(.capture, symbol: "camera", name: String(localized: "Capture", bundle: .module), help: String(localized: "Capture screen with guides", bundle: .module))
         actionChips[.capture]?.isHidden = controller.onCapture == nil
         let done = String(localized: "Done", bundle: .module)
@@ -439,10 +485,9 @@ final class GuidesToolbarView: NSView {
             paint(throughChip, fills: fills, on: controller.clicksThrough)
             throughChip.layer?.borderWidth = controller.clicksThrough ? (contrast ? 2 : 1.5) : 0
             throughChip.layer?.borderColor = controller.clicksThrough ? accent : nil
-            let throughTitle = String(localized: "Click Through", bundle: .module)
             throughChip.toolTip = controller.clicksThrough
                 ? String(localized: "Click here to resume editing guides", bundle: .module)
-                : "\(throughTitle) (T)"
+                : ScreenCanvasToolbarNote.clickThroughHelp
             throughChip.setAccessibilityValue(controller.clicksThrough ? String(localized: "On", bundle: .module) : String(localized: "Off", bundle: .module))
         }
         if let captureChip = actionChips[.capture] {

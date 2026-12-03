@@ -56,8 +56,8 @@ struct StudioRedactionLane: View {
                             .offset(x: viewport.position(of: mask.start, width: span), y: Double(rows[mask.id] ?? 0) * Self.rowHeight)
                     }
                     Rectangle().fill(Color.accentColor)
-                        .frame(width: 1)
-                        .offset(x: viewport.position(of: document.time, width: span))
+                        .frame(width: 2)
+                        .offset(x: viewport.position(of: document.time, width: span) - 1)
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)
                 }
@@ -70,6 +70,11 @@ struct StudioRedactionLane: View {
             model.redactionSegmentFocused = id != nil
             if let mask = masks.first(where: { $0.id == id }) { select(mask) }
         }
+        // The keys follow what is chosen: once Escape, Option-arrow, or a click elsewhere lets a redaction go, its chip
+        // gives the arrows back to the playhead rather than moving a redaction that no longer shows as chosen.
+        .onChange(of: document.selectedRedaction) { _, id in
+            if id != focus { focus = nil }
+        }
         .onKeyPress(keys: [.leftArrow, .rightArrow], phases: [.down, .repeat]) { press in
             guard !press.modifiers.contains(.option), !press.modifiers.contains(.command),
                   let mask = masks.first(where: { $0.id == focus }) else { return .ignored }
@@ -81,7 +86,7 @@ struct StudioRedactionLane: View {
         .onDisappear { endDrag(); model.redactionSegmentFocused = false }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(Text("Redaction timeline", bundle: .module))
-        .help(Text("Drag a redaction to move it or drag an edge to resize it. Arrow keys move it by one frame; Control changes the start and Shift changes the end.", bundle: .module))
+        .help(Text("Drag a redaction to move it or drag an edge to resize it. Arrow keys move it by one frame; with Command they move its start, with Shift its end.", bundle: .module))
     }
 
     private func chip(_ mask: Mask, span: Double) -> some View {
@@ -92,6 +97,9 @@ struct StudioRedactionLane: View {
             .focusable()
             .focused($focus, equals: mask.id)
             .gesture(dragGesture(mask: mask, left: left, right: right, span: span))
+            .contextMenu {
+                Button { document.deleteRedaction(mask.id) } label: { Text("Remove Redaction", bundle: .module) }
+            }
             .accessibilityElement()
             .accessibilityLabel(Text("Redaction", bundle: .module))
             .accessibilityValue(Text("\(StudioTimeInput.format(mask.start)) to \(StudioTimeInput.format(mask.end))", bundle: .module))
@@ -103,7 +111,7 @@ struct StudioRedactionLane: View {
             .accessibilityAction(named: Text("Start Later", bundle: .module)) { edit(mask, .start, by: 0.25) }
             .accessibilityAction(named: Text("End Earlier", bundle: .module)) { edit(mask, .end, by: -0.25) }
             .accessibilityAction(named: Text("End Later", bundle: .module)) { edit(mask, .end, by: 0.25) }
-            .accessibilityAction(named: Text("Delete Redaction", bundle: .module)) { document.deleteRedaction(mask.id) }
+            .accessibilityAction(named: Text("Remove Redaction", bundle: .module)) { document.deleteRedaction(mask.id) }
     }
 
     private func chipShape(width: Double, chosen: Bool) -> some View {

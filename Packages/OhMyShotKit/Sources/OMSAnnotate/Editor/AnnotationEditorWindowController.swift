@@ -49,6 +49,9 @@ public final class AnnotationEditorWindowController: NSWindowController, NSWindo
         public var recognizeText: ((_ image: CGImage, _ scale: CGFloat, _ title: String) -> Void)?
         /// Prints the rendered capture; nil prints directly from this window with `ImagePrinter`.
         public var print: ((_ image: CGImage, _ scale: CGFloat, _ title: String, _ window: NSWindow?) -> Void)?
+        /// Says in words, by the pointer, why something asked for was not done. Nil leaves a beep, and the words to
+        /// VoiceOver alone.
+        public var tell: ((_ sentence: String) -> Void)?
 
         public init(keep: @escaping (AnnotationDocument, Data, CGImage) -> URL?, save: @escaping (URL) async -> URL?) {
             self.keep = keep
@@ -536,6 +539,17 @@ public final class AnnotationEditorWindowController: NSWindowController, NSWindo
 
     // MARK: Actions
 
+    /// Says why something asked for was not done, where a beep alone looked like a button that does nothing: in words
+    /// by the pointer where the app gives the way, else the beep, and the words to VoiceOver.
+    private func sayCouldNot(_ sentence: String) {
+        guard let tell = actions.tell else {
+            NSSound.beep()
+            VoiceOver.announce(sentence, from: content.canvas)
+            return
+        }
+        tell(sentence)
+    }
+
     /// Copies pending text and crop edits; previews, toolbar Copy and Return close after a successful write.
     /// A distinct name avoids NSObject.copy() winning overload resolution over a default argument.
     @discardableResult
@@ -545,8 +559,7 @@ public final class AnnotationEditorWindowController: NSWindowController, NSWindo
         let document = session.document
         let copied = orderedKeep { [self] sequence in
             guard let rendered = await render(document) else {
-                NSSound.beep()
-                VoiceOver.announce(String(localized: "The picture couldn’t be copied.", bundle: .module), from: content.canvas)
+                sayCouldNot(String(localized: "The picture couldn’t be copied.", bundle: .module))
                 return false
             }
             let copied: Bool
@@ -556,8 +569,7 @@ public final class AnnotationEditorWindowController: NSWindowController, NSWindo
                 copied = PasteboardWriter.write(png: rendered.png, image: rendered.image)
             }
             guard copied else {
-                NSSound.beep()
-                VoiceOver.announce(String(localized: "The picture couldn’t be copied.", bundle: .module), from: content.canvas)
+                sayCouldNot(String(localized: "The picture couldn’t be copied.", bundle: .module))
                 return false
             }
             if !closesAfterCopy { model.flashCopied() }
@@ -576,7 +588,7 @@ public final class AnnotationEditorWindowController: NSWindowController, NSWindo
         content.canvas.commitPendingEdits()
         Task {
             guard let file = await prepareFileForHandOver(applyFormat: false) else {
-                NSSound.beep()
+                sayCouldNot(String(localized: "The picture couldn’t be saved.", bundle: .module))
                 return
             }
             // A save that failed has said why already, and one that was cancelled (Escape in the name alert) did not mean
@@ -599,7 +611,9 @@ public final class AnnotationEditorWindowController: NSWindowController, NSWindo
         let document = session.document
         return orderedKeep { [self] sequence in
             guard let pin = actions.pin else { return }
-            guard let rendered = await render(document) else { return NSSound.beep() }
+            guard let rendered = await render(document) else {
+                return sayCouldNot(String(localized: "The picture couldn’t be pinned.", bundle: .module))
+            }
             let kept = confirmsSaveOnClose ? false : keep(rendered, sequence: sequence) != nil
             pin(rendered.image, rendered.document.scale, kept)
         }
@@ -612,7 +626,12 @@ public final class AnnotationEditorWindowController: NSWindowController, NSWindo
         content.canvas.commitPendingEdits()
         return Task {
             guard let upload = actions.upload else { return }
-            guard !actions.isUploading(), let file = await prepareFileForHandOver(applyFormat: false) else { return NSSound.beep() }
+            guard !actions.isUploading() else {
+                return sayCouldNot(String(localized: "This capture is already uploading.", bundle: .module))
+            }
+            guard let file = await prepareFileForHandOver(applyFormat: false) else {
+                return sayCouldNot(String(localized: "The picture couldn’t be uploaded.", bundle: .module))
+            }
             upload(file, destination)
         }
     }
@@ -624,7 +643,7 @@ public final class AnnotationEditorWindowController: NSWindowController, NSWindo
         return Task {
             guard let recognizeAction = actions.recognizeText else { return }
             guard let image = await session.render() else {
-                NSSound.beep()
+                sayCouldNot(String(localized: "The picture’s text couldn’t be read.", bundle: .module))
                 return
             }
             recognizeAction(image, session.document.scale, window?.title ?? "")
@@ -641,7 +660,9 @@ public final class AnnotationEditorWindowController: NSWindowController, NSWindo
     /// Share… does. It comes down where the pointer is in the window, or from the middle.
     func share() {
         Task {
-            guard let file = await fileForSharing() else { return NSSound.beep() }
+            guard let file = await fileForSharing() else {
+                return sayCouldNot(String(localized: "The picture couldn’t be shared.", bundle: .module))
+            }
             guard let window, let view = window.contentView else { return }
             let pointer = view.convert(window.convertPoint(fromScreen: NSEvent.mouseLocation), from: nil)
             let anchor = view.bounds.contains(pointer) ? pointer : CGPoint(x: view.bounds.midX, y: view.bounds.midY)
@@ -663,7 +684,7 @@ public final class AnnotationEditorWindowController: NSWindowController, NSWindo
         content.canvas.commitPendingEdits()
         Task {
             guard let file = await prepareFileForHandOver(applyFormat: false) else {
-                NSSound.beep()
+                sayCouldNot(String(localized: "The picture couldn’t be saved.", bundle: .module))
                 return
             }
             guard await saveAs(file) != nil else { return }
@@ -702,7 +723,9 @@ public final class AnnotationEditorWindowController: NSWindowController, NSWindo
     func printCapture() {
         content.canvas.commitPendingEdits()
         Task {
-            guard let image = await session.render() else { return NSSound.beep() }
+            guard let image = await session.render() else {
+                return sayCouldNot(String(localized: "The picture couldn’t be printed.", bundle: .module))
+            }
             let title = window?.title ?? ""
             if let printAction = actions.print {
                 printAction(image, session.document.scale, title, window)
@@ -1123,12 +1146,12 @@ struct EditorView: View {
             ToolbarItem(placement: .primaryAction) {
                 Menu {
                     if model.controller?.offersSaveAs == true {
-                        Button { model.controller?.saveAs() } label: { Text("Save As…", bundle: .module) }
+                        Button { model.controller?.saveAs() } label: { Text("Save As… (⇧⌘S)", bundle: .module) }
                     }
                     Button {
                         model.controller?.saveProject()
                     } label: {
-                        Text("Save a Copy as Project…", bundle: .module)
+                        Text("Save a Copy as Project… (⌥⇧⌘S)", bundle: .module)
                     }
                     Divider()
                     Button { model.controller?.copyCapture(thenClose: false) } label: { Text(verbatim: Self.copyWithoutClosingTitle) }
@@ -1141,7 +1164,7 @@ struct EditorView: View {
                         Button {
                             model.controller?.pin()
                         } label: {
-                            Text("Pin to Screen", bundle: .module)
+                            Text("Pin to Screen (⇧⌘P)", bundle: .module)
                         }
                     }
                     Button {
@@ -1157,13 +1180,13 @@ struct EditorView: View {
                         Button {
                             model.controller?.upload()
                         } label: {
-                            Text("Upload", bundle: .module)
+                            Text("Upload (⇧⌘U)", bundle: .module)
                         }
                     case .uploadWithChoice(let targets):
                         Button {
                             model.controller?.upload()
                         } label: {
-                            Text("Upload to \(model.uploadMenu.defaultTarget?.name ?? "")", bundle: .module)
+                            Text("Upload to \(model.uploadMenu.defaultTarget?.name ?? "") (⇧⌘U)", bundle: .module)
                         }
                         Menu {
                             ForEach(targets) { target in

@@ -13,7 +13,19 @@ public final class CopiedHUD {
     /// Room around the capsule for its shadow: twice the reading capsule's blur (8) and its drop (2).
     private static let margin: CGFloat = 8 * 2 + 2
 
-    public init() {}
+    /// The least time anything it says stays up.
+    private let minimumHold: Duration
+
+    /// `minimumHold` is for a HUD that only says sentences (why something could not be done): the default time
+    /// counts characters, and a sentence in Chinese or Japanese counts few, so it would be gone before it is read.
+    public init(minimumHold: Duration = .zero) {
+        self.minimumHold = minimumHold
+    }
+
+    /// How long `text` stays: the time asked for, else the default for its length, and never less than the least.
+    func hold(for text: String, duration: Duration? = nil) -> Duration {
+        max(duration ?? Self.defaultDuration(for: text), minimumHold)
+    }
 
     /// Default visibility duration scaled to text length: short readings (~0.9 s), medium notices (~2.5 s),
     /// and longer notices (~3.2 s).
@@ -67,7 +79,7 @@ public final class CopiedHUD {
         if let view = panel.contentView {
             VoiceOver.announce(text, from: view)
         }
-        let hold = duration ?? Self.defaultDuration(for: text)
+        let hold = hold(for: text, duration: duration)
         fade = Task { [weak self] in
             try? await Task.sleep(for: hold)
             guard !Task.isCancelled else { return }

@@ -2,14 +2,21 @@ import AppKit
 import QuartzCore
 
 /// A button whose help is a hover tag while it is a symbol alone: a moment after the pointer rests on it, a small
-/// capsule beside it names what it does. A titled chip already says so, and keeps the system's tooltip.
+/// capsule beside it names what it does. A titled chip already says so, and keeps the system's tooltip, unless
+/// `tagsTitle` is set: where the system's tooltip cannot show, a tag is the only place its shortcut is said.
 ///
-/// The system's tooltip comes late, and over the capture overlay's panels not at all, so a symbol-only chip
+/// The system's tooltip comes late, and over the capture overlay's panels not at all, so a chip with a tag
 /// registers none: `toolTip` keeps its text for the tag, VoiceOver's help, and tests.
 ///
 /// A subclass reports the pointer as before, calling through to `mouseEntered` and `mouseExited`.
 open class HoverTagButton: NSButton {
     private var help: String?
+
+    /// Whether a titled chip's help shows as a tag too. Set over the capture overlay and the panels above it, where
+    /// the system's tooltip never shows, so the chip's shortcut would never be seen.
+    public var tagsTitle = false {
+        didSet { syncSystemToolTip() }
+    }
 
     /// Which side of the chip the tag stands on: below a horizontal bar's chip, beside a vertical rail's.
     /// It moves to the other side when the screen's edge leaves no room.
@@ -31,9 +38,10 @@ open class HoverTagButton: NSButton {
         didSet { syncSystemToolTip() }
     }
 
-    /// Whether the help shows as a tag: a symbol alone does not say what it does.
+    /// Whether the help shows as a tag: a symbol alone does not say what it does, and a titled chip set to tag its
+    /// title has no tooltip to say the rest.
     public var showsHoverTag: Bool {
-        imagePosition == .imageOnly && !(help ?? "").isEmpty
+        (tagsTitle || imagePosition == .imageOnly) && !(help ?? "").isEmpty
     }
 
     private func syncSystemToolTip() {
@@ -43,6 +51,14 @@ open class HoverTagButton: NSButton {
     /// VoiceOver reads the help as the system's tooltip would have given it.
     open override func accessibilityHelp() -> String? {
         super.accessibilityHelp() ?? help
+    }
+
+    /// A button tracks the pointer only for the system's tooltip, which a chip with a tag has none of: without an
+    /// area of its own the pointer's rest would never reach it.
+    open override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        for area in trackingAreas where area.owner === self { removeTrackingArea(area) }
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
     }
 
     open override func mouseEntered(with event: NSEvent) {

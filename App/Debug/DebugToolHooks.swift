@@ -25,7 +25,7 @@ extension DebugHooks {
         case "sketch-bar-render":
             // Draw on Screen's toolbar alone behind the desktop picture, captured without showing anything:
             // mode=light|dark, tool=laser|pen|arrow|rectangle|ellipse|counter, color=0-4 for the ink chosen,
-            // through=1 for Click Through on, undo=1 for Undo lit. Writes
+            // through=1 for Click Through on (with the note under the bar), undo=1 for Undo lit. Writes
             // sketch-bar-<mode>-<tool>[-through][-undo].png.
             let dark = Self.parameter("mode", in: url) == "dark"
             let tool = Self.parameter("tool", in: url).flatMap(ScreenSketchController.Tool.init(rawValue:)) ?? .laser

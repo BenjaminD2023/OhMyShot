@@ -36,7 +36,7 @@ public struct CustomCaptureShortcut: Identifiable, Codable, Equatable, Hashable,
             case .fullscreen: "display"
             case .window: "macwindow"
             case .previousArea: "rectangle.dashed.badge.record"
-            case .scrolling: "scroll"
+            case .scrolling: "arrow.up.and.down.text.horizontal"
             case .allInOne: "camera.viewfinder"
             case .selfTimer: "timer"
             }
@@ -262,8 +262,12 @@ public struct CustomCaptureShortcut: Identifiable, Codable, Equatable, Hashable,
     /// Suggested title derived from the capture mode and its primary override.
     public var suggestedTitle: String {
         let overrides = overrideTags(limit: 2)
-        guard !overrides.isEmpty else { return mode.title }
-        return "\(mode.title) (\(overrides.joined(separator: ", ")))"
+        // Through the catalog, so each language has its own brackets and comma.
+        switch overrides.count {
+        case 0: return mode.title
+        case 1: return String(localized: "\(mode.title) (\(overrides[0]))", bundle: .module)
+        default: return String(localized: "\(mode.title) (\(overrides[0]), \(overrides[1]))", bundle: .module)
+        }
     }
 
     public var hasOverrides: Bool {

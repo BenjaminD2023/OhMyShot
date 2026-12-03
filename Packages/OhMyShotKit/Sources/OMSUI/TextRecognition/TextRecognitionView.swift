@@ -9,6 +9,7 @@ import UniformTypeIdentifiers
 struct TextRecognitionView: View {
     @Bindable var model: TextRecognitionModel
     @State private var isDropTargeted = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Group {
@@ -87,7 +88,7 @@ struct TextRecognitionView: View {
                 }
                 .labelStyle(.iconOnly)
             }
-            .help(Text("Paste an image from the clipboard to recognize its text", bundle: .module))
+            .help(Text("Paste an image from the clipboard to recognize its text (⌘V)", bundle: .module))
         }
         let panes = model.panes
         if !panes.isEmpty {
@@ -219,6 +220,7 @@ struct TextRecognitionView: View {
             model.copied ? Text("Copied", bundle: .module) : Text("Copy", bundle: .module)
         } icon: {
             Image(systemName: model.copied ? "checkmark" : "doc.on.doc")
+                .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
         }
         .labelStyle(.titleAndIcon)
     }

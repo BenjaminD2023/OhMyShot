@@ -72,6 +72,10 @@ public struct HistoryItem: Codable, Identifiable, Equatable, Sendable {
     public var output: ScreenshotOutput?
     /// Optional custom capture shortcut clipboard format preserved alongside `output`.
     public var clipboardFormat: ClipboardFormat?
+    /// The area of the screen a capture of an area took, with its display: what Capture Previous Area takes again once
+    /// the capture is restored from Capture History. Nil for windows, whole displays, recordings, pictures brought in,
+    /// and captures from before it was kept.
+    public let area: RememberedArea?
 
     /// Whether the capture is in Favorites.
     public var isFavorite: Bool { favorite == true }
@@ -90,7 +94,8 @@ public struct HistoryItem: Codable, Identifiable, Equatable, Sendable {
         isTemplateNamed: Bool? = nil,
         favorite: Bool? = nil,
         output: ScreenshotOutput? = nil,
-        clipboardFormat: ClipboardFormat? = nil
+        clipboardFormat: ClipboardFormat? = nil,
+        area: RememberedArea? = nil
     ) {
         self.id = id
         self.kind = kind
@@ -106,6 +111,7 @@ public struct HistoryItem: Codable, Identifiable, Equatable, Sendable {
         self.favorite = favorite
         self.output = output
         self.clipboardFormat = clipboardFormat
+        self.area = area
     }
 
     /// The record added to Favorites, or taken out of them.
@@ -113,7 +119,7 @@ public struct HistoryItem: Codable, Identifiable, Equatable, Sendable {
         HistoryItem(
             id: id, kind: kind, createdAt: createdAt, pixelWidth: pixelWidth, pixelHeight: pixelHeight, appName: appName, fileName: fileName,
             duration: duration, pixelsPerPoint: pixelsPerPoint, windowTitle: windowTitle, isTemplateNamed: isTemplateNamed,
-            favorite: favorite ? true : nil, output: output, clipboardFormat: clipboardFormat
+            favorite: favorite ? true : nil, output: output, clipboardFormat: clipboardFormat, area: area
         )
     }
 
@@ -122,7 +128,7 @@ public struct HistoryItem: Codable, Identifiable, Equatable, Sendable {
         HistoryItem(
             id: id, kind: kind, createdAt: createdAt, pixelWidth: pixelWidth, pixelHeight: pixelHeight, appName: appName, fileName: fileName,
             duration: duration, pixelsPerPoint: pixelsPerPoint, windowTitle: windowTitle, isTemplateNamed: isTemplateNamed,
-            favorite: favorite, output: output, clipboardFormat: clipboardFormat
+            favorite: favorite, output: output, clipboardFormat: clipboardFormat, area: area
         )
     }
 }
@@ -335,7 +341,8 @@ public final class HistoryStore: Sendable {
             windowTitle: item.windowTitle, isTemplateNamed: item.isTemplateNamed,
             favorite: current.map(\.favorite) ?? item.favorite,
             output: current?.output ?? item.output,
-            clipboardFormat: current?.clipboardFormat ?? item.clipboardFormat
+            clipboardFormat: current?.clipboardFormat ?? item.clipboardFormat,
+            area: item.area
         )
         if updated != item { try writeRecord(updated) }
         return updated
@@ -478,11 +485,13 @@ public final class HistoryStore: Sendable {
         pixelsPerPoint: Double? = nil,
         windowTitle: String? = nil,
         isTemplateNamed: Bool? = nil,
+        area: RememberedArea? = nil,
         date: Date = .now
     ) throws -> HistoryItem {
         try add(
             name: name, fileExtension: fileExtension, kind: kind, pixelWidth: pixelWidth, pixelHeight: pixelHeight,
-            appName: appName, duration: duration, pixelsPerPoint: pixelsPerPoint, windowTitle: windowTitle, isTemplateNamed: isTemplateNamed, date: date
+            appName: appName, duration: duration, pixelsPerPoint: pixelsPerPoint, windowTitle: windowTitle, isTemplateNamed: isTemplateNamed,
+            area: area, date: date
         ) { try data.write(to: $0, options: .atomic) }
     }
 
@@ -493,7 +502,7 @@ public final class HistoryStore: Sendable {
     private func add(
         name: String, fileExtension: String, kind: HistoryItem.Kind, pixelWidth: Int, pixelHeight: Int, appName: String?,
         duration: TimeInterval?, pixelsPerPoint: Double? = nil, windowTitle: String? = nil, isTemplateNamed: Bool? = nil,
-        date: Date, writeFile: (URL) throws -> Void, undoWrite: (URL) throws -> Void = { try FileManager.default.removeItem(at: $0) }
+        area: RememberedArea? = nil, date: Date, writeFile: (URL) throws -> Void, undoWrite: (URL) throws -> Void = { try FileManager.default.removeItem(at: $0) }
     ) throws -> HistoryItem {
         beginWrite()
         defer { endWrite() }
@@ -516,7 +525,8 @@ public final class HistoryStore: Sendable {
             }
             let item = HistoryItem(
                 kind: kind, createdAt: date, pixelWidth: pixelWidth, pixelHeight: pixelHeight, appName: appName, fileName: fileName,
-                duration: duration, pixelsPerPoint: pixelsPerPoint, windowTitle: windowTitle, isTemplateNamed: isTemplateNamed
+                duration: duration, pixelsPerPoint: pixelsPerPoint, windowTitle: windowTitle, isTemplateNamed: isTemplateNamed,
+                area: area
             )
             do {
                 try writeFile(url)
@@ -656,7 +666,8 @@ public final class HistoryStore: Sendable {
     }
 
     /// Moves the capture to the Trash, where it can still be recovered, and forgets it. A Studio recording's
-    /// `.studio` project bundle is moved to the Trash beside it rather than deleted permanently.
+    /// `.studio` project bundle is moved to the Trash beside it rather than deleted permanently. `trash` takes each
+    /// file away: the app erases them instead while Settings › General › Deleting says so.
     public func moveToTrash(
         _ item: HistoryItem, trash: (URL) throws -> Void = { try FileManager.default.trashItem(at: $0, resultingItemURL: nil) }
     ) throws {

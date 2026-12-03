@@ -347,7 +347,9 @@ final class RecordingCoordinator {
             let studio = plan.choices.output == .studio
             await hideDesktopForStartup()
             let shown = Set([keys?.windowID, rings?.windowID, studio ? nil : camera.windowID].compactMap(\.self))
-            let source = try await capturer.recordingSource(for: plan.target, on: plan.display, including: shown)
+            let source = try await capturer.recordingSource(
+                for: plan.target, on: plan.display, including: shown, hiding: settings.recordingHiddenChrome
+            )
             let format = RecordingFormat.choose(
                 width: source.pixelWidth, height: source.pixelHeight,
                 framesPerSecond: settings.recordingFramesPerSecond, prefersHEVC: settings.recordingPrefersHEVC
@@ -537,7 +539,9 @@ final class RecordingCoordinator {
             },
             refresh: { [weak self, weak recorder] isCurrent in
                 guard let self, let recorder, isCurrent() else { throw CancellationError() }
-                let source = try await capturer.recordingSource(for: plan.target, on: plan.display)
+                let source = try await capturer.recordingSource(
+                    for: plan.target, on: plan.display, hiding: settings.recordingHiddenChrome
+                )
                 guard isCurrent() else { throw CancellationError() }
                 try await recorder.updateWindowCapture(
                     filter: source.filter, sourceRect: source.sourceRect,
@@ -580,7 +584,9 @@ final class RecordingCoordinator {
         let studio = session.plan.choices.output == .studio
         let shown: Set<CGWindowID> = studio ? [] : Set([keystrokes?.windowID, clickRings?.windowID, camera.windowID].compactMap(\.self))
         do {
-            let source = try await capturer.recordingSource(for: session.plan.target, on: session.plan.display, including: shown)
+            let source = try await capturer.recordingSource(
+                for: session.plan.target, on: session.plan.display, including: shown, hiding: settings.recordingHiddenChrome
+            )
             try await session.recorder.updateFilter(source.filter)
             Log.capture.notice("Recording takes in the windows shown since it began")
         } catch {

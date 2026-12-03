@@ -65,6 +65,27 @@ extension DebugHooks {
             }
         case "history-restore-latest":
             restoreLatestFromHistory()
+        case "history-area-check":
+            // The drawn page kept as a capture of an area, another area taken after it, then the page restored from
+            // Capture History: logs the area the record keeps and what Capture Previous Area takes before and after
+            // (numbers only), then deletes the page again. The screen is never read.
+            guard let image = DebugPanelDemo.image(), let display = displays.layout.primary else { return true }
+            let kept = CGRect(x: display.frame.minX + 120, y: display.frame.minY + 140, width: 400, height: 260)
+            let later = CGRect(x: display.frame.minX + 10, y: display.frame.minY + 10, width: 50, height: 50)
+            Task { [self] in
+                guard let entry = await captures.deliverDemo(image, displayID: display.id, area: kept) else {
+                    return Log.app.notice("debug.history-area-check failed to keep the page")
+                }
+                captures.noteLastArea(later)
+                let before = captures.previousArea.map(NSStringFromRect) ?? "none"
+                // Restore reads the record back from disk, so "after" shows what was written.
+                let record = entry.area.map { NSStringFromRect($0.area) } ?? "none"
+                restoreLatestFromHistory()
+                try? await Task.sleep(for: .milliseconds(500))
+                let after = captures.previousArea.map(NSStringFromRect) ?? "none"
+                Log.app.notice("debug.history-area-check kept=\(NSStringFromRect(kept), privacy: .public) record=\(record, privacy: .public) before=\(before, privacy: .public) after=\(after, privacy: .public)")
+                deleteLatestFromHistory()
+            }
         case "retention":
             // value=never|oneDay|threeDays|oneWeek|oneMonth
             let value = Self.parameter("value", in: url)
@@ -113,6 +134,66 @@ extension DebugHooks {
             // The drawn page delivered as a capture: into the history and a card, never the clipboard.
             if let image = DebugPanelDemo.image(), let display = displays.layout.primary {
                 Task { await captures.deliverDemo(image, displayID: display.id) }
+            }
+        case "qa-fill":
+            // count= numbered drawn captures (8 unless given) as Quick Access cards, a minute apart, every third a
+            // recording: enough to fill the column and fold the rest. Cards only: never the history or the clipboard.
+            fillQuickAccess(count: Self.parameter("count", in: url).flatMap(Int.init) ?? 8)
+        case "qa-gesture":
+            // act=resize&dx=N drags a card's inner edge N points outward; act=move&dx=&dy= Option-drags the stack;
+            // act=state logs alone. Each logs the panel, the cards' widths, and what Settings now keep, numbers only.
+            let dx = Self.parameter("dx", in: url).flatMap(Double.init) ?? 0
+            let dy = Self.parameter("dy", in: url).flatMap(Double.init) ?? 0
+            switch Self.parameter("act", in: url) {
+            case "resize": quickAccess.debugResize(by: dx)
+            case "move": quickAccess.debugMove(by: CGSize(width: dx, height: dy))
+            default: break
+            }
+            Task { [self] in
+                // Settings reach the cards through an observation, a turn or two later.
+                try? await Task.sleep(for: .milliseconds(400))
+                let panel = quickAccess.debugPanel.map { NSStringFromRect($0.frame) } ?? "none"
+                let visible = quickAccess.debugPanel?.screen.map { NSStringFromRect($0.visibleFrame) } ?? "none"
+                let preferences = settings.quickAccessPreferences
+                Log.app.notice("debug.qa-gesture panel=\(panel, privacy: .public) visible=\(visible, privacy: .public) size=\(preferences.size.rawValue, privacy: .public) corner=\(preferences.corner.rawValue, privacy: .public) offset=\(Int(preferences.offset.width), privacy: .public),\(Int(preferences.offset.height), privacy: .public)")
+            }
+        case "qa-overflow":
+            // act=open (as hovering the count does), close, or choose&index= (0 is the newest folded capture).
+            switch Self.parameter("act", in: url) {
+            case "close": quickAccess.debugCloseOverflowPicker()
+            case "tracking":
+                // How the list, opened, follows the pointer: whether its rows light up while another app is in front.
+                quickAccess.debugOpenOverflowPicker()
+                Task {
+                    try? await Task.sleep(for: .milliseconds(500))
+                    let lines = quickAccess.debugOverflowPickerTracking
+                    Log.app.notice("debug.qa-overflow tracking \(lines.count, privacy: .public) area(s): \(lines.joined(separator: " | "), privacy: .public)")
+                }
+            case "choose":
+                let index = Self.parameter("index", in: url).flatMap(Int.init) ?? 0
+                Log.app.notice("debug.qa-overflow chose=\(self.quickAccess.debugChooseOverflow(at: index), privacy: .public)")
+            default: quickAccess.debugOpenOverflowPicker()
+            }
+        case "qa-screen":
+            // Our windows around the cards as they stand on screen (the panel and anything over or beside it), without
+            // the rest of the screen, into <name>.png. frames=N takes N in a row as fast as they come, <name>-00.png
+            // on, with act= (fill1, open, or choose&index=) done after the first: the motion it starts.
+            // backdrop=1 (one frame only) keeps the desktop picture behind them, so the list's glass shows as it would.
+            let name = Self.parameter("name", in: url) ?? "qa-screen"
+            let frames = max(1, Self.parameter("frames", in: url).flatMap(Int.init) ?? 1)
+            let backdrop = Self.hasParameter("backdrop", in: url)
+            let act = Self.parameter("act", in: url)
+            let index = Self.parameter("index", in: url).flatMap(Int.init) ?? 0
+            Task {
+                await captureCardsOnScreen(name: name, frames: frames, backdrop: backdrop) { [self] in
+                    switch act {
+                    case "fill1": fillQuickAccess(count: 1, from: quickAccess.itemIDs.count)
+                    case "open": quickAccess.debugOpenOverflowPicker()
+                    case "close": quickAccess.debugCloseOverflowPicker()
+                    case "choose": _ = quickAccess.debugChooseOverflow(at: index)
+                    default: break
+                    }
+                }
             }
         case "history-print":
             // The selected screenshot printed as File › Print… prints it, the panel a sheet on the window.
@@ -214,6 +295,88 @@ extension DebugHooks {
             }
         }
         Log.app.notice("debug.history-click \(times, privacy: .public) at \(Int(point.x), privacy: .public),\(Int(point.y), privacy: .public)")
+    }
+
+    /// `count` numbered pictures as Quick Access cards, a minute apart and numbered on from `first`, every third a
+    /// recording.
+    private func fillQuickAccess(count: Int, from first: Int = 0) {
+        let folder = AppFolders.caches.appending(path: "debug-qa-fill", directoryHint: .isDirectory)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let display = displays.layout.primary?.id ?? 0
+        for offset in 0..<max(count, 0) {
+            let number = first + offset + 1
+            let isRecording = number % 3 == 0
+            let image = NSImage(size: NSSize(width: 720, height: 450), flipped: false) { rect in
+                NSColor(hue: CGFloat(number % 8) / 8, saturation: 0.32, brightness: 0.96, alpha: 1).setFill()
+                rect.fill()
+                ("\(number)" as NSString).draw(at: NSPoint(x: 48, y: 40), withAttributes: [
+                    .font: NSFont.systemFont(ofSize: 300, weight: .bold), .foregroundColor: NSColor(white: 0, alpha: 0.72),
+                ])
+                return true
+            }
+            guard let picture = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { continue }
+            let file = folder.appending(path: "capture-\(number).\(isRecording ? "mp4" : "png")")
+            if !isRecording, let destination = CGImageDestinationCreateWithURL(file as CFURL, UTType.png.identifier as CFString, 1, nil) {
+                CGImageDestinationAddImage(destination, picture, nil)
+                CGImageDestinationFinalize(destination)
+            }
+            quickAccess.add(QuickAccessItem(
+                id: UUID(), kind: isRecording ? .recording : .screenshot, fileURL: file, thumbnail: picture,
+                pixelWidth: 1440, pixelHeight: 900, displayID: display,
+                createdAt: .now.addingTimeInterval(Double(number - first - count) * 60), duration: isRecording ? 12 : nil
+            ))
+        }
+    }
+
+    /// Our on-screen windows around the cards, drawn as they stand without the rest of the screen: the panel and 320 pt
+    /// on either side of it, where the list of folded captures opens.
+    private func captureCardsOnScreen(name: String, frames: Int, backdrop: Bool, after first: @escaping @MainActor () -> Void) async {
+        do {
+            let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+            let pid = ProcessInfo.processInfo.processIdentifier
+            guard let panel = quickAccess.debugPanel,
+                  let cards = content.windows.first(where: { $0.windowID == CGWindowID(panel.windowNumber) }),
+                  let app = cards.owningApplication,
+                  let display = content.displays.first(where: { $0.frame.contains(CGPoint(x: cards.frame.midX, y: cards.frame.midY)) })
+            else { return Log.app.notice("debug.qa-screen no cards") }
+            // Every window of the app, including one that opens during the motion, but the menu bar's status item.
+            let statusItems = content.windows.filter { $0.owningApplication?.processID == pid && $0.frame.height <= 40 }
+            var filter = SCContentFilter(display: display, including: [app], exceptingWindows: statusItems)
+            let area = cards.frame.insetBy(dx: -320, dy: -40).intersection(display.frame)
+            let scale = CGFloat(filter.pointPixelScale)
+            let configuration = SCScreenshotConfiguration()
+            configuration.dynamicRange = .sdr
+            configuration.showsCursor = false
+            configuration.sourceRect = area.offsetBy(dx: -display.frame.minX, dy: -display.frame.minY)
+            configuration.width = Int((area.width * scale).rounded())
+            configuration.height = Int((area.height * scale).rounded())
+            try FileManager.default.createDirectory(at: Self.snapshotDirectory, withIntermediateDirectories: true)
+            if frames == 1 {
+                first()
+                try? await Task.sleep(for: .milliseconds(450))
+                if backdrop {
+                    let windows = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true).windows
+                    // Whatever draws the desktop: the system's wallpaper, or an app that puts its own there.
+                    let desktop = windows.filter {
+                        $0.windowLayer < 0 && $0.frame.width >= display.frame.width * 0.9 && $0.frame.intersects(display.frame)
+                    }
+                    let ours = windows.filter { $0.owningApplication?.processID == pid && $0.frame.height > 40 && $0.frame.intersects(display.frame) }
+                    filter = SCContentFilter(display: display, including: desktop + ours)
+                }
+            }
+            let start = ContinuousClock.now
+            for frame in 0..<frames {
+                let output = try await SCScreenshotManager.captureScreenshot(contentFilter: filter, configuration: configuration)
+                let time = ContinuousClock.now - start
+                if frames > 1, frame == 0 { first() }
+                guard let image = output.sdrImage else { continue }
+                let file = Self.snapshotDirectory.appending(path: frames == 1 ? "\(name).png" : String(format: "%@-%02d.png", name, frame))
+                try await ImageExporter.write(image, to: file, format: .png)
+                Log.app.notice("debug.qa-screen \(file.lastPathComponent, privacy: .public) at \(time.components.seconds * 1000 + time.components.attoseconds / 1_000_000_000_000_000, privacy: .public) ms")
+            }
+        } catch {
+            Log.app.error("debug.qa-screen failed: \(error.localizedDescription, privacy: .public)")
+        }
     }
 
     private static func menuItem(withKeyEquivalent characters: String, in menu: NSMenu) -> NSMenuItem? {

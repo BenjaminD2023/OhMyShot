@@ -321,6 +321,41 @@ struct OCRPanelFormulaTests {
         #expect(pasteboard.string(forType: .string) == "Region,Q1\r\nNorth,\"1,240 \"\"net\"\"\"")
     }
 
+    @Test func anEditedTableSaysSoAndRevertBringsBackWhatWasRead() async throws {
+        let model = Self.model()
+        let table = OCRTable(rows: [["Region", "Q1"], ["North", "100"]])
+        let line = Self.line
+        let analyze: @Sendable (CGImage) async throws -> TextAnalysis = { _ in
+            TextAnalysis(result: OCRResult(lines: [line], text: line.text, duration: .zero), tables: [table], codes: [])
+        }
+        model.load(image: Self.image(), scale: 2, analyze: analyze)
+        await Self.settle { model.phase == .ready && !model.tables.isEmpty }
+        #expect(!model.shownTableIsEdited)
+
+        let undo = UndoManager()
+        undo.groupsByEvent = false
+        undo.beginUndoGrouping()
+        model.updateTableCell(source: .device, tableIndex: nil, row: 1, column: 1, value: "120", undoManager: undo)
+        undo.endUndoGrouping()
+        #expect(model.shownTableIsEdited)
+
+        // Undo puts the cell back, so nothing is left to revert.
+        undo.undo()
+        #expect(model.currentTable?.rows == table.rows && !model.shownTableIsEdited)
+
+        model.updateTableCell(row: 0, column: 0, value: "Area")
+        model.updateTableCell(row: 1, column: 1, value: "120")
+        #expect(model.shownTableIsEdited)
+        undo.beginUndoGrouping()
+        model.revertTables(undoManager: undo)
+        undo.endUndoGrouping()
+        #expect(model.currentTable?.rows == table.rows && !model.shownTableIsEdited)
+
+        // Revert is one step to undo.
+        undo.undo()
+        #expect(model.currentTable?.rows == [["Area", "Q1"], ["North", "120"]] && model.shownTableIsEdited)
+    }
+
     @Test func imageRotationAndAreaCropReAnalyzeAndRestoreFullImage() async {
         let model = Self.model()
         let analyze: @Sendable (CGImage) async throws -> TextAnalysis = { img in

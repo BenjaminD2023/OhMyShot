@@ -52,6 +52,25 @@ public final class ShareableContentCache {
         return own
     }
 
+    /// The Dock, for a capture that leaves it out, and the windows of its to keep: any it draws beneath the desktop's
+    /// icons (the wallpaper, where the Dock draws it), so only the Dock itself goes. Nil when the Dock isn't listed.
+    public func dock() async throws -> (application: SCRunningApplication, kept: [SCWindow])? {
+        let content = try await current()
+        guard let dock = content.applications.first(where: { $0.bundleIdentifier == Self.dockBundleID }) else { return nil }
+        let kept = content.windows.filter {
+            $0.owningApplication?.processID == dock.processID && Self.dockKeeps(layer: $0.windowLayer)
+        }
+        return (dock, kept)
+    }
+
+    static let dockBundleID = "com.apple.dock"
+
+    /// Whether a window of the Dock's at `layer` stays in a capture that leaves the Dock out: what it draws beneath the
+    /// desktop's icons does.
+    nonisolated static func dockKeeps(layer: Int) -> Bool {
+        layer < Int(CGWindowLevelForKey(.desktopIconWindow))
+    }
+
     /// The windows among `ids`, fetching once more when one is missing: a pin opened since the last fetch.
     public func windows(withIDs ids: Set<CGWindowID>) async throws -> [SCWindow] {
         let found = try await current().windows.filter { ids.contains($0.windowID) }

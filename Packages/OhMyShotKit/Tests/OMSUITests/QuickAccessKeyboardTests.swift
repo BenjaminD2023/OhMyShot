@@ -139,7 +139,7 @@ extension QuickAccessWindowTests.QuickAccessKeyboardTests {
         #expect(CaptureCardView.preferredHeight(for: standard, size: .small) == 135)
         #expect(CaptureCardView.preferredHeight(for: standard, size: .large) == 195)
         let strip = try item(width: 3000, height: 100)
-        for size in QuickAccessSize.allCases {
+        for size in QuickAccessSize.presets {
             #expect(CaptureCardView.preferredHeight(for: strip, size: size) == QuickAccessSize.shortest)
         }
     }

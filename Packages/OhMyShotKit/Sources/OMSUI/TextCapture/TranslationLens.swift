@@ -104,7 +104,7 @@ public final class TranslationLens {
             panel.animator().alphaValue = 1
         }
         if needsDownload {
-            VoiceOver.announce(String(localized: "Translated, \(summary). Some languages need a download; Return opens the panel. Escape closes it.", bundle: .module))
+            VoiceOver.announce(String(localized: "Translated, \(summary). Some languages need a download; Return opens the text in a window. Escape closes it.", bundle: .module))
         } else {
             VoiceOver.announce(shortened
                 ? String(localized: "Translated, \(summary). Some lines are shortened; Return opens them all. Escape closes it.", bundle: .module)
@@ -147,7 +147,7 @@ public final class TranslationLens {
 
     static func badgeText(shortened: Bool, needsDownload: Bool) -> String? {
         if needsDownload {
-            return String(localized: "Language pack needed · Return for panel", bundle: .module)
+            return String(localized: "Languages to download · Return opens a window", bundle: .module)
         }
         if shortened {
             return String(localized: "Some lines shortened · Return for full text", bundle: .module)
@@ -368,7 +368,7 @@ private final class LensView: NSView {
     private var languageButton: LensLanguageButton?
     private let copyButton = CardButton(style: .round, title: String(localized: "Copy Translation", bundle: .module), symbolName: "doc.on.doc")
     private let pinButton = CardButton(style: .round, title: String(localized: "Keep Open", bundle: .module), symbolName: "pin")
-    private let panelButton = CardButton(style: .round, title: String(localized: "Open in Panel", bundle: .module), symbolName: "macwindow")
+    private let panelButton = CardButton(style: .round, title: String(localized: "Open in Window", bundle: .module), symbolName: "macwindow")
     private let closeButton = CardButton(style: .round, title: String(localized: "Close", bundle: .module), symbolName: "xmark")
     private var badgeView: LensBadgeView?
     private var tracking: NSTrackingArea?
@@ -378,10 +378,9 @@ private final class LensView: NSView {
     private var isPinned = false {
         didSet {
             guard isPinned != oldValue else { return }
+            // Its name stays: the filled pin, and the value VoiceOver hears, say that it is on.
             pinButton.symbolName = isPinned ? "pin.fill" : "pin"
-            pinButton.title = isPinned
-                ? String(localized: "Unpin", bundle: .module)
-                : String(localized: "Keep Open", bundle: .module)
+            pinButton.setAccessibilityValue(NSNumber(value: isPinned))
             onTogglePinned?(isPinned)
         }
     }
@@ -405,10 +404,9 @@ private final class LensView: NSView {
         self.availableTargetLanguages = availableTargetLanguages
         self.isPinned = initiallyPinned
         super.init(frame: CGRect(origin: .zero, size: layout.window.size))
-        if initiallyPinned {
-            pinButton.symbolName = "pin.fill"
-            pinButton.title = String(localized: "Unpin", bundle: .module)
-        }
+        pinButton.setAccessibilityRole(.checkBox)
+        pinButton.setAccessibilityValue(NSNumber(value: initiallyPinned))
+        if initiallyPinned { pinButton.symbolName = "pin.fill" }
         wantsLayer = true
         imageLayer.frame = layout.lens
         imageLayer.contents = image
@@ -473,7 +471,7 @@ private final class LensView: NSView {
             NSAccessibilityCustomAction(name: String(localized: "Copy Translated Image", bundle: .module)) { [weak self] in self?.onCopyImage?(); return true },
             NSAccessibilityCustomAction(name: String(localized: "Save Translated Image…", bundle: .module)) { [weak self] in self?.onSaveImage?(); return true },
             NSAccessibilityCustomAction(name: String(localized: "Keep Open", bundle: .module)) { [weak self] in self?.isPinned.toggle(); return true },
-            NSAccessibilityCustomAction(name: String(localized: "Open in Panel", bundle: .module)) { [weak self] in self?.onOpenInPanel?(); return true },
+            NSAccessibilityCustomAction(name: String(localized: "Open in Window", bundle: .module)) { [weak self] in self?.onOpenInPanel?(); return true },
             NSAccessibilityCustomAction(name: String(localized: "Close", bundle: .module)) { [weak self] in self?.onClose?(); return true },
         ]
         if canPinImage {
@@ -698,7 +696,7 @@ private final class LensView: NSView {
         let original = menu.addItem(withTitle: String(localized: "Show Original", bundle: .module), action: #selector(toggleOriginal), keyEquivalent: "")
         original.target = self
         original.state = showsOriginal ? .on : .off
-        menu.addItem(withTitle: String(localized: "Open in Panel", bundle: .module), action: #selector(panelClicked), keyEquivalent: "\r").target = self
+        menu.addItem(withTitle: String(localized: "Open in Window", bundle: .module), action: #selector(panelClicked), keyEquivalent: "\r").target = self
         menu.addItem(.separator())
         menu.addItem(withTitle: String(localized: "Close", bundle: .module), action: #selector(closeClicked), keyEquivalent: "\u{1b}").target = self
         return menu

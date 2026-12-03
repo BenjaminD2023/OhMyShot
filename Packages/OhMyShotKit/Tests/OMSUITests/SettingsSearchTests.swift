@@ -204,3 +204,19 @@ struct SettingsSearchTests {
         #expect(SettingsTab.general.row(matching: "Updates", hiding: hidden) == nil)
     }
 }
+
+/// Where the rows added for the save folder, deleting, and hiding the menu bar and Dock land.
+@MainActor
+struct SettingsSearchNewRowsTests {
+    @Test func theSaveFolderIsInGeneral() {
+        #expect(SettingsTab.general.row(matching: "save to") == "Save to")
+        #expect(SettingsTab.screenshots.row(matching: "save to") == nil)
+    }
+
+    @Test func deletingAndHidingAreFound() {
+        #expect(SettingsTab.general.row(matching: "permanently") == "Deleting")
+        #expect(SettingsTab.screenshots.row(matching: "dock") == "Hide")
+        #expect(SettingsTab.recording.row(matching: "dock") == "Hide")
+        #expect(SettingsTab.capture.row(matching: "remembers area or window") == "Selecting")
+    }
+}

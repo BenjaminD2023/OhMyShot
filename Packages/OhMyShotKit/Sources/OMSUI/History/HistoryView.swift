@@ -78,8 +78,8 @@ struct HistoryView: View {
                 : String(localized: "\(count) captures found", bundle: .module)).post()
         }
         .quickLookPreview($model.previewURL, in: model.visiblePreviewURLs)
-        .confirmingTrash($model.trashRequest) { items in model.moveToTrash(items) }
-        .alert(Text("Couldn’t Move to Trash", bundle: .module), isPresented: Binding(
+        .confirmingTrash($model.trashRequest, immediately: model.deletion.immediately) { items in model.moveToTrash(items) }
+        .alert(Text(verbatim: model.deletion.failed), isPresented: Binding(
             get: { model.trashFailure != nil }, set: { if !$0 { model.trashFailure = nil } }
         )) {} message: {
             Text(verbatim: model.trashFailure ?? "")
@@ -153,15 +153,18 @@ struct HistoryView: View {
             .onKeyPress(phases: .down) { press in
                 handle(press) ? .handled : .ignored
             }
-            // ⌘C, ⌘S, ⇧⌘S, ⌘O, ⌘⌫ and ⌘A arrive from the main menu as commands; with nothing selected they are disabled.
+            // ⌘C, ⌘S, ⇧⌘S, ⌘O, ⌘P, ⇧⌘P, ⌘⌫ and ⌘A arrive from the main menu as commands; with nothing selected they are disabled.
             .onCommand(#selector(NSText.copy(_:)), perform: selectionCommand { model.copy($0) })
             .onCommand(#selector(NSDocument.save(_:)), perform: selectionCommand { $0.forEach(model.actions.save) })
             .onCommand(Selector(("saveScreenshotAs:")), perform: model.selectedItems.count == 1 ? { model.focusedItem.map(model.actions.saveAs) } : nil)
-            // ⌘O does what a double-click does: the editor, a recording's window, a GIF's player.
+            // ⌘O opens in the default app, as on a Quick Access card; File › Open in Editor does what ⌘E does (below).
+            .onCommand(Selector(("openCapture:")), perform: selectionCommand { $0.forEach(model.actions.open) })
             .onCommand(Selector(("openInEditor:")), perform: selectionCommand { $0.forEach(model.actions.annotate) })
-            // ⌘P prints one selected screenshot; a recording has nothing to print.
+            // ⌘P prints one selected screenshot, and ⇧⌘P pins it; a recording has nothing to print or pin.
             .onCommand(Selector(("printCapture:")), perform: model.selectedItems.count == 1 && model.focusedItem?.kind == .screenshot
                 ? { model.focusedItem.map(model.print) } : nil)
+            .onCommand(Selector(("pinToScreen:")), perform: model.selectedItems.count == 1 && model.focusedItem?.kind == .screenshot
+                ? { model.focusedItem.map(model.actions.pin) } : nil)
             // Combine into Collage wants two screenshots or more, Export as PDF one or more; neither takes a recording.
             .onCommand(Selector(("combineIntoCollage:")), perform: model.collageItems(from: nil).isEmpty ? nil : { model.actions.combine(model.collageItems(from: nil)) })
             .onCommand(Selector(("exportPDF:")), perform: model.pdfItems(from: nil).isEmpty ? nil : { model.actions.exportPDF(model.pdfItems(from: nil), model.window) })
@@ -172,6 +175,17 @@ struct HistoryView: View {
                 withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) { proxy.scrollTo(focus) }
             }
             .onAppear { gridFocused = true }
+            // ⌘E does what a double-click does, with a card's key and a pin's: the editor, a recording's window, a
+            // GIF's player. Taken here, ahead of the main menu, where ⌘E is Find's; left to the search field while
+            // it is typed in.
+            .background {
+                Button { model.selectedItems.forEach(model.actions.annotate) } label: { EmptyView() }
+                    .keyboardShortcut("e", modifiers: .command)
+                    .disabled(model.selectedItems.isEmpty || searchFocused)
+                    .opacity(0)
+                    .frame(width: 0, height: 0)
+                    .accessibilityHidden(true)
+            }
         }
     }
 
@@ -302,14 +316,22 @@ struct HistoryView: View {
                 model.trashShown()
             } label: {
                 Label {
-                    model.showsEverything ? Text("Move All to Trash", bundle: .module) : Text("Move Shown to Trash", bundle: .module)
+                    if model.deletion.immediately {
+                        model.showsEverything ? Text("Delete All", bundle: .module) : Text("Delete Shown", bundle: .module)
+                    } else {
+                        model.showsEverything ? Text("Move All to Trash", bundle: .module) : Text("Move Shown to Trash", bundle: .module)
+                    }
                 } icon: {
-                    Image(systemName: "trash")
+                    Image(systemName: model.deletion.symbol)
                 }
             }
-            .help(model.showsEverything
-                ? Text("Move all captures in the history to the Trash", bundle: .module)
-                : Text("Move the captures shown to the Trash", bundle: .module))
+            .help(model.deletion.immediately
+                ? (model.showsEverything
+                    ? Text("Delete all captures in the history", bundle: .module)
+                    : Text("Delete the captures shown", bundle: .module))
+                : (model.showsEverything
+                    ? Text("Move all captures in the history to the Trash", bundle: .module)
+                    : Text("Move the captures shown to the Trash", bundle: .module)))
             .disabled(model.visibleItems.isEmpty)
         }
     }
@@ -545,16 +567,23 @@ struct HistoryView: View {
 
     private var undoTrashToast: some View {
         let count = model.pendingTrashes.count
+        let deletion = model.deletion
         return HStack(spacing: 10) {
-            Image(systemName: "trash")
+            Image(systemName: deletion.symbol)
                 .foregroundStyle(.secondary)
                 .accessibilityHidden(true)
             if count > 1 {
-                Text("Moved \(count) Captures to Trash", bundle: .module)
-                    .font(.callout.weight(.medium))
-                    .monospacedDigit()
+                Group {
+                    if deletion.immediately {
+                        Text("Deleted \(count) Captures", bundle: .module)
+                    } else {
+                        Text("Moved \(count) Captures to Trash", bundle: .module)
+                    }
+                }
+                .font(.callout.weight(.medium))
+                .monospacedDigit()
             } else {
-                Text("Moved to Trash", bundle: .module)
+                Text(verbatim: deletion.done)
                     .font(.callout.weight(.medium))
             }
             Button {
@@ -614,11 +643,13 @@ struct HistoryView: View {
                 .frame(height: 16)
                 .padding(.horizontal, 2)
 
-            SelectionBarButton(symbol: "trash", tint: .red) {
+            SelectionBarButton(symbol: model.deletion.symbol, tint: .red) {
                 model.trashSelection()
             }
-            .help(Text("Move Selected to Trash", bundle: .module))
-            .accessibilityLabel(Text("Move \(selected.count) to Trash", bundle: .module))
+            .help(model.deletion.immediately ? Text("Delete Selected", bundle: .module) : Text("Move Selected to Trash", bundle: .module))
+            .accessibilityLabel(model.deletion.immediately
+                ? Text("Delete \(selected.count)", bundle: .module)
+                : Text("Move \(selected.count) to Trash", bundle: .module))
 
             SelectionBarButton(symbol: "xmark.circle.fill", tint: .secondary) {
                 model.clearSelection()

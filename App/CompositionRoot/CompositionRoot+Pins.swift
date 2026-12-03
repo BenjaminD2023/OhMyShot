@@ -96,7 +96,7 @@ extension CompositionRoot {
     }
 
     /// Pins what the clipboard holds: a picture first, then a color (a color, or text that is exactly a
-    /// color's value), then text. Beeps when there is nothing to pin.
+    /// color's value), then text. Says so by the pointer when there is nothing to pin.
     func pinClipboard() {
         let pasteboard = NSPasteboard.general
         let scale = displays.layout.displayUnderPointer?.pixelsPerPoint ?? 2
@@ -104,20 +104,24 @@ extension CompositionRoot {
         case .file(let url):
             return pin(fileAt: url, fallbackScale: scale)
         case .data(let data):
-            guard let loaded = ImageLoader.load(data: data, fallbackScale: scale) else { return NSSound.beep() }
+            guard let loaded = ImageLoader.load(data: data, fallbackScale: scale) else {
+                return failureNotice.show(String(localized: "Couldn’t read the picture on the clipboard."), near: NSEvent.mouseLocation)
+            }
             pins.pin(loaded.image, scale: loaded.scale, origin: .clipboard)
             return
         case nil:
             break
         }
         // A copied file that is not a picture brings its name along as text: that is not what was meant.
-        if pasteboard.types?.contains(.fileURL) == true { return NSSound.beep() }
+        if pasteboard.types?.contains(.fileURL) == true {
+            return failureNotice.show(String(localized: "The copied file isn’t a picture, so it can’t be pinned."), near: NSEvent.mouseLocation)
+        }
         if let color = NSColor(from: pasteboard).flatMap({ PinColor($0.cgColor) }) {
             pins.pin(color: color)
         } else if let text = pasteboard.string(forType: .string), !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             if let color = PinColor.parse(text) { pins.pin(color: color) } else { pins.pin(text: text) }
         } else {
-            NSSound.beep()
+            failureNotice.show(String(localized: "Nothing on the clipboard to pin."), near: NSEvent.mouseLocation)
         }
     }
 
@@ -128,7 +132,7 @@ extension CompositionRoot {
         Task {
             guard let loaded = await Self.loadImage(url, fallbackScale: fallbackScale) else {
                 Log.capture.error("Could not read \(url.lastPathComponent, privacy: .private) to pin it")
-                return NSSound.beep()
+                return failureNotice.show(String(localized: "Couldn’t read the picture to pin it."), near: NSEvent.mouseLocation)
             }
             pins.pin(loaded.image, scale: loaded.scale, origin: origin ?? .file(url),
                      output: profile?.output, clipboardFormat: profile?.clipboardFormat)
@@ -141,7 +145,7 @@ extension CompositionRoot {
         Task {
             guard let loaded = await Self.loadImage(url, fallbackScale: fallbackScale) else {
                 Log.capture.error("Could not read \(url.lastPathComponent, privacy: .private) to print it")
-                return NSSound.beep()
+                return failureNotice.show(String(localized: "Couldn’t read the picture to print it."), near: NSEvent.mouseLocation)
             }
             ImagePrinter.print(loaded.image, pixelsPerPoint: loaded.scale, title: url.deletingPathExtension().lastPathComponent, from: window)
         }

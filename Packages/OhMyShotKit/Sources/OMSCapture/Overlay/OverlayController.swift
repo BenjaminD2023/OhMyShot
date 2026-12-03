@@ -100,6 +100,10 @@ public final class OverlayController {
         public let codes: CodeFinder?
     }
 
+    /// Capture Area changed between choosing an area and pointing at windows (Space, or the bar's Area and Window),
+    /// in a session begun with `SessionOptions.remembersMethod`: the way it opens next time.
+    public var onCaptureMethodChange: ((CaptureMethod) -> Void)?
+
     /// Starts in-place annotation over the overlay; set by whoever owns the annotation interface.
     public var onAnnotate: ((AnnotationRequest) -> Void)?
 
@@ -139,11 +143,14 @@ public final class OverlayController {
         public var selfTimerDelay: Int?
         /// Per-session behavior overrides (e.g. from a custom capture shortcut).
         public var overrides: SessionOverrides
+        /// Capture Area, while Settings › Capture › Selecting keeps how it was last left: each change between choosing
+        /// an area and pointing at windows is told to `onCaptureMethodChange`.
+        public var remembersMethod: Bool
 
         public init(
             allInOne: AllInOneOptions? = nil, startsScrollingAtOnce: Bool = false, recapturesLive: Bool = false,
             selfTimerDelay: Int? = nil, windowSelectionSnapshots: WindowSnapshotOptions? = nil,
-            overrides: SessionOverrides = SessionOverrides()
+            overrides: SessionOverrides = SessionOverrides(), remembersMethod: Bool = false
         ) {
             self.allInOne = allInOne
             self.windowSelectionSnapshots = windowSelectionSnapshots
@@ -151,6 +158,7 @@ public final class OverlayController {
             self.recapturesLive = recapturesLive
             self.selfTimerDelay = selfTimerDelay
             self.overrides = overrides
+            self.remembersMethod = remembersMethod
         }
     }
 
@@ -190,6 +198,10 @@ public final class OverlayController {
 
     /// Hold the screen still while selecting, so hover states and menus can be captured.
     public var freezesScreen = false
+    /// The menu bar and the Dock a screenshot leaves out (Settings › Screenshots): the frozen screen is taken without
+    /// them, so what is chosen on is what is kept. Other purposes take the screen as it shows.
+    public var hiddenChrome = HiddenChrome.none
+    private var sessionHiddenChrome: HiddenChrome { purpose == .screenshot ? hiddenChrome : .none }
     /// Transient window pixels captured before a live area selection took input.
     public private(set) var transientCaptureSnapshots: [TransientCaptureSnapshot] = []
     /// Whether screenshots show the pointer. A frozen screen is captured with it, where it was when the shortcut was
@@ -344,6 +356,9 @@ public final class OverlayController {
     private var deferredCapture: AllInOneChoice?
     /// An error from an interactive window capture; selecting or confirming the window again lets the user retry.
     public var onWindowSnapshotError: ((CGRect) -> Void)?
+    /// What a key could not do (no last area to bring back, no edges to fit to, no upload destination), for the app
+    /// to say by the pointer: a beep alone says nothing to someone who can see.
+    public var onNotice: ((String) -> Void)?
     /// The display whose panel currently holds keyboard focus.
     private(set) var keyDisplayID: CGDirectDisplayID?
     /// False in unit tests so panels never order onto screen or alter the real cursor/activation.
@@ -1658,13 +1673,13 @@ public final class OverlayController {
             frame = try await Self.captureFrame(injected: injectedFrames?[display.id]) {
                 try await capturer.captureDisplay(
                     display, dynamicRange: ScreenCapturer.dynamicRange(wantsHDR: captureTransientWantsHDR, on: display),
-                    includingOwnWindowID: ownWindowID
+                    includingOwnWindowID: ownWindowID, hiding: sessionHiddenChrome
                 )
             }
             #else
             frame = try await capturer.captureDisplay(
                 display, dynamicRange: ScreenCapturer.dynamicRange(wantsHDR: captureTransientWantsHDR, on: display),
-                includingOwnWindowID: ownWindowID
+                includingOwnWindowID: ownWindowID, hiding: sessionHiddenChrome
             )
             #endif
             guard !Task.isCancelled else { return nil }
@@ -1955,7 +1970,9 @@ public final class OverlayController {
         if let frame = injectedFrames?[display.id] { return frame }
         if let injectedDisplayCapture { return try await injectedDisplayCapture(display) }
         #endif
-        return try await capturer.captureDisplay(display, showsCursor: showsCursor, includingOwnWindowID: includingOwnWindowID)
+        return try await capturer.captureDisplay(
+            display, showsCursor: showsCursor, includingOwnWindowID: includingOwnWindowID, hiding: sessionHiddenChrome
+        )
     }
 
     private func needsFrame(on displayID: CGDirectDisplayID) -> Bool {
@@ -2062,6 +2079,7 @@ public final class OverlayController {
                                 setup.adjustableArea.map { min($0.width, $0.height) } ?? AreaFrame.smallest)
         setup.frame = entry.view.bounds
         setup.onCancel = { [weak self] in self?.cancel() }
+        setup.onNotice = { [weak self] text in self?.onNotice?(text) }
         entry.view.addSubview(setup)
         entry.panel.makeFirstResponder(setup)
         self.setup = setup
@@ -3328,9 +3346,13 @@ extension OverlayController: OverlayViewDelegate {
     }
 
     func overlayViewDidRequestLastArea(_ view: OverlayView) {
-        guard isActive, hasInput, drag == nil, purpose.recallsLastArea, !isAnnotating,
-              let rect = lastArea, let display = startDisplay(of: rect) else {
+        guard isActive, hasInput, drag == nil, purpose.recallsLastArea, !isAnnotating else {
             NSSound.beep()
+            return
+        }
+        guard let rect = lastArea, let display = startDisplay(of: rect) else {
+            NSSound.beep()
+            onNotice?(String(localized: "No last area to bring back yet.", bundle: .module))
             return
         }
         switch purpose {
@@ -3542,7 +3564,15 @@ extension OverlayController: OverlayViewDelegate {
             overlayView(view, didSwitchTo: .window)
             return
         }
+        noteCaptureMethod(.window)
         showWindowPicker(on: view.display, returningTo: view.mode == .area ? .area : .window)
+    }
+
+    /// Tells how Capture Area was left, for it to open that way next time: only a session begun to remember it, which
+    /// is a plain Capture Area's (never All-In-One's, whose Auto already points at windows and areas both).
+    private func noteCaptureMethod(_ method: CaptureMethod) {
+        guard options.remembersMethod, !isAllInOne, purpose == .screenshot else { return }
+        onCaptureMethodChange?(method)
     }
 
     func showWindowPicker(on display: DisplayInfo, returningTo mode: Mode? = nil) {
@@ -3685,6 +3715,7 @@ extension OverlayController: OverlayViewDelegate {
         pointerSelectionWasCycled = false
         // Once an area is chosen for annotation, even while its frame is still on the way, it stays chosen.
         guard pendingAnnotation == nil, !isAnnotating else { return }
+        noteCaptureMethod(mode == .window ? .window : .area)
         selection.reset()
         selectedWindows = []
         drag = nil

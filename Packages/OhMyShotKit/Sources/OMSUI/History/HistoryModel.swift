@@ -780,6 +780,9 @@ final class HistoryModel {
     /// History off it keeps nothing.
     var canFavorite: Bool { settings.historyRetention != .never }
 
+    /// Whether captures go to the Trash or are erased at once (Settings › General › Deleting), as the window names it.
+    var deletion: CaptureDeletionWording { CaptureDeletionWording(immediately: settings.deletesCapturesImmediately) }
+
     /// Why captures can't be added to Favorites while History is off.
     static var favoritesNeedHistory: String {
         String(localized: "History is off: captures can’t be kept as favorites.", bundle: .module)
@@ -847,7 +850,7 @@ final class HistoryModel {
         let pending = PendingTrash(item: item)
         pendingTrashes.append(pending)
         recomputeDiskUsage()
-        VoiceOver.announce(String(localized: "Moved to Trash", bundle: .module), from: window)
+        VoiceOver.announce(deletion.done, from: window)
         if !isPendingTrashHovered {
             schedulePendingTrashCommit(for: pending)
         }

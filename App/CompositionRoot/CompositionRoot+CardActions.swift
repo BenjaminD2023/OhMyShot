@@ -237,7 +237,7 @@ extension CompositionRoot {
             pin: { [weak self] item in
                 guard let self, item.kind == .screenshot else { return false }
                 guard let loaded = await Self.loadImage(item.fileURL, fallbackScale: scale(of: item, orElse: 2)) else {
-                    NSSound.beep()
+                    failureNotice.show(String(localized: "Couldn’t read the picture to pin it."), near: NSEvent.mouseLocation)
                     return false
                 }
                 let profile = outputProfile(forID: item.id)
@@ -254,6 +254,11 @@ extension CompositionRoot {
         )
         configureQuickAccessExports(&actions)
         actions.preferences = { [weak self] in self?.settings.quickAccessPreferences ?? QuickAccessPreferences() }
+        actions.resizeCards = { [weak self] size in self?.settings.quickAccessSize = size }
+        actions.placeCards = { [weak self] corner, offset in
+            self?.settings.quickAccessCorner = corner
+            self?.settings.quickAccessOffset = offset
+        }
         actions.pictureChangeOffer = { [weak self] item in self?.pictureChanges.offer(for: item) ?? .unsupported }
         actions.changePicture = { [weak self] item, change in self?.pictureChanges.apply(change, to: item) }
         actions.isBeingEdited = { [weak self] item in self?.isBeingEdited(item.id) ?? false }
@@ -288,7 +293,7 @@ extension CompositionRoot {
         actions.print = { [weak self] item in
             guard let self, item.kind == .screenshot else { return false }
             guard let loaded = await Self.loadImage(item.fileURL, fallbackScale: scale(of: item, orElse: 2)) else {
-                NSSound.beep()
+                failureNotice.show(String(localized: "Couldn’t read the picture to print it."), near: NSEvent.mouseLocation)
                 return false
             }
             return await ImagePrinter.printAndWait(
@@ -312,11 +317,11 @@ extension CompositionRoot {
         guard let entry = history.item(id: item.id) else { throw CocoaError(.fileNoSuchFile) }
         try trashCapture(entry)
         // As in CleanShot, the capture goes as a whole: the copy this card saved goes to the Trash
-        // with it. Both can be put back from the Trash. A copy saved from the editor or Capture History
-        // stays where it was saved.
+        // with it. Both can be put back from the Trash, or both are erased while Settings › General › Deleting
+        // says so. A copy saved from the editor or Capture History stays where it was saved.
         if let saved = item.validatedOwnSavedURL {
             do {
-                try FileManager.default.trashItem(at: saved, resultingItemURL: nil)
+                try removeCaptureFile(saved)
             } catch let error as CocoaError where error.code == .fileNoSuchFile {
                 // The user already removed the copy.
             } catch {
@@ -332,7 +337,7 @@ extension CompositionRoot {
         guard history.item(forFileAt: url)?.id == entry.id else { throw CocoaError(.fileNoSuchFile) }
         var partialFailure: (any Error)?
         do {
-            try history.moveToTrash(entry)
+            try history.moveToTrash(entry, trash: removeCaptureFile)
         } catch {
             guard !FileManager.default.fileExists(atPath: url.path(percentEncoded: false)) else { throw error }
             partialFailure = error
@@ -341,6 +346,15 @@ extension CompositionRoot {
         uploads.cancel(captureID: entry.id)
         retention.sweepWallpaperPictures()
         if let partialFailure { NSApp.presentError(partialFailure) }
+    }
+
+    /// Takes a capture's file away as Settings › General › Deleting says: to the Trash, or erased at once.
+    private func removeCaptureFile(_ url: URL) throws {
+        if settings.deletesCapturesImmediately {
+            try FileManager.default.removeItem(at: url)
+        } else {
+            try FileManager.default.trashItem(at: url, resultingItemURL: nil)
+        }
     }
 
     private func closedQuickAccessCard(_ item: QuickAccessItem) {
@@ -511,9 +525,11 @@ extension CompositionRoot {
         }
     }
 
-    /// Brings a history item back as a Quick Access card.
+    /// Brings a history item back as a Quick Access card. A capture of an area brings its area back too, as the one
+    /// Capture Previous Area and the overlay's L take next, while its display is still where it was.
     func restore(_ entry: HistoryItem) async {
         quickAccess.restore(entry, on: displays.layout.pointerDisplay?.id ?? 0)
+        if let area = entry.area?.area(in: displays.layout) { captures.noteLastArea(area) }
     }
 
     func quickAccessItem(for entry: HistoryItem) async -> QuickAccessItem? {

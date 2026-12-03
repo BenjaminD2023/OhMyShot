@@ -137,6 +137,9 @@ final class TextRecognitionModel {
     private(set) var edited = false
     /// Whether any table cell has been edited by the user since loading or reverting.
     private(set) var tableEdited = false
+    /// A reading's tables as they were read, kept from its first cell edit so Revert can bring them back.
+    private var deviceTablesAsRead: [OCRTable]?
+    private var cloudTablesAsRead: [OCRTable]?
     /// Which reading source's text is currently placed in `text` (prevents stale cloud text on retry/cancel/failure).
     @ObservationIgnored private var displayedSource: TextSource = .device
     /// Flushes any active inline cell edit in `TablePreview` before copying, exporting, or switching context.
@@ -265,7 +268,7 @@ final class TextRecognitionModel {
         options: LoadOptions
     ) -> Bool {
         commitPendingTableEdit?()
-        if self.image != nil, edited || tableEdited, !confirmDiscardEdits() {
+        if self.image != nil, edited || tablesAreEdited, !confirmDiscardEdits() {
             return false
         }
         analysis?.cancel()
@@ -409,13 +412,34 @@ final class TextRecognitionModel {
         alert.informativeText = String(localized: "Opening a new image will replace your edits in Recognized Text.", bundle: .module)
         alert.addButton(withTitle: String(localized: "Replace", bundle: .module))
         alert.addButton(withTitle: String(localized: "Cancel", bundle: .module))
+        // Neither is the default, so Return discards nothing; Escape cancels.
+        alert.buttons.first?.keyEquivalent = ""
         NSApp?.activate(ignoringOtherApps: true)
         return alert.runModal() == .alertFirstButtonReturn
     }
 
     func rereadOnThisMac() {
         guard let image else { return }
-        readFresh(image, preservesFullImage: isCropped, automaticallyReadsCloud: false)
+        // The cloud model's reading is of this picture, which stays: Read with shows it again and sends nothing.
+        let kept = cloud
+        guard readFresh(image, preservesFullImage: isCropped, automaticallyReadsCloud: false) else { return }
+        if case .read = kept { cloud = kept }
+    }
+
+    /// Stops a handwriting reading still running. The text shown stays.
+    func cancelHandwritingReading() {
+        handwritingTask?.cancel()
+        handwritingTask = nil
+        isReadingHandwriting = false
+    }
+
+    /// Back from the handwriting reading to the text this Mac read first, without reading the picture again.
+    func showStandardReading() {
+        guard handwritingText != nil, !edited else { return }
+        handwritingText = nil
+        sourceChanged()
+        if lines.isEmpty, codes.isEmpty, visionTables.isEmpty, phase == .ready { phase = .empty }
+        if translates, phase == .ready { translate() }
     }
 
     func readHandwritingOnThisMac() {
@@ -642,6 +666,8 @@ final class TextRecognitionModel {
         cloud = .idle
         cloudOn = false
         tableEdited = false
+        deviceTablesAsRead = nil
+        cloudTablesAsRead = nil
         displayedSource = .device
         replaceText(with: TextAssembler.Assembly())
     }
@@ -742,6 +768,7 @@ final class TextRecognitionModel {
                   result.tables[activeIndex].rows.indices.contains(row) else { return }
             let oldValue = column < result.tables[activeIndex].rows[row].count ? result.tables[activeIndex].rows[row][column] : ""
             guard oldValue != value else { return }
+            if cloudTablesAsRead == nil { cloudTablesAsRead = result.tables }
             if result.tables[activeIndex].rows[row].count <= column {
                 result.tables[activeIndex].rows[row].append(contentsOf: Array(repeating: "", count: column - result.tables[activeIndex].rows[row].count + 1))
             }
@@ -758,6 +785,7 @@ final class TextRecognitionModel {
               visionTables[activeIndex].rows.indices.contains(row) else { return }
         let oldValue = column < visionTables[activeIndex].rows[row].count ? visionTables[activeIndex].rows[row][column] : ""
         guard oldValue != value else { return }
+        if deviceTablesAsRead == nil { deviceTablesAsRead = visionTables }
         if visionTables[activeIndex].rows[row].count <= column {
             visionTables[activeIndex].rows[row].append(contentsOf: Array(repeating: "", count: column - visionTables[activeIndex].rows[row].count + 1))
         }
@@ -766,6 +794,43 @@ final class TextRecognitionModel {
         undoManager?.registerUndo(withTarget: self) { target in
             target.updateTableCell(source: targetSource, tableIndex: activeIndex, row: row, column: column, value: oldValue, undoManager: undoManager)
         }
+    }
+
+    /// Whether the table shown differs from what was read: a cell edited and not put back.
+    var shownTableIsEdited: Bool {
+        if source == .cloud, case .read(let result) = cloud { return cloudTablesAsRead.map { $0 != result.tables } ?? false }
+        return deviceTablesAsRead.map { $0 != visionTables } ?? false
+    }
+
+    /// Whether either reading's tables differ from what was read.
+    private var tablesAreEdited: Bool {
+        if let asRead = deviceTablesAsRead, asRead != visionTables { return true }
+        if let asRead = cloudTablesAsRead, case .read(let result) = cloud, asRead != result.tables { return true }
+        return false
+    }
+
+    /// Puts the tables of the reading shown back as they were read. Undoable.
+    func revertTables(undoManager: UndoManager? = nil) {
+        commitPendingTableEdit?()
+        if source == .cloud, case .read = cloud {
+            if let asRead = cloudTablesAsRead { setTables(asRead, cloud: true, undoManager: undoManager) }
+        } else if let asRead = deviceTablesAsRead {
+            setTables(asRead, cloud: false, undoManager: undoManager)
+        }
+    }
+
+    private func setTables(_ tables: [OCRTable], cloud isCloud: Bool, undoManager: UndoManager?) {
+        let previous: [OCRTable]
+        if isCloud {
+            guard case .read(var result) = cloud else { return }
+            previous = result.tables
+            result.tables = tables
+            cloud = .read(result)
+        } else {
+            previous = visionTables
+            visionTables = tables
+        }
+        undoManager?.registerUndo(withTarget: self) { $0.setTables(previous, cloud: isCloud, undoManager: undoManager) }
     }
 
     /// The panes the toolbar offers; none when there is only one.
@@ -956,6 +1021,7 @@ final class TextRecognitionModel {
     private func cloudDone(_ reading: CloudReading, with model: CloudModel) {
         cloudTask = nil
         cloud = .read(CloudResult(reading: reading, tables: MarkdownTables.tables(in: reading.text)))
+        cloudTablesAsRead = nil
         Log.capture.notice("OCR panel read with a cloud model: \(reading.text.count, privacy: .public) characters, \(self.tables.count, privacy: .public) tables, complete \(reading.isComplete, privacy: .public)")
         guard source == .cloud else {
             if displayedSource != source {
@@ -1149,7 +1215,7 @@ final class TextRecognitionModel {
         case .link:
             item.url.map { url in Action(title: Text("Open Link", bundle: .module), symbol: "arrow.up.forward.app") { NSWorkspace.shared.open(url) } }
         case .email:
-            item.url.map { url in Action(title: Text("New Email", bundle: .module), symbol: "square.and.pencil") { NSWorkspace.shared.open(url) } }
+            item.url.map { url in Action(title: Text("New Email", bundle: .module), symbol: "envelope") { NSWorkspace.shared.open(url) } }
         case .phone:
             item.url.map { url in Action(title: Text("Call", bundle: .module), symbol: "phone.arrow.up.right") { NSWorkspace.shared.open(url) } }
         case .address:
@@ -1169,7 +1235,7 @@ final class TextRecognitionModel {
         case .web(let url):
             return Action(title: Text("Open Link", bundle: .module), symbol: "arrow.up.forward.app") { NSWorkspace.shared.open(url) }
         case .mailto(_, _, let url):
-            return Action(title: Text("Open Mail", bundle: .module), symbol: "envelope") { NSWorkspace.shared.open(url) }
+            return Action(title: Text("New Email", bundle: .module), symbol: "envelope") { NSWorkspace.shared.open(url) }
         case .phone(_, let url):
             return Action(title: Text("Call", bundle: .module), symbol: "phone.arrow.up.right") { NSWorkspace.shared.open(url) }
         case .wifi(_, let password?, _, _) where !password.isEmpty:

@@ -137,7 +137,7 @@ public enum CaptureShortcut: String, CaseIterable, Sendable {
         case .openHistory: String(localized: "Open Capture History", bundle: .module)
         case .copyLatestCapture: String(localized: "Copy Latest Capture", bundle: .module)
         case .annotateLatestCapture: String(localized: "Annotate Latest Capture", bundle: .module)
-        case .openFromClipboard: String(localized: "Open from Clipboard", bundle: .module)
+        case .openFromClipboard: String(localized: "Annotate from Clipboard", bundle: .module)
         case .recognizeClipboard: String(localized: "Recognize Text from Clipboard", bundle: .module)
         case .controlQuickAccess: String(localized: "Control Quick Access", bundle: .module)
         case .restoreRecentlyClosed: String(localized: "Restore Recently Closed", bundle: .module)
