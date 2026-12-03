@@ -1,20 +1,45 @@
 import OMSCore
 import SwiftUI
 
-/// Settings › Quick Access: where the cards stand, how large they are, and whether they close by themselves.
+/// Settings › Quick Access: where the cards stand, how large they are, and whether they close by themselves. A corner
+/// and a size are chosen here; cards moved or resized by hand show Custom.
 struct QuickAccessSettingsView: View {
     @Bindable var settings: SettingsStore
+
+    /// A corner, or nil (Custom) for cards moved in from one; choosing a corner puts them back in it.
+    private var position: Binding<QuickAccessCorner?> {
+        Binding(
+            get: { settings.quickAccessOffset == .zero ? settings.quickAccessCorner : nil },
+            set: { corner in
+                guard let corner else { return }
+                settings.quickAccessCorner = corner
+                settings.quickAccessOffset = .zero
+            }
+        )
+    }
+
+    /// A named size, or nil (Custom) for a width dragged out on a card.
+    private var size: Binding<QuickAccessSize?> {
+        Binding(
+            get: { settings.quickAccessSize.isPreset ? settings.quickAccessSize : nil },
+            set: { size in if let size { settings.quickAccessSize = size } }
+        )
+    }
 
     var body: some View {
         SettingsPane {
             SettingsRow(String(localized: "Position", bundle: .module), help: [
+                HelpTopic(String(localized: "Move and resize the cards", bundle: .module), Text("Hold Option and drag a card to put the cards anywhere on the screen: they keep to the nearest corner, coming in from its side and growing away from it, and Position shows Custom. Drag a card’s inner edge, the side away from the screen’s edge, to make the cards any width; Size then shows Custom. Choosing a position or a size here puts them back.", bundle: .module)),
                 HelpTopic(String(localized: "Show on the display with the pointer", bundle: .module), Text("Cards stand on the display the capture was taken on. With this on they stand on the display where the pointer is when the capture is taken.", bundle: .module)),
             ]) {
-                Picker(selection: $settings.quickAccessCorner) {
-                    Text("Bottom Left", bundle: .module).tag(QuickAccessCorner.bottomLeft)
-                    Text("Bottom Right", bundle: .module).tag(QuickAccessCorner.bottomRight)
-                    Text("Top Left", bundle: .module).tag(QuickAccessCorner.topLeft)
-                    Text("Top Right", bundle: .module).tag(QuickAccessCorner.topRight)
+                Picker(selection: position) {
+                    Text("Bottom Left", bundle: .module).tag(QuickAccessCorner?.some(.bottomLeft))
+                    Text("Bottom Right", bundle: .module).tag(QuickAccessCorner?.some(.bottomRight))
+                    Text("Top Left", bundle: .module).tag(QuickAccessCorner?.some(.topLeft))
+                    Text("Top Right", bundle: .module).tag(QuickAccessCorner?.some(.topRight))
+                    if settings.quickAccessOffset != .zero {
+                        Text("Custom", bundle: .module).tag(QuickAccessCorner?.none)
+                    }
                 } label: {
                     Text("Position", bundle: .module)
                 }
@@ -22,10 +47,13 @@ struct QuickAccessSettingsView: View {
                 .fixedSize()
             }
             SettingsRow(String(localized: "Size", bundle: .module)) {
-                Picker(selection: $settings.quickAccessSize) {
-                    Text("Small", bundle: .module).tag(QuickAccessSize.small)
-                    Text("Medium", bundle: .module).tag(QuickAccessSize.medium)
-                    Text("Large", bundle: .module).tag(QuickAccessSize.large)
+                Picker(selection: size) {
+                    Text("Small", bundle: .module).tag(QuickAccessSize?.some(.small))
+                    Text("Medium", bundle: .module).tag(QuickAccessSize?.some(.medium))
+                    Text("Large", bundle: .module).tag(QuickAccessSize?.some(.large))
+                    if !settings.quickAccessSize.isPreset {
+                        Text("Custom", bundle: .module).tag(QuickAccessSize?.none)
+                    }
                 } label: {
                     Text("Size", bundle: .module)
                 }

@@ -254,6 +254,11 @@ extension CompositionRoot {
         )
         configureQuickAccessExports(&actions)
         actions.preferences = { [weak self] in self?.settings.quickAccessPreferences ?? QuickAccessPreferences() }
+        actions.resizeCards = { [weak self] size in self?.settings.quickAccessSize = size }
+        actions.placeCards = { [weak self] corner, offset in
+            self?.settings.quickAccessCorner = corner
+            self?.settings.quickAccessOffset = offset
+        }
         actions.pictureChangeOffer = { [weak self] item in self?.pictureChanges.offer(for: item) ?? .unsupported }
         actions.changePicture = { [weak self] item, change in self?.pictureChanges.apply(change, to: item) }
         actions.isBeingEdited = { [weak self] item in self?.isBeingEdited(item.id) ?? false }

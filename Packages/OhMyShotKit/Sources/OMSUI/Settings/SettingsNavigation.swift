@@ -135,6 +135,7 @@ extension SettingsTab {
                     String(localized: "Bottom Right", bundle: .module),
                     String(localized: "Top Left", bundle: .module),
                     String(localized: "Top Right", bundle: .module),
+                    String(localized: "Move and resize the cards", bundle: .module),
                 ], keywords: String(localized: "SEARCH_KEYWORDS_QUICK_ACCESS_POSITION", defaultValue: "corner, placement, overlay, thumbnail", bundle: .module)),
                 SettingsSearchRow(String(localized: "Size", bundle: .module), terms: [
                     String(localized: "Small", bundle: .module),

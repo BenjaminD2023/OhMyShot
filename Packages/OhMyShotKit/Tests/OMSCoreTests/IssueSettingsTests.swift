@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 import Testing
 @testable import OMSCore
@@ -22,6 +23,25 @@ struct IssueSettingsTests {
         #expect(SettingsStore(defaults: defaults).deletesCapturesImmediately)
         settings.resetToDefaults()
         #expect(!settings.deletesCapturesImmediately)
+    }
+
+    @Test func quickAccessKeepsADraggedSizeAndPlace() throws {
+        let (settings, defaults, suite) = try store()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        #expect(settings.quickAccessOffset == .zero && settings.quickAccessSize == .medium)
+        settings.quickAccessSize = QuickAccessSize(width: 300)
+        settings.quickAccessCorner = .topRight
+        settings.quickAccessOffset = CGSize(width: 40, height: 120)
+        #expect(settings.quickAccessPreferences.offset == CGSize(width: 40, height: 120))
+        #expect(settings.quickAccessPreferences.size.cardWidth == 300)
+        let reread = SettingsStore(defaults: defaults)
+        #expect(reread.quickAccessSize.cardWidth == 300 && reread.quickAccessCorner == .topRight)
+        #expect(reread.quickAccessOffset == CGSize(width: 40, height: 120))
+        // A size kept by name before cards could be dragged still reads.
+        defaults.set("large", forKey: "quickAccessSize")
+        #expect(SettingsStore(defaults: defaults).quickAccessSize == .large)
+        settings.resetToDefaults()
+        #expect(settings.quickAccessOffset == .zero && settings.quickAccessSize == .medium && settings.quickAccessCorner == .bottomLeft)
     }
 
     @Test func captureAreaOpensOnAnAreaUnlessItRemembers() throws {

@@ -49,6 +49,12 @@ public final class QuickAccessController {
         /// time a card appears.
         public var preferences: () -> QuickAccessPreferences = { QuickAccessPreferences() }
 
+        /// The cards were resized by dragging a card's inner edge: the size to keep (Settings › Quick Access › Size).
+        public var resizeCards: (QuickAccessSize) -> Void = { _ in }
+        /// The cards were put down elsewhere with Option held: the corner they keep to and how far in from it they
+        /// stand (Settings › Quick Access › Position).
+        public var placeCards: (QuickAccessCorner, CGSize) -> Void = { _, _ in }
+
         /// Whether the annotation editor has the capture open: a card is not closed by itself under it.
         public var isBeingEdited: (QuickAccessItem) -> Bool = { _ in false }
 
@@ -128,6 +134,10 @@ public final class QuickAccessController {
     lazy var showExportFailure: (String) -> Void = { [unowned self] in showTrashFailure($0) }
     private var panel: QuickAccessPanel?
     private var firstCaptureHint: FirstCaptureHintController?
+    /// The size the cards take while an edge is dragged, ahead of Settings, which hear of it once the edge is let go.
+    private(set) var liveSize: QuickAccessSize?
+    private var resizeStart: (width: CGFloat, pointerX: CGFloat)?
+    private var moveStart: (panel: CGPoint, pointer: CGPoint)?
 
     /// Only the practice capture gets this hint. It holds that card's countdown without changing preferences.
     public func showFirstCaptureHint(for id: UUID, isCopied: Bool) {
@@ -169,6 +179,28 @@ public final class QuickAccessController {
     /// Brings back the folded capture at `index` (0 is the newest) as choosing it in the list does.
     public func debugChooseOverflow(at index: Int) -> Bool { stack?.debugChooseOverflow(at: index) ?? false }
     public var debugOverflowPickerTracking: [String] { stack?.debugOverflowPickerTracking ?? [] }
+
+    /// Drags a card's inner edge `travel` points away from the screen's edge (toward it when negative), in two steps,
+    /// as the pointer would, then lets go: for scripted checks.
+    public func debugResize(by travel: CGFloat) {
+        let outward: CGFloat = actions.preferences().corner.slidesFromLeft ? 1 : -1
+        let start = NSEvent.mouseLocation
+        resizeCards(.began(start))
+        resizeCards(.changed(CGPoint(x: start.x + outward * travel / 2, y: start.y)))
+        let end = CGPoint(x: start.x + outward * travel, y: start.y)
+        resizeCards(.changed(end))
+        resizeCards(.ended(end))
+    }
+
+    /// Drags the stack by `delta` with Option held, in two steps, then puts it down: for scripted checks.
+    public func debugMove(by delta: CGSize) {
+        let start = NSEvent.mouseLocation
+        moveStack(.began(start))
+        moveStack(.changed(CGPoint(x: start.x + delta.width / 2, y: start.y + delta.height / 2)))
+        let end = CGPoint(x: start.x + delta.width, y: start.y + delta.height)
+        moveStack(.changed(end))
+        moveStack(.ended(end))
+    }
 
     /// Moves the newest card to the Trash as its Trash button does, for scripted checks.
     public func debugTrashLatest() {
@@ -644,19 +676,23 @@ public final class QuickAccessController {
     /// Keeps the visible cards in their corner of the display, clearing the oldest ones into the hover stack when
     /// the display is short. The panel grows before the cards move up, and shrinks only after they have moved down.
     private func present(entering: UUID?, on displayID: CGDirectDisplayID) {
+        // The panel is in the hand: it is laid out again where it is put down.
+        guard moveStart == nil else { return }
         guard let screen = NSScreen.screens.first(where: { $0.cgDirectDisplayID == displayID }) ?? NSScreen.main else { return }
         let visible = screen.visibleFrame
         let preferences = actions.preferences()
         let margin = CardStackView.margin
-        fitStack(to: availableStackHeight(visible), size: preferences.size)
+        let size = liveSize ?? preferences.size
+        // A stack moved up from its bottom corner, or down from its top one, has that much less room to grow.
+        fitStack(to: availableStackHeight(visible) - min(max(preferences.offset.height, 0), visible.height), size: size)
         let stack = self.stack ?? makeStack()
-        stack.size = preferences.size
+        stack.size = size
         stack.corner = preferences.corner
         stack.deletesImmediately = preferences.deletesImmediately
         guard let panel else { return }
         let frame = QuickAccessPlacement.panelFrame(
-            corner: preferences.corner, visible: visible, panelWidth: CardStackView.width(for: preferences.size),
-            panelHeight: CardStackView.height(for: visibleItems, size: preferences.size), margin: margin
+            corner: preferences.corner, visible: visible, panelWidth: CardStackView.width(for: size),
+            panelHeight: CardStackView.height(for: visibleItems, size: size), margin: margin, offset: preferences.offset
         )
         let oldFrame = panel.frame
         let sameEdge = abs(oldFrame.minX - frame.minX) < 0.5
@@ -685,6 +721,60 @@ public final class QuickAccessController {
         // The display actually used, so a stack moved off a removed display stays where it now is.
         self.displayID = screen.cgDirectDisplayID ?? displayID
         updateFirstCaptureHint()
+    }
+
+    /// Every card takes the width a card's inner edge is dragged to, from the screen's edge side, as the pointer goes;
+    /// Settings keep it once the edge is let go.
+    func resizeCards(_ phase: CaptureCardView.GesturePhase) {
+        let preferences = actions.preferences()
+        switch phase {
+        case .began(let pointer):
+            resizeStart = ((liveSize ?? preferences.size).cardWidth, pointer.x)
+            stack?.animatesLayout = false
+        case .changed(let pointer):
+            guard let start = resizeStart, let displayID else { return }
+            let travel = pointer.x - start.pointerX
+            let size = QuickAccessSize.dragged(to: start.width + (preferences.corner.slidesFromLeft ? travel : -travel))
+            guard size != (liveSize ?? preferences.size) else { return }
+            liveSize = size
+            present(entering: nil, on: displayID)
+        case .ended:
+            guard resizeStart != nil else { return }
+            resizeStart = nil
+            stack?.animatesLayout = true
+            guard let size = liveSize else { return }
+            actions.resizeCards(size)
+            liveSize = nil
+        }
+    }
+
+    /// The panel follows the pointer while a card is dragged with Option held; put down, the cards keep to the corner
+    /// of the display nearest them, as far in from it as they were left.
+    func moveStack(_ phase: CaptureCardView.GesturePhase) {
+        guard let panel else { return }
+        switch phase {
+        case .began(let pointer):
+            moveStart = (panel.frame.origin, pointer)
+        case .changed(let pointer):
+            guard let start = moveStart else { return }
+            panel.setFrameOrigin(CGPoint(x: start.panel.x + pointer.x - start.pointer.x, y: start.panel.y + pointer.y - start.pointer.y))
+        case .ended:
+            guard moveStart != nil else { return }
+            moveStart = nil
+            let cards = panel.frame.insetBy(dx: CardStackView.margin, dy: CardStackView.margin)
+            let middle = CGPoint(x: cards.midX, y: cards.midY)
+            let screen = NSScreen.screens.first { $0.frame.contains(middle) }
+                ?? NSScreen.screens.min { Self.distance(from: middle, to: $0.frame) < Self.distance(from: middle, to: $1.frame) }
+            guard let screen, let id = screen.cgDirectDisplayID else { return }
+            let placement = QuickAccessPlacement.placement(ofCards: cards, in: screen.visibleFrame)
+            displayID = id
+            actions.placeCards(placement.corner, placement.offset)
+            present(entering: nil, on: id)
+        }
+    }
+
+    private static func distance(from point: CGPoint, to rect: CGRect) -> CGFloat {
+        hypot(max(rect.minX - point.x, 0, point.x - rect.maxX), max(rect.minY - point.y, 0, point.y - rect.maxY))
     }
 
     func fitStack(to height: CGFloat, size: QuickAccessSize) {
@@ -756,6 +846,8 @@ public final class QuickAccessController {
         stack.onFocus = { [weak self] id in self?.focus(on: id) }
         stack.onPointerHover = { [weak self] id, hovering in self?.pointerHovered(id, hovering: hovering) }
         stack.onKey = { [weak self] command in self?.performKeyed(command) ?? false }
+        stack.onResizeCards = { [weak self] phase in self?.resizeCards(phase) }
+        stack.onMoveStack = { [weak self] phase in self?.moveStack(phase) }
         stack.quickLook.onMove = { [weak self] offset in self?.move(by: offset)?.fileURL }
         stack.quickLook.onClose = { [weak self] in self?.previewClosed() }
         stack.quickLook.onOwnershipLost = { [weak self] in self?.endKeyboard() }

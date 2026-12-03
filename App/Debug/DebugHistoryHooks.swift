@@ -118,6 +118,24 @@ extension DebugHooks {
             // count= numbered drawn captures (8 unless given) as Quick Access cards, a minute apart, every third a
             // recording: enough to fill the column and fold the rest. Cards only: never the history or the clipboard.
             fillQuickAccess(count: Self.parameter("count", in: url).flatMap(Int.init) ?? 8)
+        case "qa-gesture":
+            // act=resize&dx=N drags a card's inner edge N points outward; act=move&dx=&dy= Option-drags the stack;
+            // act=state logs alone. Each logs the panel, the cards' widths, and what Settings now keep, numbers only.
+            let dx = Self.parameter("dx", in: url).flatMap(Double.init) ?? 0
+            let dy = Self.parameter("dy", in: url).flatMap(Double.init) ?? 0
+            switch Self.parameter("act", in: url) {
+            case "resize": quickAccess.debugResize(by: dx)
+            case "move": quickAccess.debugMove(by: CGSize(width: dx, height: dy))
+            default: break
+            }
+            Task { [self] in
+                // Settings reach the cards through an observation, a turn or two later.
+                try? await Task.sleep(for: .milliseconds(400))
+                let panel = quickAccess.debugPanel.map { NSStringFromRect($0.frame) } ?? "none"
+                let visible = quickAccess.debugPanel?.screen.map { NSStringFromRect($0.visibleFrame) } ?? "none"
+                let preferences = settings.quickAccessPreferences
+                Log.app.notice("debug.qa-gesture panel=\(panel, privacy: .public) visible=\(visible, privacy: .public) size=\(preferences.size.rawValue, privacy: .public) corner=\(preferences.corner.rawValue, privacy: .public) offset=\(Int(preferences.offset.width), privacy: .public),\(Int(preferences.offset.height), privacy: .public)")
+            }
         case "qa-overflow":
             // act=open (as hovering the count does), close, or choose&index= (0 is the newest folded capture).
             switch Self.parameter("act", in: url) {

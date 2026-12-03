@@ -47,6 +47,13 @@ final class CardStackView: NSView, NSPopoverDelegate {
     /// A key of the table arrived while the panel has the keyboard; whether the stack's owner took it.
     var onKey: ((CardCommand) -> Bool)?
 
+    /// A card's inner edge is being dragged: the stack's owner resizes every card.
+    var onResizeCards: ((CaptureCardView.GesturePhase) -> Void)?
+    /// A card is being dragged with Option held: the stack's owner moves the panel.
+    var onMoveStack: ((CaptureCardView.GesturePhase) -> Void)?
+    /// Off while the cards follow a resize: they take each size at once instead of gliding to it.
+    var animatesLayout = true
+
     /// How large the cards are, and which corner they stack in: the stack's owner sets them before each layout.
     var size = QuickAccessSize.medium
     var corner = QuickAccessCorner.bottomLeft
@@ -104,7 +111,7 @@ final class CardStackView: NSView, NSPopoverDelegate {
     ) {
         generation += 1
         let generation = generation
-        let duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : Theme.Motion.slide
+        let duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion || !animatesLayout ? 0 : Theme.Motion.slide
         oldestVisibleItemID = items.first?.id
         let wasFolded = Set(overflowItems.map(\.id))
         let folding = Set(overflow.map(\.id))
@@ -426,6 +433,8 @@ final class CardStackView: NSView, NSPopoverDelegate {
         card.cardCount = { [weak self] in self?.cardCount() ?? 1 }
         card.onHold = { [weak self, weak card] hold, on in card.map { self?.onHold?($0.item.id, hold, on) } }
         card.onFocus = { [weak self, weak card] in card.map { self?.onFocus?($0.item.id) } }
+        card.onResize = { [weak self] phase in self?.onResizeCards?(phase) }
+        card.onMoveStack = { [weak self] phase in self?.onMoveStack?(phase) }
         card.onPointerHover = { [weak self, weak card] hovering in card.map { self?.onPointerHover?($0.item.id, hovering) } }
         card.onPhotoHover = { [weak self, weak card] in
             guard let self, let card else { return }

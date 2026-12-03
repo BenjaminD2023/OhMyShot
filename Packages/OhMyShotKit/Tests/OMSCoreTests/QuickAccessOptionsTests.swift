@@ -236,3 +236,78 @@ struct QuickAccessSettingsTests {
         #expect(SettingsStore.quickAccessCloseDelays.first == 0)
     }
 }
+
+/// Cards made any width by dragging a card's inner edge, and put anywhere by dragging with Option held (#90).
+struct QuickAccessCustomPlacementTests {
+    private let margin: CGFloat = 34
+
+    @Test func aDraggedWidthIsKeptAsItsPointsAndThePresetsByName() {
+        #expect(QuickAccessSize(rawValue: "small") == .small)
+        #expect(QuickAccessSize(rawValue: "large")?.rawValue == "large")
+        let custom = QuickAccessSize(width: 312.4)
+        #expect(custom.cardWidth == 312 && custom.rawValue == "312" && !custom.isPreset)
+        #expect(QuickAccessSize(rawValue: "312") == custom)
+        #expect(QuickAccessSize(rawValue: "9000")?.cardWidth == QuickAccessSize.widest)
+        #expect(QuickAccessSize(rawValue: "20")?.cardWidth == QuickAccessSize.narrowest)
+        #expect(QuickAccessSize(rawValue: "huge") == nil)
+        #expect(QuickAccessSize(rawValue: "nan") == nil)
+        #expect(QuickAccessSize(width: 220) == .medium && QuickAccessSize(width: 220).isPreset)
+    }
+
+    @Test func anEdgeLetGoNearAPresetIsThatPreset() {
+        #expect(QuickAccessSize.dragged(to: 223) == .medium)
+        #expect(QuickAccessSize.dragged(to: 257) == .large)
+        #expect(QuickAccessSize.dragged(to: 230).cardWidth == 230)
+        #expect(QuickAccessSize.dragged(to: 100) == .small)
+        #expect(QuickAccessSize.dragged(to: 1000).cardWidth == QuickAccessSize.widest)
+    }
+
+    @Test func aWiderCardStandsTallerInProportion() {
+        let custom = QuickAccessSize(width: 330)
+        #expect(custom.tallest == 258)
+        #expect(custom.cardHeight(pixelWidth: 800, pixelHeight: 600) == 247.5)
+        #expect(custom.cardHeight(pixelWidth: 4000, pixelHeight: 100) == QuickAccessSize.shortest)
+    }
+
+    @Test func theOffsetMovesTheCardsInFromTheirCorner() {
+        let visible = CGRect(x: 0, y: 23, width: 1440, height: 877)
+        let width: CGFloat = 220 + margin * 2, offset = CGSize(width: 300, height: 120)
+        let left = QuickAccessPlacement.panelFrame(corner: .bottomLeft, visible: visible, panelWidth: width, panelHeight: 300, margin: margin, offset: offset)
+        let topRight = QuickAccessPlacement.panelFrame(corner: .topRight, visible: visible, panelWidth: width, panelHeight: 300, margin: margin, offset: offset)
+        #expect(left.minX + margin == visible.minX + QuickAccessPlacement.edge + 300)
+        #expect(left.minY + margin == visible.minY + QuickAccessPlacement.edge + 120)
+        #expect(topRight.maxX - margin == visible.maxX - QuickAccessPlacement.edge - 300)
+        #expect(topRight.maxY - margin == visible.maxY - QuickAccessPlacement.edge - 120)
+    }
+
+    @Test func theOffsetGivesWaySoTheCardsStayOnTheDisplay() {
+        let visible = CGRect(x: 0, y: 0, width: 1000, height: 800)
+        let frame = QuickAccessPlacement.panelFrame(
+            corner: .bottomLeft, visible: visible, panelWidth: 220 + margin * 2, panelHeight: 300 + margin * 2, margin: margin,
+            offset: CGSize(width: 5000, height: 5000)
+        )
+        let cards = frame.insetBy(dx: margin, dy: margin)
+        #expect(cards.maxX == visible.maxX - QuickAccessPlacement.edge)
+        #expect(cards.maxY == visible.maxY - QuickAccessPlacement.edge)
+        let backwards = QuickAccessPlacement.panelFrame(
+            corner: .bottomLeft, visible: visible, panelWidth: 288, panelHeight: 368, margin: margin, offset: CGSize(width: -50, height: -50)
+        )
+        #expect(backwards == QuickAccessPlacement.panelFrame(corner: .bottomLeft, visible: visible, panelWidth: 288, panelHeight: 368, margin: margin))
+    }
+
+    @Test func cardsPutDownKeepToTheNearestCornerAndStayWhereTheyWerePut() {
+        let visible = CGRect(x: 0, y: 0, width: 1000, height: 800)
+        // Near the top right: 100 in from the right and 50 down from the top, beyond the usual 26.
+        let cards = CGRect(x: 1000 - 26 - 100 - 220, y: 800 - 26 - 50 - 300, width: 220, height: 300)
+        let placed = QuickAccessPlacement.placement(ofCards: cards, in: visible)
+        #expect(placed.corner == .topRight && placed.offset == CGSize(width: 100, height: 50))
+        let frame = QuickAccessPlacement.panelFrame(
+            corner: placed.corner, visible: visible, panelWidth: 220 + margin * 2, panelHeight: 300 + margin * 2, margin: margin,
+            offset: placed.offset
+        )
+        #expect(frame.insetBy(dx: margin, dy: margin) == cards)
+        // Put back within a few points of a corner's place, or past it, they are in the corner itself.
+        let home = QuickAccessPlacement.placement(ofCards: CGRect(x: 31, y: 16, width: 220, height: 300), in: visible)
+        #expect(home.corner == .bottomLeft && home.offset == .zero)
+    }
+}

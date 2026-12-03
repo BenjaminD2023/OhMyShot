@@ -18616,6 +18616,40 @@
         }
       }
     },
+    "Hold Option and drag a card to put the cards anywhere on the screen: they keep to the nearest corner, coming in from its side and growing away from it, and Position shows Custom. Drag a card’s inner edge, the side away from the screen’s edge, to make the cards any width; Size then shows Custom. Choosing a position or a size here puts them back." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mantén pulsada Opción y arrastra una tarjeta para colocar las tarjetas en cualquier lugar de la pantalla: se ajustan a la esquina más cercana, entran por su lado y crecen alejándose de ella, y Posición muestra Personalizado. Arrastra el borde interior de una tarjeta, el lado más alejado del borde de la pantalla, para darles cualquier ancho; Tamaño muestra entonces Personalizado. Al elegir aquí una posición o un tamaño, vuelven a su sitio."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Maintenez Option et faites glisser une carte pour placer les cartes n’importe où sur l’écran : elles se rattachent au coin le plus proche, arrivent de son côté et s’empilent en s’en éloignant, et Position affiche Personnalisé. Faites glisser le bord intérieur d’une carte, le côté opposé au bord de l’écran, pour leur donner n’importe quelle largeur ; Taille affiche alors Personnalisé. Choisir ici une position ou une taille les remet en place."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "optionキーを押しながらカードをドラッグすると、カードを画面上の好きな場所に置けます。カードはいちばん近い角を基準にし、その角の側から現れて角から離れる方向に並び、「位置」は「カスタム」と表示されます。カードの内側の端（画面の端から遠い側）をドラッグすると、カードを好きな幅にでき、「サイズ」は「カスタム」と表示されます。ここで位置やサイズを選ぶと元に戻ります。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按住 Option 键拖移卡片，可将卡片放到屏幕任意位置：卡片会靠向最近的角落，从该角落一侧滑入并朝远离它的方向排开，“位置”会显示“自定”。拖移卡片的内侧边缘（远离屏幕边缘的一侧），可将卡片调整为任意宽度，“大小”随后会显示“自定”。在此处选取位置或大小即可复原。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按住 Option 鍵拖移卡片，可將卡片放到螢幕任意位置：卡片會靠向最近的角落，從該角落一側滑入並朝遠離它的方向排開，「位置」會顯示「自訂」。拖移卡片的內側邊緣（遠離螢幕邊緣的一側），可將卡片調整為任意寬度，「大小」隨後會顯示「自訂」。在此處選擇位置或大小即可復原。"
+          }
+        }
+      }
+    },
     "Hold Shift while you drag out an area to keep its shape. Press Tab while choosing an area to type its width and height in pixels; a shape you choose there is the one Shift keeps from then on." : {
       "localizations" : {
         "es" : {
@@ -23438,6 +23472,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "要將記錄中的所有擷取內容丟到垃圾桶嗎？"
+          }
+        }
+      }
+    },
+    "Move and resize the cards" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mover y cambiar el tamaño de las tarjetas"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Déplacer et redimensionner les cartes"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "カードの移動とサイズ変更"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移动卡片和调整卡片大小"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移動卡片和調整卡片大小"
           }
         }
       }

@@ -602,7 +602,16 @@ public final class SettingsStore {
         didSet { defaults.set(quickAccessCorner.rawValue, forKey: Key.quickAccessCorner) }
     }
 
-    /// How large Quick Access cards are.
+    /// How far in from their corner Quick Access cards stand, in points (`QuickAccessPreferences.offset`): zero in the
+    /// corner itself. Holding Option and dragging the cards sets it, with the corner; choosing a corner clears it.
+    public var quickAccessOffset: CGSize {
+        didSet {
+            defaults.set(Double(quickAccessOffset.width), forKey: Key.quickAccessOffsetX)
+            defaults.set(Double(quickAccessOffset.height), forKey: Key.quickAccessOffsetY)
+        }
+    }
+
+    /// How large Quick Access cards are: Small, Medium, Large, or a width dragged out on a card.
     public var quickAccessSize: QuickAccessSize {
         didSet { defaults.set(quickAccessSize.rawValue, forKey: Key.quickAccessSize) }
     }
@@ -641,7 +650,7 @@ public final class SettingsStore {
     /// The Quick Access settings together, as the cards read them.
     public var quickAccessPreferences: QuickAccessPreferences {
         QuickAccessPreferences(
-            corner: quickAccessCorner, size: quickAccessSize, onPointerDisplay: quickAccessOnPointerDisplay,
+            corner: quickAccessCorner, offset: quickAccessOffset, size: quickAccessSize, onPointerDisplay: quickAccessOnPointerDisplay,
             closeAfter: quickAccessCloseAfter, closeAction: quickAccessCloseAction,
             closesAfterAction: quickAccessClosesAfterAction, deletesImmediately: deletesCapturesImmediately
         )
@@ -740,6 +749,8 @@ public final class SettingsStore {
             .replaySound: Default.replaySound.rawValue,
             .quickAccessCorner: Default.quickAccessCorner.rawValue,
             .quickAccessSize: Default.quickAccessSize.rawValue,
+            .quickAccessOffsetX: 0.0,
+            .quickAccessOffsetY: 0.0,
             .quickAccessOnPointerDisplay: false,
             .quickAccessCloseAfter: Default.quickAccessCloseAfter,
             .quickAccessCloseAction: Default.quickAccessCloseAction.rawValue,
@@ -823,6 +834,8 @@ public final class SettingsStore {
         if !remembersArea { defaults.removeObject(forKey: Key.allInOneArea) }
         quickAccessCorner = defaults.string(forKey: Key.quickAccessCorner).flatMap(QuickAccessCorner.init(rawValue:)) ?? Default.quickAccessCorner
         quickAccessSize = defaults.string(forKey: Key.quickAccessSize).flatMap(QuickAccessSize.init(rawValue:)) ?? Default.quickAccessSize
+        let offsetX = defaults.double(forKey: Key.quickAccessOffsetX), offsetY = defaults.double(forKey: Key.quickAccessOffsetY)
+        quickAccessOffset = CGSize(width: offsetX.isFinite ? max(offsetX, 0) : 0, height: offsetY.isFinite ? max(offsetY, 0) : 0)
         quickAccessOnPointerDisplay = defaults.bool(forKey: Key.quickAccessOnPointerDisplay)
         let closeAfter = defaults.integer(forKey: Key.quickAccessCloseAfter)
         quickAccessCloseAfter = Self.quickAccessCloseDelays.contains(closeAfter) ? closeAfter : Default.quickAccessCloseAfter
@@ -982,6 +995,7 @@ public final class SettingsStore {
         lastCaptureMethod = fresh.lastCaptureMethod
         quickAccessCorner = fresh.quickAccessCorner
         quickAccessSize = fresh.quickAccessSize
+        quickAccessOffset = fresh.quickAccessOffset
         quickAccessOnPointerDisplay = fresh.quickAccessOnPointerDisplay
         quickAccessCloseAfter = fresh.quickAccessCloseAfter
         quickAccessCloseAction = fresh.quickAccessCloseAction
@@ -1105,6 +1119,8 @@ public final class SettingsStore {
         case allInOneArea
         case quickAccessCorner
         case quickAccessSize
+        case quickAccessOffsetX
+        case quickAccessOffsetY
         case quickAccessOnPointerDisplay
         case quickAccessCloseAfter
         case quickAccessCloseAction
