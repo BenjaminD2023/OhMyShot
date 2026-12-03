@@ -14,6 +14,7 @@ Each entry links its implementation commits or merged pull request and credits v
 - **Delete captures immediately ([#92], [784d49a]).** Settings › General › Deleting can erase captures instead of moving them to the Trash. Quick Access cards, Capture History, and the File menu then say Delete, with a crossed bin, and Undo still brings a capture back for its few seconds. Off by default; requested by LISMSDXMT.
 - **Capture Area remembers Area or Window ([#94], [784d49a]).** With Settings › Capture › Selecting › Capture Area remembers Area or Window on, Capture Area opens the way it was last left: dragging out an area, or pointing at windows. Screen is never remembered. Off by default; requested by LISMSDXMT.
 - **Hide the menu bar and the Dock ([#91], [784d49a]).** Settings › Screenshots › Hide and Settings › Recording › Hide leave the menu bar or the Dock out of captures and recordings of an area or a display, with the wallpaper in their place, chosen apart for screenshots and recordings. Requested by LISMSDXMT.
+- **Resize and move Quick Access cards ([#90], [eb6dd56]).** Drag a card's inner edge (the side away from the screen's edge) to make the cards any width from 180 to 400 points, and hold Option while dragging a card to put the whole column anywhere on the screen. Settings › Quick Access shows Custom for either, and choosing a position or a size there puts the cards back. Requested by LISMSDXMT.
 
 ### Changed
 
@@ -706,11 +707,13 @@ Each entry links its implementation commits or merged pull request and credits v
 [e341378]: https://github.com/MMFoundation/OhMyShot/commit/e341378add13414af968dd62d89b902c57338c89
 [f5d8041]: https://github.com/MMFoundation/OhMyShot/commit/f5d8041653d6e7f274d016e6c365989df1869584
 [#86]: https://github.com/MMFoundation/OhMyShot/pull/86
+[#90]: https://github.com/MMFoundation/OhMyShot/issues/90
 [#91]: https://github.com/MMFoundation/OhMyShot/issues/91
 [#92]: https://github.com/MMFoundation/OhMyShot/issues/92
 [#93]: https://github.com/MMFoundation/OhMyShot/issues/93
 [#94]: https://github.com/MMFoundation/OhMyShot/issues/94
 [784d49a]: https://github.com/MMFoundation/OhMyShot/commit/784d49a5e96a0fef158eddb2eeaba4ecb258f719
+[eb6dd56]: https://github.com/MMFoundation/OhMyShot/commit/eb6dd5641ec72f060fc4eb2cc55cfadcb6622547
 [#88]: https://github.com/MMFoundation/OhMyShot/pull/88
 [#89]: https://github.com/MMFoundation/OhMyShot/pull/89
 [3e80f3a]: https://github.com/MMFoundation/OhMyShot/commit/3e80f3ad3b8359ba899d127cedab9bd7dc1f766b
