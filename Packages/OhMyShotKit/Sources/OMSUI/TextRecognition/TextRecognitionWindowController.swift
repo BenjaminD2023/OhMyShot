@@ -41,6 +41,15 @@ public final class TextRecognitionWindowController: NSWindowController, NSWindow
                 self.formulas = formulas
                 self.tables = tables
             }
+
+            /// What was read on the picture put straight as `how` says (a photograph of a page, `Straightening`), each
+            /// box upright around its place in the picture's own pixels.
+            public func original(through how: Straightening) -> Found {
+                Found(
+                    formulas: formulas.map { FormulaMerge.Formula(kind: $0.kind, box: how.original($0.box), latex: $0.latex) },
+                    tables: tables.map { $0.original(through: how) }
+                )
+            }
         }
 
         /// The formulas in the image, read as LaTeX, and the tables and charts, as rows; `found` is told how many there

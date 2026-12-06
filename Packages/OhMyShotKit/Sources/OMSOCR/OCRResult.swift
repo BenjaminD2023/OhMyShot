@@ -9,6 +9,55 @@ public struct OCRLine: Codable, Sendable, Equatable {
         case topToBottom
     }
 
+    /// A line's own four corners, in image pixels with a top-left origin. On a page turned in the picture (a photograph)
+    /// they run with its text, where `box` stands upright around them, so they say how the page is turned (`PageSlant`).
+    public struct Corners: Codable, Sendable, Equatable {
+        public var topLeft: CGPoint
+        public var topRight: CGPoint
+        public var bottomRight: CGPoint
+        public var bottomLeft: CGPoint
+
+        public init(topLeft: CGPoint, topRight: CGPoint, bottomRight: CGPoint, bottomLeft: CGPoint) {
+            self.topLeft = topLeft
+            self.topRight = topRight
+            self.bottomRight = bottomRight
+            self.bottomLeft = bottomLeft
+        }
+
+        /// A rectangle's corners.
+        public init(_ rect: CGRect) {
+            self.init(
+                topLeft: CGPoint(x: rect.minX, y: rect.minY), topRight: CGPoint(x: rect.maxX, y: rect.minY),
+                bottomRight: CGPoint(x: rect.maxX, y: rect.maxY), bottomLeft: CGPoint(x: rect.minX, y: rect.maxY)
+            )
+        }
+
+        var all: [CGPoint] { [topLeft, topRight, bottomRight, bottomLeft] }
+
+        /// How the top edge runs, in radians: positive down to the right, as the picture's y grows downward.
+        public var slant: Double { atan2(Double(topRight.y - topLeft.y), Double(topRight.x - topLeft.x)) }
+        /// Along the text.
+        var length: CGFloat { hypot(topRight.x - topLeft.x, topRight.y - topLeft.y) }
+        /// Across the text.
+        var height: CGFloat { hypot(bottomLeft.x - topLeft.x, bottomLeft.y - topLeft.y) }
+        var center: CGPoint {
+            CGPoint(x: (topLeft.x + topRight.x + bottomRight.x + bottomLeft.x) / 4, y: (topLeft.y + topRight.y + bottomRight.y + bottomLeft.y) / 4)
+        }
+
+        /// The upright rectangle around them.
+        public var bounds: CGRect {
+            let xs = all.map(\.x), ys = all.map(\.y)
+            return CGRect(x: xs.min()!, y: ys.min()!, width: xs.max()! - xs.min()!, height: ys.max()! - ys.min()!)
+        }
+
+        public func applying(_ transform: CGAffineTransform) -> Corners {
+            Corners(
+                topLeft: topLeft.applying(transform), topRight: topRight.applying(transform),
+                bottomRight: bottomRight.applying(transform), bottomLeft: bottomLeft.applying(transform)
+            )
+        }
+    }
+
     /// Formulas a line holds as LaTeX between `$` signs (`FormulaMerge`).
     public enum Math: Codable, Sendable, Equatable {
         /// Within its text, as `$…$`.
@@ -31,10 +80,16 @@ public struct OCRLine: Codable, Sendable, Equatable {
     /// Whether the line is a row of a table or chart the VLM pack read (`TableMerge`): its cells apart by tabs, kept as
     /// they are, never joined to the lines around it, and no sign of a code listing.
     public var isTableRow: Bool
+    /// Its own corners where they are known (Vision gives them): nil for a line put together from others, or boxed anew.
+    public var corners: Corners?
+    /// How the picture was put straight to be read, when it was (a photograph of a page, `Straightening`): its lines are
+    /// put in order and assembled as they lie on the page straightened, where they run level and square. One line of a
+    /// reading holding it is enough: those put in among them after (a table's rows, a second reading's) go with it.
+    public var straightening: Straightening?
 
     public init(
         text: String, box: CGRect, confidence: Float, direction: Direction? = nil, wrapsToNextLine: Bool? = nil, math: Math? = nil,
-        isExact: Bool = false, isTableRow: Bool = false
+        isExact: Bool = false, isTableRow: Bool = false, corners: Corners? = nil
     ) {
         self.text = text
         self.box = box
@@ -44,6 +99,7 @@ public struct OCRLine: Codable, Sendable, Equatable {
         self.math = math
         self.isExact = isExact
         self.isTableRow = isTableRow
+        self.corners = corners
     }
 }
 
@@ -104,12 +160,16 @@ public struct OCRResult: Sendable {
     public var text: String
     /// Time spent inside the engine.
     public var duration: Duration
+    /// How the picture was put straight to be read, when it was (a photograph of a page): the lines are in the picture's
+    /// own pixels all the same, and its tables and formulas are best read on it straightened too.
+    public var straightening: Straightening?
 
-    public init(lines: [OCRLine], tables: [OCRTable] = [], text: String, duration: Duration) {
+    public init(lines: [OCRLine], tables: [OCRTable] = [], text: String, duration: Duration, straightening: Straightening? = nil) {
         self.lines = lines
         self.tables = tables
         self.text = text
         self.duration = duration
+        self.straightening = straightening
     }
 }
 

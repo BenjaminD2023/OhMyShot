@@ -31,6 +31,14 @@ public enum QuickAccessPlacement {
         )
     }
 
+    /// AppKit can move the whole panel to the display below when its transparent margin crosses the seam.
+    public static func keepingPanelOnDisplay(_ frame: CGRect, display: CGRect, neighboringDisplays: [CGRect]) -> CGRect {
+        guard frame.minY < display.minY, neighboringDisplays.contains(where: { neighbor in
+            neighbor.maxY <= display.minY && !frame.intersection(neighbor).isEmpty
+        }) else { return frame }
+        return frame.offsetBy(dx: 0, dy: display.minY - frame.minY)
+    }
+
     /// The tallest the stack of cards can be on a display, margins left out.
     public static func tallestStack(visible: CGRect) -> CGFloat {
         visible.height - edge * 2

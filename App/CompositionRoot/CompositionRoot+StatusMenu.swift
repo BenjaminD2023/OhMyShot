@@ -234,6 +234,17 @@ extension CompositionRoot {
                     self?.handle(.restoreRecentlyClosed, from: .menu)
                 },
             ],
+            priorityEntries: [
+                .init(title: String(localized: "Check for Updates…"), systemImage: "arrow.down.circle.fill",
+                      isEnabled: { [weak self] in self?.updates.status.canCheck ?? false },
+                      currentTitle: { [weak self] in self?.updates.menuTitle ?? "" },
+                      isHidden: { [weak self] in self?.updates.status.waiting == nil }) { [weak self] in self?.updates.checkForUpdates() },
+                .init(title: String(localized: "Update Model Packs…"), systemImage: "arrow.down.circle.fill",
+                      currentTitle: { [weak self] in self?.packUpdates?.menuTitle ?? "" },
+                      isHidden: { [weak self] in self?.packUpdates?.waiting.isEmpty ?? true }) { [weak self] in
+                    self?.showSettings(.text, landingOn: SettingsWindowController.modelPacksRow)
+                },
+            ],
             appEntries: [
                 .init(title: String(localized: "Getting Started…"), systemImage: "questionmark.circle") { [weak self] in self?.replayOnboarding() },
                 .init(title: String(localized: "What’s New…"), systemImage: "sparkles") { [updates] in updates.showReleaseNotes() },
@@ -252,7 +263,8 @@ extension CompositionRoot {
                     title: String(localized: "Check for Updates…"),
                     systemImage: "arrow.triangle.2.circlepath",
                     isEnabled: { [updates] in updates.canCheckForUpdates },
-                    currentTitle: { [updates] in updates.menuTitle }
+                    currentTitle: { [updates] in updates.menuTitle },
+                    isHidden: { [updates] in updates.status.waiting != nil }
                 ) { [updates] in updates.checkForUpdates() },
                 .init(title: String(localized: "Updates"), children: { [updates] in [
                     .init(

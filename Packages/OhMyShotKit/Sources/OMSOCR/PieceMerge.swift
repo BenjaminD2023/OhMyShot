@@ -225,6 +225,7 @@ extension OCRLine {
     func moved(by offset: CGPoint) -> OCRLine {
         var line = self
         line.box = box.offsetBy(dx: offset.x, dy: offset.y)
+        line.corners = corners?.applying(CGAffineTransform(translationX: offset.x, y: offset.y))
         return line
     }
 

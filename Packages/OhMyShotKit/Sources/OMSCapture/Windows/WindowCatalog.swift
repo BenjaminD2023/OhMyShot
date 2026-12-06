@@ -18,6 +18,7 @@ nonisolated public struct WindowTarget: Equatable, Sendable {
     var isPopupMenu = false
     var hasPaddedPopupBounds = false
     var isFocusSensitive = false
+    var globalAlpha: CGFloat = 1
 
     public var isOnScreenPopup: Bool { isPopupMenu }
     public var isFocusSensitiveWindow: Bool { isFocusSensitive }
@@ -264,6 +265,7 @@ public enum WindowCatalog {
             popup: Bool, ownPID: pid_t, policy: NSApplication.ActivationPolicy, layout: DisplayLayout
         ) -> WindowTarget {
             var target = WindowTarget(id: id, frame: frame, ownerName: ownerName, title: title, pid: pid)
+            target.globalAlpha = alpha
             target.isPopupMenu = popup
             target.isFocusSensitive = pid != ownPID && WindowCatalog.isFocusSensitiveTarget(
                 layer: layer, policy: policy, isPopup: popup

@@ -606,10 +606,13 @@ struct OverlayStartupTests: OverlayControllerTestSupport {
         controller.injectHoverWindows([front, target])
         controller.overlayView(view, didMovePointerTo: point)
         #expect(view.highlightedWindow?.window == target)
-        for _ in 0..<120 where !view.debugBlurredWindowPreviewIDs.contains(target.id) {
+        // Known before the window's own pixels arrive; the part covered here lies on the other display.
+        #expect(view.debugWindowPreviewOcclusion[target.id] == [front.frame.intersection(frame)])
+        #expect(view.occludedWindowOutline.path == nil)
+        for _ in 0..<120 where !view.debugWindowPreviewUses(original.image) {
             try await Task.sleep(for: .milliseconds(5))
         }
-        #expect(view.debugBlurredWindowPreviewIDs == [target.id])
+        #expect(view.debugWindowPreviewUses(original.image))
         #expect(view.debugWindowPreviewOcclusion[target.id] == [front.frame.intersection(frame.insetBy(dx: -24, dy: -24))])
         controller.overlayView(view, didPressAt: point)
         controller.overlayView(view, didReleaseWith: [])
@@ -620,7 +623,7 @@ struct OverlayStartupTests: OverlayControllerTestSupport {
         #expect(view.debugWindowPreviewUses(original.image))
         #expect(view.debugWindowPreviewIsAboveDimming)
         #expect(view.debugWindowPreviewOcclusion.isEmpty)
-        #expect(view.debugBlurredWindowPreviewIDs.isEmpty)
+        #expect(view.occludedWindowOutline.path == nil)
         #expect(setup.area == frame.intersection(Self.displayA.frame))
         #expect(setup.barSummary.contains("1600") && setup.barSummary.contains("1200"))
         _ = setup.debugAct(action)

@@ -2,7 +2,8 @@
 
 How the L3 choices were measured (Docs/ocr.md › L3 spike): formula recognition (PP-FormulaNet_plus-L on Core ML) and
 document VLMs (PaddleOCR-VL-1.6 and GLM-OCR on MLX, and PaddleOCR-VL's language model on Core ML), for size,
-accuracy, latency, memory, and energy; and Unlimited-OCR 2 against the VLM pack (Docs/ocr.md › Unlimited-OCR 2). Nothing here is built into the app; the models, the corpus's pictures, and the
+accuracy, latency, memory, and energy; Unlimited-OCR 2 against the VLM pack (Docs/ocr.md › Unlimited-OCR 2); and
+PaddleOCR-VL-1.8 against 1.6 (Docs/ocr.md › PaddleOCR-VL-1.8). Nothing here is built into the app; the models, the corpus's pictures, and the
 Python environment stay outside the repository. `Tools/model-packs/formula_pack.py` reads the formula corpus through
 `render.py` and `score.py`.
 
@@ -28,6 +29,7 @@ The models, each in its own folder under `$L3/models`, at these revisions (all c
 | --- | --- | --- |
 | PaddlePaddle/PP-FormulaNet_plus-L_safetensors | 6cc004a8e91ea3f3819b05317f40b290cbe99c2b | Apache-2.0 |
 | PaddlePaddle/PaddleOCR-VL-1.6 | c5630abae1d940eafe0697512a0325494b02ab42 | Apache-2.0 |
+| PaddlePaddle/PaddleOCR-VL-1.8 | ca6cbfe01cd8f7a226fdc4d0fcfed35f81695e0f | Apache-2.0 (model card; PaddleOCR 3.8.0's LICENSE) |
 | zai-org/GLM-OCR | 2e85a62840ccac27daa451df36c736c4636b8628 | MIT |
 | PaddlePaddle/PP-DocLayoutV3_safetensors | e4f489dc536556fc1be02b973ba06756e0d4a2ac | Apache-2.0 |
 | mlx-community/Unlimited-OCR-2-8bit (baidu/Unlimited-OCR-2, converted by mlx-vlm) | 455c2df42a9df93fe4fbd945784d635d74b6261c | MIT |
@@ -49,6 +51,7 @@ $P $T/render.py $L3/corpus                   # f01_s1.png … f40_d2.png: formul
 $P $T/render_font.py $L3/corpus              # f01_x2.png …, f01_p2.png …: STIX Two Math, TeX Gyre Pagella Math
 swift run -c release --package-path Tools/ocr-bench ocr-bench --engine l1 --save $L3/corpus/bench
 $P $T/tables.py $L3/corpus/tables $L3/corpus/bench   # 4 screen-style tables at 1x and 2x, and the bench's 2
+$P $T/charts.py $L3/corpus/tables $L3/corpus/charts  # 8 more tables at 1x and 2x, and 6 charts at 1x and 2x
 swift run -c release --package-path Tools/ocr-bench ocr-bench --real Tools/ocr-bench/real --case real- --engine l1 --save $L3/corpus/bench
 ```
 
@@ -121,3 +124,18 @@ energy (`proc_pid_rusage`).
   context, languages) and asks it to transcribe `<dir>/<id>.png` for each id, writing `<id>.fm-<name>.txt`; score
   those against the bench's `.truth.txt` files (`--save`). On this Mac it ends at availability (Docs/ocr.md ›
   Foundation Models).
+
+PaddleOCR-VL-1.8 against the installed pack, with the app's own Swift reader (Packages/OhMyShotVLM's `vlm-check read`;
+build it with `swift build -c release --product vlm-check -Xswiftc -enable-testing` in that package and copy
+`mlx-swift_Cmlx.bundle`'s `default.metallib` beside it as `mlx.metallib`; if `metal` says the Metal Toolchain is missing
+though `xcodebuild -showComponent MetalToolchain` says installed, build with
+`TOOLCHAINS=com.apple.dt.toolchain.Metal.<version>`, the toolchain's identifier from that command):
+
+```sh
+$P Tools/model-packs/vlm_pack.py convert $L3/models $L3/mlx/paddle18-8
+V=Packages/OhMyShotVLM/.build/out/Products/Release/vlm-check   # PACK: a pack's folder, or the conversion
+$V read PACK table out/table.json $L3/corpus/tables/*.png && $P $T/vlm_score.py table $L3/corpus/tables out/table.json
+$V read PACK chart out/chart.json $L3/corpus/charts/*.png && $P $T/vlm_score.py chart $L3/corpus/charts out/chart.json
+$P $T/vlm_stages.py $L3/mlx/paddle18-8 PICTURE "Table Recognition:" stages.safetensors 512   # then, for parity:
+$V $L3/mlx/paddle18-8 stages.safetensors PICTURE
+```

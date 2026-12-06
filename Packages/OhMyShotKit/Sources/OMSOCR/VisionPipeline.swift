@@ -25,6 +25,9 @@ public struct VisionPipeline: OCREngine {
         public var prefersCompatibilityRecognition: Bool
         /// Told how long each step and each Vision request took, for the benchmark's `--trace`.
         public var trace: (@Sendable (String) -> Void)?
+        /// Whether a photograph of a page (turned in the picture, or seen at an angle) is read again straightened
+        /// (`Straightening`).
+        public var straightens = true
 
         public init(
             primaryLanguages: [Locale.Language] = [Locale.Language(identifier: "zh-Hans"), Locale.Language(identifier: "en-US")],
@@ -80,12 +83,58 @@ public struct VisionPipeline: OCREngine {
     /// A large image is read in overlapping pieces (`PictureText.pieces`), one after another, and the pieces'
     /// lines are put together in the whole image's coordinates: one Vision request over a large image shrinks
     /// it and loses small text (Docs/ocr.md › Large pictures, in bands).
+    ///
+    /// A photograph of a page, turned in the picture or seen at an angle, is read again put straight (`straightened`).
     @concurrent
     public func recognize(_ image: CGImage) async throws -> OCRResult {
         let started = ContinuousClock.now
         return try await withTimeout(options.overallTimeout) {
-            assembled(try await readImage(image), started: started)
+            let lines = try await readImage(image)
+            if options.straightens, let straight = try await straightened(image, read: lines) {
+                var result = assembled(straight.lines, started: started)
+                result.straightening = straight.how
+                return result
+            }
+            return assembled(lines, started: started)
         }
+    }
+
+    /// The lines of a photograph of a page read again on the picture put straight, in the picture's own pixels, or nil
+    /// when it needs no straightening or reads no better for it. A page in view whole, seen at an angle, is squared up
+    /// (`Straightening.squaring`); one turned in the picture, by its lines' angle (`PageSlant`), turned upright. Vision is
+    /// asked for a page only when the first reading's lines run off level (`Straightening.mayBePhotographed`): never for
+    /// a screenshot. The second reading stands when it holds nine in ten of the first's characters at least.
+    private func straightened(_ image: CGImage, read lines: [OCRLine]) async throws -> (lines: [OCRLine], how: Straightening)? {
+        let angle = PageSlant.angle(of: lines)
+        var how: Straightening?
+        if Straightening.mayBePhotographed(lines), let page = try await documentCorners(in: image),
+           let corners = Straightening.squaring(page: page, lines: lines, width: image.width, height: image.height) {
+            how = Straightening.squaring(image, page: corners)
+        }
+        if how == nil, let angle {
+            how = Straightening.turning(width: image.width, height: image.height, by: angle)
+        }
+        guard let how, let picture = how.picture(from: image) else { return nil }
+        options.trace?("straightened (\(how.kind.rawValue)): \(picture.width)×\(picture.height)")
+        let read = try await readImage(picture)
+        let before = lines.reduce(0) { $0 + $1.text.count }, after = read.reduce(0) { $0 + $1.text.count }
+        guard after * 10 >= before * 9 else { return nil }
+        return (read.map { how.original($0) }, how)
+    }
+
+    /// The corners of the document Vision finds in the picture, in its pixels, or nil.
+    private func documentCorners(in image: CGImage) async throws -> OCRLine.Corners? {
+        let request = DetectDocumentSegmentationRequest()
+        let size = CGSize(width: image.width, height: image.height)
+        guard let document = try await withTimeout(options.timeout, {
+            try await slots.run { try await request.perform(on: image) }
+        }) else { return nil }
+        return OCRLine.Corners(
+            topLeft: document.topLeft.toImageCoordinates(size, origin: .upperLeft),
+            topRight: document.topRight.toImageCoordinates(size, origin: .upperLeft),
+            bottomRight: document.bottomRight.toImageCoordinates(size, origin: .upperLeft),
+            bottomLeft: document.bottomLeft.toImageCoordinates(size, origin: .upperLeft)
+        )
     }
 
     /// The picture in the file at `url`: a tall PNG's pieces are read from the file a band at a time
@@ -237,6 +286,7 @@ public struct VisionPipeline: OCREngine {
             for var read in try await readLines(in: strip.image, languages: languages) {
                 guard let row = strip.row(of: read.box) else { continue }
                 read.box = strip.sourceBox(of: read.box, row: row)
+                read.corners = nil
                 found[batch.lowerBound + row, default: []].append(read)
             }
         }
@@ -354,6 +404,13 @@ public struct VisionPipeline: OCREngine {
                 rect.toImageCoordinates(size, origin: .upperLeft)
             }
         }
+        let point: (NormalizedPoint) -> CGPoint = { point in
+            if let regionOfInterest {
+                point.toImageCoordinates(from: regionOfInterest, imageSize: size, origin: .upperLeft)
+            } else {
+                point.toImageCoordinates(size, origin: .upperLeft)
+            }
+        }
         return observations.compactMap { observation -> OCRLine? in
             guard let candidate = observation.topCandidates(1).first,
                   !Self.isTurnedOver(
@@ -362,6 +419,10 @@ public struct VisionPipeline: OCREngine {
                   )
             else { return nil }
             var box = place(observation.boundingBox)
+            var corners: OCRLine.Corners? = OCRLine.Corners(
+                topLeft: point(observation.topLeft), topRight: point(observation.topRight),
+                bottomRight: point(observation.bottomRight), bottomLeft: point(observation.bottomLeft)
+            )
             // Slices of the candidate's string keep its indices, so Vision's glyph boxes still apply.
             var kept = candidate.string[...]
             var text = candidate.string
@@ -371,6 +432,7 @@ public struct VisionPipeline: OCREngine {
                     kept = trimmed.text
                     text = String(kept)
                     box = CGRect(x: trimmed.span.lowerBound, y: box.minY, width: trimmed.span.upperBound - trimmed.span.lowerBound, height: box.height)
+                    corners = nil
                 }
                 if Spacing.mayNeedSpaces(kept), let em = Spacing.em(of: kept, glyphs: glyphs) {
                     text = Spacing.restored(kept, ink: ink, em: em) { glyphs($0)?.maxX }
@@ -381,7 +443,8 @@ public struct VisionPipeline: OCREngine {
                 box: box,
                 confidence: candidate.confidence,
                 direction: OCRLine.Direction(observation.textDirection),
-                wrapsToNextLine: observation.shouldWrapToNextLine
+                wrapsToNextLine: observation.shouldWrapToNextLine,
+                corners: corners
             )
         }
     }
@@ -724,7 +787,8 @@ public struct VisionPipeline: OCREngine {
             box: line.box,
             confidence: ordered.map(\.confidence).min() ?? line.confidence,
             direction: line.direction,
-            wrapsToNextLine: line.wrapsToNextLine
+            wrapsToNextLine: line.wrapsToNextLine,
+            corners: line.corners
         )
     }
 

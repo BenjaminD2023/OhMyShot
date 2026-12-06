@@ -269,6 +269,9 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
         fatalError("init(coder:) is not supported")
     }
 
+    /// The title of Settings › Text's Model packs row, to land on.
+    public static var modelPacksRow: String { String(localized: "Model packs", bundle: .module) }
+
     /// Shows `tab`, scrolled to the row titled `row` and lighting it up for a moment, as a search does.
     public func show(_ tab: SettingsTab, landingOn row: String? = nil) {
         // Opened afresh, the window starts at the pane asked for with nothing to go back to.

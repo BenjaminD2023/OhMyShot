@@ -1,7 +1,6 @@
 import AppKit
 import ScreenCaptureKit
 import CoreGraphics
-import CoreImage
 import OMSCore
 import OMSDesign
 import OSLog
@@ -298,7 +297,20 @@ public final class OverlayController {
     private let layoutProvider: () -> DisplayLayout
     private let capturer: ScreenCapturer
     private let spaceNotifications: NotificationCenter
-    private var spaceObserver: (any NSObjectProtocol)?
+    private let panelRefreshDelay: Duration
+    private let panelRefreshSleep: OverlayPanelLifecycle.Sleep
+    private lazy var panelLifecycle = OverlayPanelLifecycle(
+        notificationCenter: spaceNotifications,
+        delay: panelRefreshDelay,
+        sleep: panelRefreshSleep,
+        currentDisplays: { [weak self] in self?.currentLayout.displays ?? [] },
+        isActive: { [weak self] in self?.isActive ?? false },
+        refreshPanels: { [weak self] displayIDs in
+            guard let self else { return }
+            self.refreshPanels(refreshing: displayIDs)
+        },
+        activeSpaceChange: { [weak self] in self?.cancelStaleLiveSessionAfterSpaceChange() }
+    )
     private(set) var windowSnapshot: @Sendable (DisplayLayout, pid_t?) -> [WindowTarget] = WindowCatalog.snapshot
     var currentLayout: DisplayLayout { layoutProvider() }
     private(set) var entries: [CGDirectDisplayID: Entry] = [:]
@@ -338,6 +350,7 @@ public final class OverlayController {
     /// Attribution for recording an area framed by a window click.
     var framed: (window: WindowTarget, area: CGRect)?
     private var windowPicker: WindowPickerController?
+    private var isWindowPickerSession = false
     private let snapshotScheduler = WindowSnapshotScheduler()
     private let pointerSnapshotScheduler = WindowSnapshotScheduler()
     private var snapshotStore: WindowSnapshotStore?
@@ -347,8 +360,6 @@ public final class OverlayController {
     var pointerSelectionWasCycled = false
     private var loadSnapshotChoices: ((Bool) async throws -> [WindowCatalog.Choice])?
     private var hoverSnapshotTask: Task<Void, Never>?
-    private var previewBlurJobs: [CGWindowID: Task<Void, Never>] = [:]
-    private var previewBlurImages: [CGWindowID: (source: ObjectIdentifier, image: CGImage?)] = [:]
     private var startupSnapshotTask: Task<Void, Never>?
     private var hoverSnapshotTarget: WindowTarget?
     private var selectionSnapshotTask: Task<Void, Never>?
@@ -412,35 +423,43 @@ public final class OverlayController {
     var injectedFramePresented: ((CGDirectDisplayID) -> Void)?
     var disablesStartupWatchdogForTesting = false
     func debugPanel(for displayID: CGDirectDisplayID) -> OverlayPanel? { entries[displayID]?.panel }
+    var debugHasScheduledPanelRefresh: Bool { panelLifecycle.hasScheduledRefresh }
+    var debugCompletedPanelRefreshTasks: Int { panelLifecycle.completedRefreshTaskCount }
     #endif
 
     public convenience init(topology: DisplayTopology, capturer: ScreenCapturer) {
         self.init(layoutProvider: { topology.layout }, capturer: capturer)
     }
 
-    init(layoutProvider: @escaping () -> DisplayLayout, capturer: ScreenCapturer, spaceNotifications: NotificationCenter = NSWorkspace.shared.notificationCenter) {
+    init(
+        layoutProvider: @escaping () -> DisplayLayout, capturer: ScreenCapturer,
+        spaceNotifications: NotificationCenter = NSWorkspace.shared.notificationCenter,
+        panelRefreshDelay: Duration = .milliseconds(500),
+        panelRefreshSleep: @escaping OverlayPanelLifecycle.Sleep = { try await Task.sleep(for: $0) }
+    ) {
         self.layoutProvider = layoutProvider
         self.capturer = capturer
         self.spaceNotifications = spaceNotifications
-    }
-
-    isolated deinit {
-        if let spaceObserver { spaceNotifications.removeObserver(spaceObserver) }
+        self.panelRefreshDelay = panelRefreshDelay
+        self.panelRefreshSleep = panelRefreshSleep
+        _ = panelLifecycle
     }
 
     /// Creates the panels for the current displays ahead of time, so the hotkey only has to show them.
     public func prepare() {
-        prepare(refreshing: nil)
+        panelLifecycle.prepare()
     }
 
-    /// Recreates a display's panel before a new selection so macOS binds it to the active Space again.
-    func prepare(refreshing displayID: CGDirectDisplayID?) {
+    /// Recreates invalid panels and prepares panels for newly attached displays.
+    private func refreshPanels(refreshing displayIDs: Set<CGDirectDisplayID>) {
+        guard !isActive else {
+            panelLifecycle.invalidate(displays: currentLayout.displays.map(\.id))
+            return
+        }
         let layout = currentLayout
+        let connectedIDs = Set(layout.displays.map(\.id))
         for (id, entry) in entries {
-            if isActive, id == annotatedDisplay, Self.keepsAnnotating(on: entry.view.display, in: layout) {
-                continue
-            }
-            if id != displayID,
+            if connectedIDs.contains(id), !displayIDs.contains(id),
                let current = layout.display(id: id),
                current.frame == entry.view.display.frame,
                current.pixelSize == entry.view.display.pixelSize,
@@ -448,7 +467,7 @@ public final class OverlayController {
                 continue
             }
             entry.panel.orderOut(nil)
-            if id == displayID { entry.panel.close() }
+            entry.panel.close()
             entries[id] = nil
         }
         for display in layout.displays where entries[display.id] == nil {
@@ -460,6 +479,12 @@ public final class OverlayController {
             panel.contentView = view
             entries[display.id] = Entry(panel: panel, view: view)
         }
+    }
+
+    private func cancelStaleLiveSessionAfterSpaceChange() {
+        guard !holdsStill, !isWindowPickerSession, windowPicker == nil else { return }
+        previousApp = nil
+        cancel()
     }
 
     /// - Parameters:
@@ -502,6 +527,8 @@ public final class OverlayController {
         let beginning = LatencyProbe("overlay.begin")
         let visible = LatencyProbe("overlay.visible")
         let frozen = LatencyProbe("overlay.frozen")
+        cursorVisibility.end()
+        prepare()
         let handoff = startSession(
             mode: mode, purpose: purpose, options: options, includingOwnWindowID: includingOwnWindowID,
             transientCaptureWantsHDR: transientCaptureWantsHDR, completion: completion
@@ -509,11 +536,8 @@ public final class OverlayController {
         allInOneMode = restoringAllInOneMode
         allInOneAreaOnly = restoringAllInOneAreaOnly
 
-        // Recreate the primary display's panel each session. A panel reused after appearing alongside a full-screen
-        // app can remain associated with the previous Space, leaving later selections invisible on that display.
-        prepare(refreshing: currentLayout.primary?.id)
-        let pointer = NSEvent.mouseLocation
         let layout = currentLayout
+        let pointer = NSEvent.mouseLocation
         let pointerDisplay = layout.display(at: pointer) ?? layout.primary
         if presentsPanels, purpose == .screenshot, !self.options.recapturesLive {
             let current = WindowCatalog.captureScene(layout: layout, excludingPID: windowsExcluded)
@@ -531,13 +555,13 @@ public final class OverlayController {
             beginning.end()
             return
         }
+        isWindowPickerSession = false
 
         // Standard window targets are read only for window mode; live area screenshots check for transient panels separately.
         windows = mode == .window ? windowSelectionTargets(in: layout) : []
         selectedWindows = []
         let viewMode: OverlayView.Mode = mode == .window ? .window : .area
         let holdsStill = holdsStill
-        observeSpaceChanges(in: session, holdsStill: holdsStill)
         hasInput = false
         chosenAhead = initialChosenArea(mode: mode, explicit: area, pointer: pointer, on: pointerDisplay).flatMap(choose)
         let firstDisplay = holdsStill ? chosenAhead?.display ?? pointerDisplay : pointerDisplay
@@ -678,6 +702,7 @@ public final class OverlayController {
     ) -> Bool {
         guard mode == .windowPicker, let pointerDisplay,
               purpose == .screenshot || purpose == .record else { return false }
+        isWindowPickerSession = true
         hasInput = true
         windowLease = ActiveResources.shared.acquire(.window)
         guard let pending = transientWindowTask else {
@@ -755,17 +780,6 @@ public final class OverlayController {
         Task { [weak self] in
             guard let self, isActive, session == self.session else { return }
             showPanels(probe: probes.visible, acceptingInput: false)
-        }
-    }
-
-    private func observeSpaceChanges(in session: Int, holdsStill: Bool) {
-        guard !holdsStill else { return }
-        spaceObserver = spaceNotifications.addObserver(forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated {
-                guard let self, self.isActive, self.session == session, !self.holdsStill, self.windowPicker == nil else { return }
-                self.previousApp = nil
-                self.cancel()
-            }
         }
     }
 
@@ -1301,6 +1315,7 @@ public final class OverlayController {
         tight.hasPaddedPopupBounds = target.hasPaddedPopupBounds
         tight.isFocusSensitive = target.isFocusSensitive
         tight.isElevatedDisplayCovering = target.isElevatedDisplayCovering
+        tight.globalAlpha = target.globalAlpha
         return tight
     }
 
@@ -2265,11 +2280,10 @@ public final class OverlayController {
         onDidEnd?()
         completion?(outcome, scrollingWindowID)
         if session == endedSession { clearEndedSessionData() }
+        panelLifecycle.sessionDidEnd()
     }
 
     private func closeSessionResources() {
-        if let spaceObserver { spaceNotifications.removeObserver(spaceObserver) }
-        spaceObserver = nil
         windowPicker?.close()
         windowPicker = nil
         transientWindowTask?.cancel()
@@ -2294,6 +2308,7 @@ public final class OverlayController {
 
     private func clearOverlayStateForEnd() {
         isActive = false
+        isWindowPickerSession = false
         options = SessionOptions()
         allInOneMode = nil
         allInOneSelectedWindows = []
@@ -2462,54 +2477,41 @@ extension OverlayController {
         let catalog = hoverWindows.isEmpty ? windows : hoverWindows
         let snapshots = targets.compactMap { snapshotStore?.cached($0) ?? pregrabbedWindow(for: $0) }
         let renderedIDs = Set(snapshots.map(\.target.id))
-        let occlusion = Dictionary(uniqueKeysWithValues: snapshots.compactMap { snapshot -> (CGWindowID, [CGRect])? in
-            guard let index = catalog.firstIndex(where: { $0.id == snapshot.target.id }) else { return nil }
-            let picture = snapshot.selectionPictureFrame(in: currentLayout)
-            let overlaps = catalog[..<index].compactMap { front -> CGRect? in
-                // Display-sized overlays may be transparent across almost all their bounds.
-                guard !front.isElevatedDisplayCovering, !renderedIDs.contains(front.id) else { return nil }
-                let overlap = front.frame.intersection(picture)
-                return overlap.isEmpty ? nil : overlap
-            }
+        // Keyboard cycling reaches windows behind the one under the pointer, which then does cover them.
+        let passedThrough = pointerSelectionWasCycled ? nil : pointer
+        var occlusion = Dictionary(uniqueKeysWithValues: snapshots.compactMap { snapshot -> (CGWindowID, [CGRect])? in
+            let overlaps = Self.coveringRects(
+                over: snapshot.target, picture: snapshot.selectionPictureFrame(in: currentLayout), in: catalog,
+                skipping: renderedIDs, passedThroughAt: snapshot.target.id == target?.id ? passedThrough : nil
+            )
             return overlaps.isEmpty ? nil : (snapshot.target.id, overlaps)
         })
-        let activeIDs = Set(occlusion.keys)
-        for id in Array(previewBlurJobs.keys) where !activeIDs.contains(id) {
-            previewBlurJobs.removeValue(forKey: id)?.cancel()
+        // The hovered window's covered edges are marked before its own pixels arrive, so they never wait on a rest.
+        if let target, !renderedIDs.contains(target.id) {
+            let overlaps = Self.coveringRects(
+                over: target, picture: target.frame, in: catalog, skipping: renderedIDs, passedThroughAt: passedThrough
+            )
+            if !overlaps.isEmpty { occlusion[target.id] = overlaps }
         }
-        previewBlurImages = previewBlurImages.filter { activeIDs.contains($0.key) }
-        for snapshot in snapshots where activeIDs.contains(snapshot.target.id) {
-            prepareOccludedPreview(for: snapshot)
-        }
-        let blurred = previewBlurImages.compactMapValues(\.image)
         for entry in entries.values {
-            entry.view.showWindowPreviews(snapshots, occlusion: occlusion, blurred: blurred)
+            entry.view.showWindowPreviews(snapshots, occlusion: occlusion)
         }
     }
 
-    private func prepareOccludedPreview(for snapshot: WindowSnapshot) {
-        let id = snapshot.target.id
-        let image = snapshot.frame.image
-        let key = ObjectIdentifier(image)
-        guard previewBlurImages[id]?.source != key, previewBlurJobs[id] == nil else { return }
-        previewBlurImages[id] = nil
-        previewBlurJobs[id] = Task { [weak self] in
-            let blurred = await Task.detached(priority: .userInitiated) {
-                Self.blurOccludedPreview(image, pixelsPerPoint: snapshot.pixelsPerPoint)
-            }.value
-            guard let self, !Task.isCancelled else { return }
-            previewBlurJobs[id] = nil
-            previewBlurImages[id] = (key, blurred)
-            renderWindowPreviews(hovering: hoverSnapshotTarget)
+    /// The parts of `picture` that windows in front of `window` in `catalog` cover. A window drawn fully transparent
+    /// covers nothing, nor does a display-sized overlay above the windows, nor one the pointer passed through to reach
+    /// `window` at `pointer` (transparent where it points, as a full-screen app's overlay can be across its bounds).
+    static func coveringRects(
+        over window: WindowTarget, picture: CGRect, in catalog: [WindowTarget],
+        skipping rendered: Set<CGWindowID> = [], passedThroughAt pointer: CGPoint? = nil
+    ) -> [CGRect] {
+        guard let index = catalog.firstIndex(where: { $0.id == window.id }) else { return [] }
+        return catalog[..<index].compactMap { front -> CGRect? in
+            guard front.globalAlpha > 0, !front.isElevatedDisplayCovering, !rendered.contains(front.id),
+                  !(pointer.map(front.frame.contains) ?? false) else { return nil }
+            let overlap = front.frame.intersection(picture)
+            return overlap.isEmpty ? nil : overlap
         }
-    }
-
-    nonisolated static func blurOccludedPreview(_ image: CGImage, pixelsPerPoint: CGFloat) -> CGImage? {
-        let scale = min(1, 640 / CGFloat(max(image.width, image.height)))
-        let reduced = CIImage(cgImage: image).transformed(by: CGAffineTransform(scaleX: scale, y: scale))
-        let blurred = reduced.clampedToExtent()
-            .applyingGaussianBlur(sigma: max(1, 9 * pixelsPerPoint * scale))
-        return CIContext(options: [.cacheIntermediates: false]).createCGImage(blurred, from: reduced.extent.integral)
     }
 
     private func clearSelectionSnapshots(retaining targets: [WindowTarget] = []) {
@@ -2518,9 +2520,6 @@ extension OverlayController {
         setupSnapshots = nil
         deferredCapture = nil
         cursorSnapshotStore?.discardUnpinned()
-        for job in previewBlurJobs.values { job.cancel() }
-        previewBlurJobs.removeAll()
-        previewBlurImages.removeAll()
         snapshotStore?.retainPins(for: targets)
         for entry in entries.values { entry.view.showWindowPreviews([]) }
     }
@@ -2636,6 +2635,7 @@ extension OverlayController {
             target.hasPaddedPopupBounds = original.hasPaddedPopupBounds
             target.isFocusSensitive = original.isFocusSensitive
             target.isElevatedDisplayCovering = original.isElevatedDisplayCovering
+            target.globalAlpha = original.globalAlpha
             return target
         }.sorted {
             (selectionOrder[$0.id] ?? Int.max) < (selectionOrder[$1.id] ?? Int.max)

@@ -24,6 +24,11 @@ public struct ModelPack: Codable, Hashable, Identifiable, Sendable {
     /// with "/" and names a fixed revision, so a file's content never changes under its address.
     public let mirrors: [URL]
     public let files: [File]
+    /// Earlier versions this build still reads (the VLM pack's version 1): one installed stays, and is read in this
+    /// version's place, until this version is installed, so that the pack keeps working while its update downloads, or if
+    /// the update is never downloaded (`ModelPackStore.standIn`). Without them an earlier version goes as soon as the
+    /// catalog lists a newer one.
+    public let readsEarlier: [String]?
 
     public struct License: Codable, Hashable, Sendable {
         /// "Apache-2.0".
@@ -57,7 +62,7 @@ public struct ModelPack: Codable, Hashable, Identifiable, Sendable {
 
     public init(
         id: String, version: String, name: String, summary: String, license: License, original: URL, host: String,
-        mirrors: [URL], files: [File]
+        mirrors: [URL], files: [File], readsEarlier: [String]? = nil
     ) {
         self.id = id
         self.version = version
@@ -68,6 +73,7 @@ public struct ModelPack: Codable, Hashable, Identifiable, Sendable {
         self.host = host
         self.mirrors = mirrors
         self.files = files
+        self.readsEarlier = readsEarlier
     }
 
     /// Every file's size, added up: what the download takes and the disk keeps.
@@ -76,7 +82,10 @@ public struct ModelPack: Codable, Hashable, Identifiable, Sendable {
     /// Why a pack can't be used as listed, or nil when it can. The catalog is part of the app, so these are
     /// mistakes in a build; checked anyway, since every path lands on the disk.
     public var problem: String? {
-        guard Self.isName(id), Self.isName(version) else { return "id and version must be letters, digits, “.”, “-”, or “_”" }
+        guard Self.isName(id), Self.isName(version), (readsEarlier ?? []).allSatisfy(Self.isName) else {
+            return "id and versions must be letters, digits, “.”, “-”, or “_”"
+        }
+        guard !(readsEarlier ?? []).contains(version) else { return "an earlier version can't be the version listed" }
         guard !mirrors.isEmpty else { return "no mirrors" }
         for mirror in mirrors where (mirror.scheme != "https" && !Self.isLocal(mirror)) || !mirror.absoluteString.hasSuffix("/") {
             return "mirror \(mirror.absoluteString) must be https and end with “/”"
@@ -318,35 +327,38 @@ public enum ModelPackCatalog {
         ]
     )
 
-    /// PaddleOCR-VL-1.6 on MLX with 8-bit weights, and PP-DocLayoutV3 (the formula pack's file), made by
-    ///  and published on Hugging Face (Docs/ocr.md › The VLM pack): the text Capture Text,
-    /// the OCR panel, and Recognize Text in Image read holds the tables and charts in a picture a row a line, read in the
-    /// text reader (Packages/OhMyShotVLM), and the panel shows them as tables. Until it is installed, nothing but
-    /// Settings › Text mentions it.
+    /// PaddleOCR-VL-1.8 on MLX with 8-bit weights, and PP-DocLayoutV3 (the formula pack's file), made by
+    /// `Tools/model-packs/vlm_pack.py` and published on Hugging Face (Docs/ocr.md › The VLM pack, › PaddleOCR-VL-1.8):
+    /// the text Capture Text, the OCR panel, and Recognize Text in Image read holds the tables and charts in a picture a
+    /// row a line, read in the text reader (Packages/OhMyShotVLM), and the panel shows them as tables. Until it is
+    /// installed, nothing but Settings › Text mentions it. Version 2 is PaddleOCR-VL-1.8 (version 1 was 1.6; the id
+    /// stays, so an installed version 1 is offered the update, its layout files carried over). The text reader reads
+    /// both alike, so version 1 stays in use until version 2 is installed in its place (`readsEarlier`).
     public static let paddleOCRVL = ModelPack(
-        id: "paddleocr-vl-1.6", version: "1",
+        id: "paddleocr-vl-1.6", version: "2",
         name: String(localized: "Tables and Charts", bundle: .module),
         summary: String(
-            localized: "PaddleOCR-VL-1.6 and PP-DocLayoutV3, by PaddlePaddle: recognized text holds each table and chart as rows you can paste into a spreadsheet. Reading one takes about 2.6 GB of memory.",
+            localized: "PaddleOCR-VL-1.8 and PP-DocLayoutV3, by PaddlePaddle: recognized text holds each table and chart as rows you can paste into a spreadsheet. Reading one takes about 2.6 GB of memory.",
             bundle: .module
         ),
         license: .init(name: "Apache-2.0", file: "LICENSE.txt", url: URL(string: "https://www.apache.org/licenses/LICENSE-2.0")!),
-        original: URL(string: "https://huggingface.co/PaddlePaddle/PaddleOCR-VL-1.6")!,
+        original: URL(string: "https://huggingface.co/PaddlePaddle/PaddleOCR-VL-1.8")!,
         host: "Hugging Face",
         mirrors: [
-            URL(string: "https://huggingface.co/MoraxCheng/ohmyshot-paddleocr-vl-1.6-mlx/resolve/59c48a3af69917b4baa5468ae5aa43b22ec51e52/")!,
+            URL(string: "https://huggingface.co/MoraxCheng/ohmyshot-paddleocr-vl-1.8-mlx/resolve/52bf623902cd5f6d70ba5cccdec0706279f0ecd2/")!,
         ],
         files: [
-            .init(path: "LICENSE.txt", size: 12_820, sha256: "439061fae6525b51c683e74f725b072110e7d1c0172f533dc2aaedc414730192"),
-            .init(path: "README.md", size: 3_013, sha256: "1f860c7e030748d80732676f6ed74a5b14846460765c5058bfa1bba805e524ef"),
-            .init(path: "config.json", size: 2_676, sha256: "45b2be187cfff706db3f67e959020f99223a131baceb6af2f9a4c932999d726f"),
+            .init(path: "LICENSE.txt", size: 12_995, sha256: "e367a1852305e548b596a8abfd40fbd721ecefa730571b97086d57cd10d83714"),
+            .init(path: "README.md", size: 3_114, sha256: "1cb81edffed96bce6d6fb0590854ded9ca2a539b574ed011d91cfed37b5acd02"),
+            .init(path: "config.json", size: 2_676, sha256: "a6960a3551f6a375c5e1fc719554b04e9fd016bfe12bb43c75d148be248ab142"),
             .init(path: "layout.json", size: 256, sha256: "2f89e2ae42f686cd6a6a99bd5985267f1cfe97bf83fee4adf03d44453731290d"),
             .init(path: "layout.mlpackage/Data/com.apple.CoreML/model.mlmodel", size: 504_449, sha256: "5a29516751c43bda726b44d53771038abe22d24519e69fda170ae41d5bb75c0e"),
             .init(path: "layout.mlpackage/Data/com.apple.CoreML/weights/weight.bin", size: 33_164_480, sha256: "6c86ccbdef3ff798bd6c3507a115c0f04469afaa48f8ca4b0365070153b595a8"),
             .init(path: "layout.mlpackage/Manifest.json", size: 617, sha256: "b844a26da844086b3f063cd077518c7d210531921a46cc71b814094bbaa80b3a"),
-            .init(path: "model.safetensors", size: 1_088_866_630, sha256: "3abce24b6c447cce0e56ae9fd7464d507c4b288080bdc92526a07668c3a0a0e7"),
+            .init(path: "model.safetensors", size: 1_088_866_630, sha256: "c20ee2be998256854822389cc1e0876b9e316b7df058197ee49de44cc03535e1"),
             .init(path: "prompts.json", size: 705, sha256: "cda18d25b83d00028630edcaf2a824fe603d251f876dd7adfc455c143d5b7d4b"),
             .init(path: "vocabulary.json", size: 1_099_459, sha256: "55b3ac02fbe7e643b4edb10c172712be5e6acceba40126d18fd23aa25b91f15a"),
-        ]
+        ],
+        readsEarlier: ["1"]
     )
 }

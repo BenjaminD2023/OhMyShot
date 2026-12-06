@@ -607,6 +607,156 @@ struct ModelPackTests {
     }
 
     @MainActor
+    @Test func anEarlierVersionTheBuildReadsStandsInUntilTheUpdateIsInstalled() async throws {
+        let rig = try rig()
+        let host = "packs-stand-in.test"
+        var changed = rig.files
+        changed["det.mlpackage/Data/weights/weight.bin"] = Self.bytes(10_000, seed: 4)
+        let served = rig.files.mapKeys { "org/repo/resolve/abc123/\($0)" }.merging(changed.mapKeys { "org/repo/resolve/def456/\($0)" }) { a, _ in a }
+        PackStubProtocol.install(host: host, .init(files: served))
+        let old = pack(hosts: [host], files: rig.files, version: "1")
+        _ = try await rig.downloader.download(old)
+        let listed = pack(hosts: [host], files: changed, version: "2")
+        let new = ModelPack(
+            id: listed.id, version: listed.version, name: listed.name, summary: listed.summary, license: listed.license, original: listed.original,
+            host: listed.host, mirrors: [URL(string: "https://\(host)/org/repo/resolve/def456/")!], files: listed.files, readsEarlier: ["1"]
+        )
+        #expect(new.problem == nil)
+        let center = ModelPackCenter(packs: [new], store: rig.store, downloader: rig.downloader)
+        var removals = 0
+        center.onRemoved = { removals += 1 }
+        let shared = new.size - 10_000
+        await center.refresh()
+        // Version 1 stays and is read in version 2's place; the update is offered, what the two share carried over.
+        #expect(removals == 0)
+        #expect(center.installedFolder(of: new) == rig.store.folder(of: old))
+        #expect(center.state(of: new) == .updateAvailable(from: "1", carried: shared))
+        await center.refresh()
+        #expect(center.installedFolder(of: new) == rig.store.folder(of: old) && center.state(of: new) == .updateAvailable(from: "1", carried: shared))
+
+        // The update cancelled, it is offered again, and version 1 still read.
+        center.cancel(new)
+        try await waitUntil { center.state(of: new) == .updateAvailable(from: "1", carried: shared) && center.installedFolder(of: new) != nil }
+        #expect(center.installedFolder(of: new) == rig.store.folder(of: old))
+
+        // Installed, version 2 is read and version 1 goes.
+        center.download(new)
+        try await waitUntil { if case .installed = center.state(of: new) { true } else { false } }
+        try await waitUntil { removals == 1 }
+        #expect(center.installedFolder(of: new) == rig.store.folder(of: new))
+        #expect(!FileManager.default.fileExists(atPath: rig.store.folder(of: old).path(percentEncoded: false)))
+        let fetched = PackStubProtocol.requests(host: host).filter { $0.path.contains("/def456/") }.map { String($0.path.split(separator: "/def456/").last!) }
+        #expect(Set(fetched) == ["det.mlpackage/Data/weights/weight.bin"])
+    }
+
+    @MainActor
+    @Test func anEarlierVersionStandingInThatCantBeReadGoes() async throws {
+        let rig = try rig()
+        let host = "packs-stand-in-broken.test"
+        PackStubProtocol.install(host: host, .init(files: rig.files.mapKeys { "org/repo/resolve/abc123/\($0)" }))
+        let old = pack(hosts: [host], files: rig.files, version: "1")
+        _ = try await rig.downloader.download(old)
+        let listed = pack(hosts: [host], files: rig.files, version: "2")
+        let new = ModelPack(
+            id: listed.id, version: listed.version, name: listed.name, summary: listed.summary, license: listed.license, original: listed.original,
+            host: listed.host, mirrors: listed.mirrors, files: listed.files, readsEarlier: ["1"]
+        )
+        let center = ModelPackCenter(packs: [new], store: rig.store, downloader: rig.downloader)
+        await center.refresh()
+        #expect(center.installedFolder(of: new) == rig.store.folder(of: old))
+        center.invalidateInstalledPack(new)
+        #expect(center.installedFolder(of: new) == nil)
+        #expect(!FileManager.default.fileExists(atPath: rig.store.folder(of: old).path(percentEncoded: false)))
+        // Without `readsEarlier` an earlier version is never read.
+        let plain = ModelPackCenter(packs: [listed], store: rig.store, downloader: rig.downloader)
+        _ = try await rig.downloader.download(old)
+        await plain.refresh()
+        #expect(plain.installedFolder(of: listed) == nil)
+        #expect(!FileManager.default.fileExists(atPath: rig.store.folder(of: old).path(percentEncoded: false)))
+    }
+
+    @MainActor
+    @Test func anUpdateWaitingIsFoundWithoutChangingTheDisk() async throws {
+        let rig = try rig()
+        let host = "packs-waiting.test"
+        var changed = rig.files
+        changed["det.mlpackage/Data/weights/weight.bin"] = Self.bytes(10_000, seed: 4)
+        let served = rig.files.mapKeys { "org/repo/resolve/abc123/\($0)" }.merging(changed.mapKeys { "org/repo/resolve/def456/\($0)" }) { a, _ in a }
+        PackStubProtocol.install(host: host, .init(files: served))
+        let old = pack(hosts: [host], files: rig.files, version: "1")
+        _ = try await rig.downloader.download(old)
+        // The changed weights stop at 3000 bytes until released: the update is surely under way when it is paused.
+        PackStubProtocol.change(host: host) { $0.chunkDelay = .milliseconds(5); $0.holdsAfter = 3000 }
+        let listed = pack(hosts: [host], files: changed, version: "2")
+        let new = ModelPack(
+            id: listed.id, version: listed.version, name: listed.name, summary: listed.summary, license: listed.license, original: listed.original,
+            host: listed.host, mirrors: [URL(string: "https://\(host)/org/repo/resolve/def456/")!], files: listed.files, readsEarlier: ["1"]
+        )
+        let center = ModelPackCenter(packs: [new], store: rig.store, downloader: rig.downloader)
+        let disk = { (try? FileManager.default.subpathsOfDirectory(atPath: rig.store.root.path(percentEncoded: false)))?.sorted() ?? [] }
+        #expect(await ModelPackCenter(packs: [listed], store: ModelPackStore(root: rig.store.root.appending(path: "empty")), downloader: rig.downloader).waitingUpdates().isEmpty)
+
+        // Version 1 installed and 2 listed: found before Settings has looked, and nothing written meanwhile.
+        let before = disk()
+        let waiting = ModelPackCenter.WaitingUpdate(pack: new, from: "1", readsMeanwhile: true)
+        #expect(await center.waitingUpdates() == [waiting])
+        #expect(disk() == before)
+        #expect(center.loadState == .unloaded)
+
+        // Once Settings has looked (files carried over, the marker written) it still waits, as Settings says.
+        await center.refresh()
+        #expect(center.state(of: new) == .updateAvailable(from: "1", carried: new.size - 10_000))
+        #expect(await center.waitingUpdates() == [waiting])
+
+        // Started and paused (resuming clears the marker), it still waits: version 1 says what it replaces.
+        center.download(new)
+        let big = new.files.first { $0.path == "det.mlpackage/Data/weights/weight.bin" }!
+        try await waitUntil { (ModelPackStore.size(of: ModelPackStore.partial(of: ModelPackStore.place(big.path, under: rig.store.downloadFolder(of: new)))) ?? 0) >= 3000 }
+        center.pause(new)
+        try await waitUntil { if case .paused = center.state(of: new) { true } else { false } }
+        #expect(rig.store.updateOrigin(of: new) == nil)
+        #expect(await center.waitingUpdates() == [waiting])
+
+        // Installed, it waits no more.
+        PackStubProtocol.change(host: host) { $0.chunkDelay = nil; $0.holdsAfter = nil }
+        PackStubProtocol.release(host: host)
+        center.download(new)
+        try await waitUntil { if case .installed = center.state(of: new) { true } else { false } }
+        #expect(await center.waitingUpdates().isEmpty)
+    }
+
+    @MainActor
+    @Test func anUpdateOfAPackWithoutAStandInWaitsAfterItsOldVersionIsCleared() async throws {
+        let rig = try rig()
+        let host = "packs-waiting-plain.test"
+        PackStubProtocol.install(host: host, .init(files: rig.files.mapKeys { "org/repo/resolve/abc123/\($0)" }))
+        let old = pack(hosts: [host], files: rig.files, version: "1")
+        _ = try await rig.downloader.download(old)
+        let new = pack(hosts: [host], files: rig.files, version: "2")
+        let center = ModelPackCenter(packs: [new], store: rig.store, downloader: rig.downloader)
+        let waiting = ModelPackCenter.WaitingUpdate(pack: new, from: "1", readsMeanwhile: false)
+        #expect(await center.waitingUpdates() == [waiting])
+        // Settings clears version 1 away; the marker it leaves still says what the update replaces.
+        await center.refresh()
+        #expect(!FileManager.default.fileExists(atPath: rig.store.folder(of: old).path(percentEncoded: false)))
+        #expect(await center.waitingUpdates() == [waiting])
+        // A pack never installed has no update.
+        let other = pack(hosts: [host], files: rig.files, version: "2", id: "other-pack")
+        #expect(rig.store.waitingUpdate(of: other) == nil)
+    }
+
+    @Test func aWaitingUpdateIsAskedAboutOncePerVersion() {
+        let files = ["LICENSE.txt": Data("License".utf8)]
+        let first = ModelPackCenter.WaitingUpdate(pack: pack(hosts: ["a.test"], files: files, version: "2", id: "first"), from: "1", readsMeanwhile: true)
+        let second = ModelPackCenter.WaitingUpdate(pack: pack(hosts: ["a.test"], files: files, version: "3", id: "second"), from: "2", readsMeanwhile: false)
+        let both = [first, second]
+        #expect(ModelPackCenter.WaitingUpdate.due(both) { _ in nil } == both)
+        #expect(ModelPackCenter.WaitingUpdate.due(both) { $0 == "first" ? "2" : nil } == [second])
+        // Asked about an earlier update of the pack, this one is asked about too.
+        #expect(ModelPackCenter.WaitingUpdate.due(both) { $0 == "first" ? "1" : "3" } == [first])
+    }
+
+    @MainActor
     @Test func preparingStateRunsBeforeInstalled() async throws {
         let rig = try rig()
         let host = "packs-preparing.test"

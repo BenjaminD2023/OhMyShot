@@ -19,12 +19,22 @@ public enum TableMerge {
         public var rows: [[String]]
         /// Whether the model said it was done, rather than stopping at its length or a deadline.
         public var isWhole: Bool
+        /// Its region on the picture put straight, when it was read there (`Straightening`): `box` is upright around
+        /// where that lies in the picture, a larger region once it is carried back.
+        public var straightBox: CGRect?
 
-        public init(kind: Kind, box: CGRect, rows: [[String]], isWhole: Bool) {
+        public init(kind: Kind, box: CGRect, rows: [[String]], isWhole: Bool, straightBox: CGRect? = nil) {
             self.kind = kind
             self.box = box
             self.rows = rows
             self.isWhole = isWhole
+            self.straightBox = straightBox
+        }
+
+        /// The table read on the picture put straight as `how` says, its region upright around where it lies in the
+        /// picture's own pixels.
+        public func original(through how: Straightening) -> Table {
+            Table(kind: kind, box: how.original(box), rows: rows, isWhole: isWhole, straightBox: box)
         }
     }
 
@@ -57,28 +67,72 @@ public enum TableMerge {
         public var refused: [(index: Int, refusal: Refusal)]
         /// Rows at the picture's edge left as Vision read them (`trimmed`).
         public var cutRows: Int
+        /// The charts taken without the first row the model made up for them (`withoutMadeUpHeader`), by their place in
+        /// the tables given.
+        public var madeUpHeaders: [Int] = []
     }
 
     /// `lines` (in reading order) with each table that bears itself out in place of the lines inside its box; with the
     /// `picture`'s bounds, a row its edge cuts through is left to Vision.
+    ///
+    /// On a page turned in the picture (`PageSlant`) the lines are judged as they lie on it turned level, and each row
+    /// taken has its own corners, turned with the page, so that it is put in order among the lines around the table. On
+    /// a photographed page read put straight (`OCRLine.straightening`), likewise as they lie on the page straightened.
     public static func merged(_ lines: [OCRLine], with tables: [Table], in picture: CGRect? = nil) -> Merged {
         var lines = lines
         var merged = Merged(lines: lines, tables: [], taken: [], regions: [], refused: [], cutRows: 0)
+        let how = lines.lazy.compactMap(\.straightening).first
+        let angle = how == nil ? PageSlant.angle(of: lines) : nil
         for (index, read) in tables.enumerated() {
-            let table = picture.map { trimmed(read, against: lines, in: $0) } ?? read
-            let inside = lines.indices.filter { isInside(lines[$0].box, table.box) }
-            if let refusal = refusal(of: table, against: inside.map { lines[$0] }) {
+            var table = read
+            if let how, picture != nil, let straight = read.straightBox {
+                // Read on the picture put straight: its rows at that picture's edge are found there.
+                let level = Table(kind: read.kind, box: straight, rows: read.rows, isWhole: read.isWhole)
+                let cut = trimmed(level, against: lines.map { how.straightened($0) }, in: CGRect(origin: .zero, size: how.size))
+                if cut.box != straight || cut.rows != read.rows { table = cut.original(through: how) }
+            } else if let picture {
+                table = trimmed(read, against: lines, in: picture)
+            }
+            // The table's corners in the picture, and its region on the page put straight or turned level.
+            var turned: OCRLine.Corners?, region: CGRect?
+            if let how {
+                let straight = table.straightBox ?? how.straightened(OCRLine.Corners(table.box)).bounds
+                (turned, region) = (how.original(OCRLine.Corners(straight)), straight)
+            } else if let angle, let corners = PageSlant.corners(of: table.box, turnedBy: angle) {
+                (turned, region) = (corners, corners.applying(PageSlant.leveling(angle)).bounds)
+            }
+            let inside: [Int], judged: [OCRLine]
+            if let region, let level = how.map({ how in lines.map { how.straightened($0) } }) ?? angle.map({ PageSlant.level(lines, by: $0) }) {
+                // Upright boxes of a turned paragraph's lines reach into the table's: which lines lie in it is seen on
+                // the page put straight.
+                inside = lines.indices.filter { isInside(level[$0].box, region) }
+                judged = inside.map { level[$0] }
+            } else {
+                inside = lines.indices.filter { isInside(lines[$0].box, table.box) }
+                judged = inside.map { lines[$0] }
+            }
+            let header = withoutMadeUpHeader(table, against: judged)
+            if let refusal = refusal(of: header ?? table, against: judged) {
                 merged.refused.append((index, refusal))
                 continue
+            }
+            if let header {
+                table = header
+                merged.madeUpHeaders.append(index)
             }
             let rows = table.rows.filter { row in row.contains { !$0.isEmpty } }
             let height = table.box.height / CGFloat(rows.count)
             let rowLines = rows.enumerated().map { row, cells in
-                OCRLine(
+                // On a squared page a row's share of the table is taken where it is straight: perspective isn't even.
+                let part = if let how, let region { how.original(Self.row(row, of: rows.count, in: OCRLine.Corners(region))) }
+                    else { turned.map { Self.row(row, of: rows.count, in: $0) } }
+                var line = OCRLine(
                     text: cells.joined(separator: "\t"),
-                    box: CGRect(x: table.box.minX, y: table.box.minY + CGFloat(row) * height, width: table.box.width, height: height),
-                    confidence: 1, wrapsToNextLine: false, isExact: true, isTableRow: true
+                    box: part?.bounds ?? CGRect(x: table.box.minX, y: table.box.minY + CGFloat(row) * height, width: table.box.width, height: height),
+                    confidence: 1, wrapsToNextLine: false, isExact: true, isTableRow: true, corners: part
                 )
+                line.straightening = how
+                return line
             }
             let at = inside.first!
             for i in inside.reversed() { lines.remove(at: i) }
@@ -90,6 +144,18 @@ public enum TableMerge {
         }
         merged.lines = lines
         return merged
+    }
+
+    /// The corners of the `row`th of `count` rows of equal height across a region with `corners`.
+    static func row(_ row: Int, of count: Int, in corners: OCRLine.Corners) -> OCRLine.Corners {
+        func along(_ from: CGPoint, _ to: CGPoint, _ share: CGFloat) -> CGPoint {
+            CGPoint(x: from.x + (to.x - from.x) * share, y: from.y + (to.y - from.y) * share)
+        }
+        let top = CGFloat(row) / CGFloat(count), bottom = CGFloat(row + 1) / CGFloat(count)
+        return OCRLine.Corners(
+            topLeft: along(corners.topLeft, corners.bottomLeft, top), topRight: along(corners.topRight, corners.bottomRight, top),
+            bottomRight: along(corners.topRight, corners.bottomRight, bottom), bottomLeft: along(corners.topLeft, corners.bottomLeft, bottom)
+        )
     }
 
     /// `tables` (Vision's) without those lying where `merge` took a table, and with the tables taken after them.
@@ -122,15 +188,19 @@ public enum TableMerge {
         guard rows.count >= 2 else { return table }
         let near = table.box.height / CGFloat(rows.count) / 2
         let groups = visionRows(lines.filter { isInside($0.box, table.box) })
-        var top = table.box.minY, bottom = table.box.maxY
+        var top = table.box.minY, bottom = table.box.maxY, cut = false
         if top - picture.minY < near, let edge = edge(of: rows[0], next: rows[1], in: groups, fromTop: true) {
             rows.removeFirst()
             top = edge
+            cut = true
         }
         if picture.maxY - bottom < near, rows.count >= 2, let edge = edge(of: rows[rows.count - 1], next: rows[rows.count - 2], in: groups.reversed(), fromTop: false) {
             rows.removeLast()
             bottom = edge
+            cut = true
         }
+        // Nothing cut: the table as it came, its region on a straightened page (`straightBox`) with it.
+        guard cut else { return table }
         guard bottom > top else { return Table(kind: table.kind, box: table.box, rows: [], isWhole: table.isWhole) }
         return Table(kind: table.kind, box: CGRect(x: table.box.minX, y: top, width: table.box.width, height: bottom - top), rows: rows, isWhole: table.isWhole)
     }
@@ -203,14 +273,72 @@ public enum TableMerge {
         let seen = lines.map(\.text).joined(separator: " ")
         let read = rows.flatMap { $0 }.joined(separator: " ")
         // A chart's data holds what its labels say, while Vision also read its axis's steps; a table holds what Vision
-        // read and no more.
-        let seenNumbers = numbers(in: seen), readNumbers = numbers(in: read)
-        if !readNumbers.isEmpty, share(of: readNumbers, in: seenNumbers) < 0.8 { return .numbers }
-        if table.kind == .table, !seenNumbers.isEmpty, share(of: seenNumbers, in: readNumbers) < 0.8 { return .numbers }
+        // read and no more. A chart's values are what its numbers must bear out: its first column names them ("Q1",
+        // "2025"), and a name below the axis may lie outside the region, where its characters stand for little.
+        let values = table.kind == .chart ? rows.flatMap { $0.dropFirst() }.joined(separator: " ") : read
+        let seenNumbers = numbers(in: seen), readNumbers = numbers(in: values)
+        let numbersHold = (readNumbers.isEmpty || share(of: readNumbers, in: seenNumbers) >= 0.8)
+            && (table.kind != .table || seenNumbers.isEmpty || share(of: seenNumbers, in: readNumbers) >= 0.8)
+        // Where Vision is unsure of what it read (a page photographed blurred or from afar), it misreads digits one by
+        // one ("+12.4%" as "412.4%", "41,300" as "4,300"), and its runs of them don't bear out a reading that has them
+        // right. Its digits may bear it out in their order instead, nine in ten of them.
+        if !numbersHold, !(isUnsure(lines) && digitsHold(values, against: seen, both: table.kind == .table)) { return .numbers }
         let seenCharacters = characters(of: seen), readCharacters = characters(of: read)
         if share(of: readCharacters, in: seenCharacters) < 0.75 { return .characters }
         if table.kind == .table, share(of: seenCharacters, in: readCharacters) < 0.75 { return .characters }
         return nil
+    }
+
+    /// `table` without its first row, when it is a chart's and the model made the row up: none of its cells has a digit or
+    /// stands among what Vision read there ("Category", "Percentage" over a chart that names neither). The model heads
+    /// the rows it reads off a chart with names of its own, which the text mustn't take for the picture's; with them the
+    /// chart's characters don't bear out against Vision's. Nil when the chart has no such row, or for a table.
+    static func withoutMadeUpHeader(_ table: Table, against lines: [OCRLine]) -> Table? {
+        guard table.kind == .chart else { return nil }
+        let rows = table.rows.filter { row in row.contains { !$0.isEmpty } }
+        guard rows.count >= 3, let first = rows.first else { return nil }
+        let seen = String(characters(of: lines.map(\.text).joined(separator: " ")))
+        let madeUp = first.allSatisfy { cell in
+            let read = String(characters(of: cell))
+            return read.isEmpty || (!read.contains(where: \.isNumber) && !seen.contains(read))
+        }
+        guard madeUp else { return nil }
+        return Table(kind: table.kind, box: table.box, rows: Array(rows.dropFirst()), isWhole: table.isWhole, straightBox: table.straightBox)
+    }
+
+    /// Whether Vision was unsure of the `lines` it read: their median confidence under 0.4, most of them at its lowest.
+    /// Vision gives a line 0.3, 0.5, or 1; the tables and charts on the corpus's screenshots have a median of 0.5 or more
+    /// (most of them 1), the steep photograph's blurred table 0.3 (Docs/ocr.md › Photographs of pages). Not the mean: L2
+    /// reading the header over again (`SecondReading`), with its own confidence of 0.998, took that page's from 0.37 to 0.42.
+    static func isUnsure(_ lines: [OCRLine]) -> Bool {
+        let confidences = lines.map { Double($0.confidence) }.sorted()
+        guard !confidences.isEmpty else { return false }
+        let middle = confidences.count / 2
+        let median = confidences.count % 2 == 1 ? confidences[middle] : (confidences[middle - 1] + confidences[middle]) / 2
+        return median < 0.4
+    }
+
+    /// Whether the digits of `read` are, nine in ten, those of `seen` in the same order; `both` ways, for a table.
+    static func digitsHold(_ read: String, against seen: String, both: Bool) -> Bool {
+        let seenDigits = Array(seen.filter { $0.isASCII && $0.isNumber }), readDigits = Array(read.filter { $0.isASCII && $0.isNumber })
+        let common = Double(commonLength(readDigits, seenDigits))
+        if !readDigits.isEmpty, common < Double(readDigits.count) * 0.9 { return false }
+        return !both || seenDigits.isEmpty || common >= Double(seenDigits.count) * 0.9
+    }
+
+    /// The length of the longest run of `a`'s items found in `b` in the same order, not necessarily side by side.
+    static func commonLength<T: Equatable>(_ a: [T], _ b: [T]) -> Int {
+        guard !a.isEmpty, !b.isEmpty else { return 0 }
+        var previous = [Int](repeating: 0, count: b.count + 1)
+        for x in a {
+            var current = [0]
+            current.reserveCapacity(b.count + 1)
+            for (j, y) in b.enumerated() {
+                current.append(x == y ? previous[j] + 1 : max(previous[j + 1], current[j]))
+            }
+            previous = current
+        }
+        return previous[b.count]
     }
 
     /// The runs of digits in `text`: "1,240.5" is 1, 240, and 5, as Vision may read the separators otherwise.

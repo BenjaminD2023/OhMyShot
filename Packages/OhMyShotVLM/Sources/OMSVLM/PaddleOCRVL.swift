@@ -13,8 +13,9 @@ final class PaddleOCRVLModel: Module {
     }
 }
 
-/// PaddleOCR-VL-1.6 on MLX: reads one picture (a block of text, a table, a formula, a chart) with the task's prompt,
-/// greedily, one token at a time. Not thread-safe: one reading at a time.
+/// PaddleOCR-VL on MLX (1.8 in the pack; 1.6 before it, the same model with other weights): reads one picture (a block
+/// of text, a table, a formula, a chart) with the task's prompt, greedily, one token at a time. Not thread-safe: one
+/// reading at a time.
 public final class PaddleOCRVL {
     /// A task's prompt around the picture's tokens, tokenized when the pack was made: `<|begin_of_sentence|>User: `
     /// and `<|IMAGE_START|>` before, `<|IMAGE_END|>`, the task ("OCR:") and `\nAssistant:\n` after.
