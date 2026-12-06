@@ -678,7 +678,8 @@ public final class QuickAccessController {
     private func present(entering: UUID?, on displayID: CGDirectDisplayID) {
         // The panel is in the hand: it is laid out again where it is put down.
         guard moveStart == nil else { return }
-        guard let screen = NSScreen.screens.first(where: { $0.cgDirectDisplayID == displayID }) ?? NSScreen.main else { return }
+        let screens = NSScreen.screens
+        guard let screen = screens.first(where: { $0.cgDirectDisplayID == displayID }) ?? NSScreen.main else { return }
         let visible = screen.visibleFrame
         let preferences = actions.preferences()
         let margin = CardStackView.margin
@@ -690,9 +691,12 @@ public final class QuickAccessController {
         stack.corner = preferences.corner
         stack.deletesImmediately = preferences.deletesImmediately
         guard let panel else { return }
-        let frame = QuickAccessPlacement.panelFrame(
+        let cornerFrame = QuickAccessPlacement.panelFrame(
             corner: preferences.corner, visible: visible, panelWidth: CardStackView.width(for: size),
             panelHeight: CardStackView.height(for: visibleItems, size: size), margin: margin, offset: preferences.offset
+        )
+        let frame = QuickAccessPlacement.keepingPanelOnDisplay(
+            cornerFrame, display: screen.frame, neighboringDisplays: screens.filter { $0.frame != screen.frame }.map(\.frame)
         )
         let oldFrame = panel.frame
         let sameEdge = abs(oldFrame.minX - frame.minX) < 0.5

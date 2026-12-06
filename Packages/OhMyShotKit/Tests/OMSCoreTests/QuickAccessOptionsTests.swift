@@ -53,6 +53,21 @@ struct QuickAccessOptionsTests {
         #expect(QuickAccessPlacement.tallestStack(visible: CGRect(x: 0, y: 0, width: 1000, height: 800)) == 748)
     }
 
+    @Test func thePanelStaysOnAnUpperDisplayWhenItsMarginCrossesTheSeam() {
+        let main = CGRect(x: 0, y: 0, width: 2560, height: 1440)
+        let upper = CGRect(x: 960, y: 1440, width: 1600, height: 900)
+        let requested = QuickAccessPlacement.panelFrame(
+            corner: .bottomLeft, visible: upper, panelWidth: 288, panelHeight: 420, margin: 34
+        )
+
+        let corrected = QuickAccessPlacement.keepingPanelOnDisplay(
+            requested, display: upper, neighboringDisplays: [main]
+        )
+
+        #expect(corrected == CGRect(x: 952, y: 1440, width: 288, height: 420))
+        #expect(corrected.intersection(main).isEmpty)
+    }
+
     @Test func theStackFollowsThePointerOnlyWhenAskedTo() {
         #expect(QuickAccessPlacement.display(forCaptureOn: 1, pointerOn: 2, followsPointer: false) == 1)
         #expect(QuickAccessPlacement.display(forCaptureOn: 1, pointerOn: 2, followsPointer: true) == 2)

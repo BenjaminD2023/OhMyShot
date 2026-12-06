@@ -288,7 +288,20 @@ public final class OverlayController {
     private let layoutProvider: () -> DisplayLayout
     private let capturer: ScreenCapturer
     private let spaceNotifications: NotificationCenter
-    private var spaceObserver: (any NSObjectProtocol)?
+    private let panelRefreshDelay: Duration
+    private let panelRefreshSleep: OverlayPanelLifecycle.Sleep
+    private lazy var panelLifecycle = OverlayPanelLifecycle(
+        notificationCenter: spaceNotifications,
+        delay: panelRefreshDelay,
+        sleep: panelRefreshSleep,
+        currentDisplays: { [weak self] in self?.currentLayout.displays ?? [] },
+        isActive: { [weak self] in self?.isActive ?? false },
+        refreshPanels: { [weak self] displayIDs in
+            guard let self else { return }
+            self.refreshPanels(refreshing: displayIDs)
+        },
+        activeSpaceChange: { [weak self] in self?.cancelStaleLiveSessionAfterSpaceChange() }
+    )
     private(set) var windowSnapshot: @Sendable (DisplayLayout, pid_t?) -> [WindowTarget] = WindowCatalog.snapshot
     var currentLayout: DisplayLayout { layoutProvider() }
     private(set) var entries: [CGDirectDisplayID: Entry] = [:]
@@ -328,6 +341,7 @@ public final class OverlayController {
     /// Attribution for recording an area framed by a window click.
     var framed: (window: WindowTarget, area: CGRect)?
     private var windowPicker: WindowPickerController?
+    private var isWindowPickerSession = false
     private let snapshotScheduler = WindowSnapshotScheduler()
     private let pointerSnapshotScheduler = WindowSnapshotScheduler()
     private var snapshotStore: WindowSnapshotStore?
@@ -402,35 +416,43 @@ public final class OverlayController {
     var injectedFramePresented: ((CGDirectDisplayID) -> Void)?
     var disablesStartupWatchdogForTesting = false
     func debugPanel(for displayID: CGDirectDisplayID) -> OverlayPanel? { entries[displayID]?.panel }
+    var debugHasScheduledPanelRefresh: Bool { panelLifecycle.hasScheduledRefresh }
+    var debugCompletedPanelRefreshTasks: Int { panelLifecycle.completedRefreshTaskCount }
     #endif
 
     public convenience init(topology: DisplayTopology, capturer: ScreenCapturer) {
         self.init(layoutProvider: { topology.layout }, capturer: capturer)
     }
 
-    init(layoutProvider: @escaping () -> DisplayLayout, capturer: ScreenCapturer, spaceNotifications: NotificationCenter = NSWorkspace.shared.notificationCenter) {
+    init(
+        layoutProvider: @escaping () -> DisplayLayout, capturer: ScreenCapturer,
+        spaceNotifications: NotificationCenter = NSWorkspace.shared.notificationCenter,
+        panelRefreshDelay: Duration = .milliseconds(500),
+        panelRefreshSleep: @escaping OverlayPanelLifecycle.Sleep = { try await Task.sleep(for: $0) }
+    ) {
         self.layoutProvider = layoutProvider
         self.capturer = capturer
         self.spaceNotifications = spaceNotifications
-    }
-
-    isolated deinit {
-        if let spaceObserver { spaceNotifications.removeObserver(spaceObserver) }
+        self.panelRefreshDelay = panelRefreshDelay
+        self.panelRefreshSleep = panelRefreshSleep
+        _ = panelLifecycle
     }
 
     /// Creates the panels for the current displays ahead of time, so the hotkey only has to show them.
     public func prepare() {
-        prepare(refreshing: nil)
+        panelLifecycle.prepare()
     }
 
-    /// Recreates a display's panel before a new selection so macOS binds it to the active Space again.
-    func prepare(refreshing displayID: CGDirectDisplayID?) {
+    /// Recreates invalid panels and prepares panels for newly attached displays.
+    private func refreshPanels(refreshing displayIDs: Set<CGDirectDisplayID>) {
+        guard !isActive else {
+            panelLifecycle.invalidate(displays: currentLayout.displays.map(\.id))
+            return
+        }
         let layout = currentLayout
+        let connectedIDs = Set(layout.displays.map(\.id))
         for (id, entry) in entries {
-            if isActive, id == annotatedDisplay, Self.keepsAnnotating(on: entry.view.display, in: layout) {
-                continue
-            }
-            if id != displayID,
+            if connectedIDs.contains(id), !displayIDs.contains(id),
                let current = layout.display(id: id),
                current.frame == entry.view.display.frame,
                current.pixelSize == entry.view.display.pixelSize,
@@ -438,7 +460,7 @@ public final class OverlayController {
                 continue
             }
             entry.panel.orderOut(nil)
-            if id == displayID { entry.panel.close() }
+            entry.panel.close()
             entries[id] = nil
         }
         for display in layout.displays where entries[display.id] == nil {
@@ -448,6 +470,12 @@ public final class OverlayController {
             panel.contentView = view
             entries[display.id] = Entry(panel: panel, view: view)
         }
+    }
+
+    private func cancelStaleLiveSessionAfterSpaceChange() {
+        guard !holdsStill, !isWindowPickerSession, windowPicker == nil else { return }
+        previousApp = nil
+        cancel()
     }
 
     /// - Parameters:
@@ -484,10 +512,11 @@ public final class OverlayController {
         completion: @escaping (Outcome, CGWindowID?) -> Void
     ) {
         guard !isActive else { return }
-        cursorVisibility.end()
         let beginning = LatencyProbe("overlay.begin")
         let visible = LatencyProbe("overlay.visible")
         let frozen = LatencyProbe("overlay.frozen")
+        cursorVisibility.end()
+        prepare()
         let handoff = startSession(
             mode: mode, purpose: purpose, options: options, includingOwnWindowID: includingOwnWindowID,
             transientCaptureWantsHDR: transientCaptureWantsHDR, completion: completion
@@ -495,11 +524,8 @@ public final class OverlayController {
         allInOneMode = restoringAllInOneMode
         allInOneAreaOnly = restoringAllInOneAreaOnly
 
-        // Recreate the primary display's panel each session. A panel reused after appearing alongside a full-screen
-        // app can remain associated with the previous Space, leaving later selections invisible on that display.
-        prepare(refreshing: currentLayout.primary?.id)
-        let pointer = NSEvent.mouseLocation
         let layout = currentLayout
+        let pointer = NSEvent.mouseLocation
         let pointerDisplay = layout.display(at: pointer) ?? layout.primary
         if presentsPanels, purpose == .screenshot, !self.options.recapturesLive {
             let current = WindowCatalog.captureScene(layout: layout, excludingPID: windowsExcluded)
@@ -517,13 +543,13 @@ public final class OverlayController {
             beginning.end()
             return
         }
+        isWindowPickerSession = false
 
         // Standard window targets are read only for window mode; live area screenshots check for transient panels separately.
         windows = mode == .window ? windowSelectionTargets(in: layout) : []
         selectedWindows = []
         let viewMode: OverlayView.Mode = mode == .window ? .window : .area
         let holdsStill = holdsStill
-        observeSpaceChanges(in: session, holdsStill: holdsStill)
         hasInput = false
         chosenAhead = initialChosenArea(mode: mode, explicit: area, pointer: pointer, on: pointerDisplay).flatMap(choose)
         let firstDisplay = holdsStill ? chosenAhead?.display ?? pointerDisplay : pointerDisplay
@@ -664,6 +690,7 @@ public final class OverlayController {
     ) -> Bool {
         guard mode == .windowPicker, let pointerDisplay,
               purpose == .screenshot || purpose == .record else { return false }
+        isWindowPickerSession = true
         hasInput = true
         windowLease = ActiveResources.shared.acquire(.window)
         guard let pending = transientWindowTask else {
@@ -741,17 +768,6 @@ public final class OverlayController {
         Task { [weak self] in
             guard let self, isActive, session == self.session else { return }
             showPanels(probe: probes.visible, acceptingInput: false)
-        }
-    }
-
-    private func observeSpaceChanges(in session: Int, holdsStill: Bool) {
-        guard !holdsStill else { return }
-        spaceObserver = spaceNotifications.addObserver(forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated {
-                guard let self, self.isActive, self.session == session, !self.holdsStill, self.windowPicker == nil else { return }
-                self.previousApp = nil
-                self.cancel()
-            }
         }
     }
 
@@ -2230,11 +2246,10 @@ public final class OverlayController {
         onDidEnd?()
         completion?(outcome, scrollingWindowID)
         if session == endedSession { clearEndedSessionData() }
+        panelLifecycle.sessionDidEnd()
     }
 
     private func closeSessionResources() {
-        if let spaceObserver { spaceNotifications.removeObserver(spaceObserver) }
-        spaceObserver = nil
         windowPicker?.close()
         windowPicker = nil
         transientWindowTask?.cancel()
@@ -2259,6 +2274,7 @@ public final class OverlayController {
 
     private func clearOverlayStateForEnd() {
         isActive = false
+        isWindowPickerSession = false
         options = SessionOptions()
         allInOneMode = nil
         allInOneSelectedWindows = []
