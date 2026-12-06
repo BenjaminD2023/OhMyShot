@@ -1872,7 +1872,7 @@ data came in as "Jan 42" and so on under its title.
 **The pack:** `paddleocr-vl-1.6` version 1, 10 files, 1,123,655,105 bytes, published at
 huggingface.co/MoraxCheng/ohmyshot-paddleocr-vl-1.6-mlx, commit 59c48a3 (`Tools/model-packs/vlm_pack.py`: mlx-vlm's
 conversion of upstream revision c5630ab at 8 bits, byte-identical to the spike's; the layout model's files are the formula
-pack's).
+pack's). Version 2 (2026-12-06) is PaddleOCR-VL-1.8 (› PaddleOCR-VL-1.8).
 
 **Not done yet:** a column the selection's edge cuts through; the panel's tables have no cell boxes to outline on the picture; text, formulas, seals, and handwriting with the
 VLM (its "OCR:" reads text better than Vision on the bench, but whole screens make it loop, › L3 spike); a reading the
@@ -2133,3 +2133,259 @@ than on main; `xcode-go-tight` is a character worse than with the middle number'
 about the same: p50 313 → 299 ms on the corpus and the real regions, 350 → 358 ms on the editor views, where the code
 with a Chinese comment is now read again whole. Not handled: a diff's two columns of numbers side by side, and Markdown
 or other prose beside a gutter, which is no code listing, so its numbers stay.
+
+## PaddleOCR-VL-1.8 (2026-12-06)
+
+PaddleOCR 3.8.0 (2026-12-03) made PaddleOCR-VL-1.8 its default document parser, with PP-DocLayoutV4 as its layout model.
+Of the models the packs hold, only these two have newer versions: PP-OCRv6 small (the L2 pack) and PP-FormulaNet_plus-L
+(the formula pack) are still PaddlePaddle's latest of their kinds.
+
+**The model.** 1.8 is 1.6 with other weights. Its configuration (its keys in another order, transformers 4.55.0 → 4.55.4),
+its modeling, image processing, and processing code, its chat template, preprocessor configuration, and tokenizer are 1.6's
+byte for byte; `added_tokens.json` lists two more, `<|TEXT_START|>` and `<|TEXT_END|>` (101314 and 101315), which
+`tokenizer.json` already held. The task prompts and the picture's sizing (at most 1280 × 28 × 28 pixels) are the same. So
+the Swift port reads it unchanged: the pack's `vocabulary.json` and `prompts.json` come out byte for byte version 1's, and on
+five pictures (an English UI, a Chinese chat, a table, Swift code, a pie chart) the pixels, the prompt's tokens, and the
+positions equal mlx-vlm's, the vision tower's output differs by 2–4% on average (bfloat16, as for 1.6), and the tokens
+read are the same, 372 of 372.
+
+**Measured** with the Swift reader (`vlm-check read`), each picture read whole (not as the app reads them: › In the app,
+below), both at 8 bits, version 1 as installed, on an M3 Max (48 GB, macOS 27.3). The corpus is the L3 spike's tables (`tables.py`, 10), 16 more tables and 12 charts from `charts.py` (new: tables
+without rules between cells, zebra rows, eight columns in 11 px type, a file list, and four of cells that start in lower
+case; bars with and without their values written on them, horizontal bars in dark mode, grouped bars, a line, a pie), and
+the benchmark's 44 cases for text.
+
+| | 1.6 (version 1) | 1.8 (version 2) |
+| --- | --- | --- |
+| Tables, 26 (cells; shape) | 659 of 659; 26 of 26 | 658 of 659; 26 of 26 |
+| Charts, 12 (categories; values written on them) | 48 of 58; 46 of 56 | 58 of 58; 56 of 56 |
+| Charts without their values written, 2 (estimates off by) | 0% | 0% |
+| Text, 44 cases with "OCR:" (content CER) | 6.41% | 6.25% |
+| A table / a chart, p50 | 0.6–0.8 / 0.76 s | 0.7 / 0.67 s |
+| MLX peak | 2.16–2.34 GB | 2.16–2.34 GB |
+
+- **Tables.** The one cell 1.8 read wrong is `screenshot.png` in the file list at 2x, as `Screenshot.png`. It doesn't
+  capitalize as a rule: the four tables of cells in lower case (a git log, npm's outdated packages, CSS properties, file
+  names), at 1x and 2x, it read 162 of 162.
+- **Charts.** The pie chart's legend writes each share beside its name ("Rent  35%"). 1.6 took those as the categories and
+  gave each an estimate of its own (Rent 42); 1.8 read the names and their shares. Both write a header row of their own
+  making (1.6 "Value (k)", "Share (%)"; 1.8 "Signups" for a chart titled "Monthly signups", and once "Week | Daily active
+  users (k)" for "Weekly active users (k)"), which `TableMerge` checks only as part of the 75% of characters.
+- **Text**, which the app doesn't read with it, moves both ways case by case: the chat bubbles 55.9% → 0.0% (1.6 read them
+  a column at a time), the LINUX DO thread 31.6% → 2.0%; the X sidebar 0.0% → 18.0% (the same words, each time on a line
+  of its own), the VS Code gutter 1.6% → 13.4% (it ran to the 512-token limit), and an editor's line numbers kept (the
+  truth leaves them out).
+
+**In the app** the model never reads a whole picture: the layout model finds the table or chart, and the VLM reads that
+region with 8 pixels around it; `TableMerge` then takes the reading only where it agrees with what Vision read there (›
+The VLM pack). Run that way, through the Debug build's text reader (`OhMyShot Text Reader`, one job a picture with
+`vlm`, `formulas`, and `joinsWrappedLines`; the same jobs without `joinsWrappedLines` for the readings themselves), on the
+same 18 tables and 12 charts:
+
+| | 1.6 (version 1) | 1.8 (version 2) |
+| --- | --- | --- |
+| Tables taken into the text, 18 (cells right) | 18 (497 of 497) | 18 (496 of 497) |
+| Charts found by the layout model, 12 | 12 | 12 |
+| Values written on the charts read right, on the regions read | 42 of 56 (46 counting a line chart it read turned on its side) | 51 of 56 |
+| Charts taken into the text, 12 (their values right) | 5 (all) | 4 (all) |
+
+So in recognized text 1.8 is as good as 1.6, no better. The regions leave the title out, and the pie chart's at 1x most of
+its legend, where 1.8 too gave estimates of its own (Rent 40%). Seven charts are refused in both, and an eighth in 1.8. By
+`numbers`: the bars and the grouped bars at 1x, whose values written over the bars Vision didn't read at that size (none of
+42, 48, 73, and 80 on "Monthly signups"), though both models read them right; the two charts without their values
+written, whose readings are estimates; and the pies with wrong values (1.6's both, Rent 42; 1.8's at 1x). By
+`characters`: the line chart at 2x and the others, through the header row each model writes of its own making ("Category
+| Percentage (%)"), none of which Vision read, which takes a small chart's share under 0.75. The eighth, the dark
+horizontal bars at 1x, is that alone: the same rows of values in both, 1.6's header "Category | Value" at 0.79, 1.8's
+"Category | Percentage" at 0.73; and 1.8's right reading of the pie at 2x goes so too, at 0.67. (These shares are worked
+out again from the readings and Vision's text of the whole picture without its title, not taken from `TableMerge`, which
+logs only the rule; worked out so, they give the rule `TableMerge` gave for all 24 charts.) Leaving such a header out of
+the share where Vision read none of it lets more charts through: done since (› Photographs of pages).
+
+**PP-DocLayoutV4** is not taken, for screenshots or for photographs of pages. It has V3's 25 classes in V3's order (3
+is "chart", 21 "table"); what it adds is four corners for each region, the page's skew and bend (`warp_params`), and a
+reading order (the app reads order with Vision). It is 137 MB of weights in float32 against V3's 33 MB in Core ML at 8
+bits, and a new architecture to convert and check. PaddlePaddle's comparison is system-level (1.6 with V3 against 1.8
+with V4), so how much of 1.8's gain is V4's isn't said.
+
+Tried on photographs of a page: a title, two paragraphs, and a table of 4 columns and 5 rows drawn by headless Chrome at
+2x, turned 4°, 12°, and 25°, seen at an angle and at a steep one (shade, blur, noise, and JPEG on those two), curled, and
+waved. V3 and V4, in transformers 5.26 at a threshold of 0.5, both found the table on all nine, their boxes within 17
+pixels of each other, V4 surer (0.95–0.99 against 0.90–0.97). Its page angle is right once brought back from its square
+input to the picture: 3.3°, 11.8°, 24.4°, and 6.0° for the pages turned 4°, 12°, 25°, and (waved) 6°. What goes wrong on
+such pictures is elsewhere. Through the text reader (Vision, then the VLM pack at version 2; CER without spaces, against
+the page's text in reading order, a table row a line):
+
+| Page | Vision alone | Vision and the VLM pack (table rows right, of 5) | Squared up first: Vision and the VLM pack |
+| --- | --- | --- | --- |
+| Flat | 0.004 | 0.004 (5) | |
+| Turned 4° | 0.015 | 0.015 (5) | |
+| Turned 12° | 0.293 | 0.077 (5) | 0.000 (5) |
+| Turned 25° | 0.300 | 0.634 (5) | 0.000 (5) |
+| At an angle | 0.000 | 0.000 (5) | |
+| At an angle, photographed | 0.004 | 0.004 (5) | 0.004 (5) |
+| At a steep angle, photographed | 0.374 | 0.374 (0) | 0.136 (0) |
+| Curled | 0.000 | 0.000 (5) | |
+| Waved | 0.212 | 0.007 (5) | 0.004 (5) |
+
+- The app put Vision's lines in order by their upright boxes (`OCRLine.box`; the corners Vision gives, which show each
+  line's slant, weren't kept): on a page turned 12° or more, or waved, the paragraphs' lines and the table's cells
+  interleave. Where the table is taken its cells come right; at 25° every row is right but the table comes before the
+  title, hence 0.634.
+- At the steep angle Vision misreads the far, blurred text (412.4% for +12.4%, 4,300 for 41,300), and `TableMerge`
+  refuses the VLM's table because its numbers aren't Vision's, even once the page is squared up, where the VLM read
+  every cell right. There Vision, the referee, is the worse reader. PP-OCRv6 small beside Vision (the PP-OCR pack) takes
+  that page to 0.297, the table still refused; on the turned and waved pages it changes nothing.
+- Squared up with Vision's `VNDetectDocumentSegmentationRequest` and Core Image's `CIPerspectiveCorrection` (no model to
+  download; a scratch tool then, in the app since), the turned and waved pages read as the flat one does, with the whole page
+  in view. Vision's corners for the 25° page came a quarter turn round, so the app would have to pick the turn nearest
+  upright; and the squared-up steep page keeps the far side's blur.
+
+A capture usually holds part of a page, its edges out of view. On three pieces cut from inside the turned and waved
+pages, Vision's document finder squares up the wrong thing (12° stays turned, 25° comes out worse), while turning the
+picture back by an angle works (CER against the reading of the piece turned back by its true angle, as the pieces have
+no text of their own to score against):
+
+| Piece of | As it is | Turned back by V4's angle | By the median slant of Vision's lines | By the true angle |
+| --- | --- | --- | --- | --- |
+| The page turned 12° | 0.395, no table | 0.025 | 0.020 | 0.000 |
+| The page turned 25° | 0.783, no table | 0.720 | 0.006 | 0.000 |
+| The waved page | 0.113 | 0.014 | 0.080 | 0.000 |
+
+On the pieces V4 falls short, 10.0° and 20.7° for 12° and 25°, and its tables are less sure (0.54–0.87); the median
+slant of Vision's lines is within 1.4° (12.1° and 23.6°) but follows a wave where it is cut (3.8° for 6°).
+
+So for photographs of pages the gains would come from turning the picture upright before reading it, by the slant of
+the lines Vision already gives (no model) or, for a bent page, by V4's page angle; and from letting through a table that
+Vision misread. Both are done since, without V4, which finds no more tables than V3 (› Photographs of pages). These pages
+are drawn and then bent, one page with one ruled table, not photographs.
+
+**The pack:** `paddleocr-vl-1.6` version 2. The id stays: it names the folder, so an installed version 1 is offered the
+update, carrying the six files the two share (34,769,966 bytes: the layout model, `layout.json`, `prompts.json`,
+`vocabulary.json`), and downloads 1,088,885,415 bytes. Until version 2 is installed, version 1 stays and the reader reads with it, as it reads
+both alike (`ModelPack.readsEarlier`, › Photographs of pages › While the pack updates). In the Dev app: the update was offered with 34,769,966 bytes carried, downloaded from Hugging Face in 45 s, every file's SHA-256
+matched, and the pack warmed in 0.74 s. 10 files, 1,123,655,381 bytes, published at
+huggingface.co/MoraxCheng/ohmyshot-paddleocr-vl-1.8-mlx, commit 52bf623 (`Tools/model-packs/vlm_pack.py`: mlx-vlm 0.7.4's
+conversion of upstream revision ca6cbfe at 8 bits). The upstream repository has no LICENSE of its own (its model card names
+Apache-2.0), so `LICENSE.txt` holds PaddleOCR 3.8.0's.
+
+
+## Photographs of pages (2026-12-07)
+
+The pages of › PaddleOCR-VL-1.8 above, turned, seen at an angle, and bent, read as a flat page does now, with no model
+to download. Three changes: Vision's lines keep their corners and are put in order as they lie on the page; a page in
+the picture is put straight and read again; and `TableMerge` lets through what it refused for the wrong reasons.
+
+**Lines in order on a turned page** (`PageSlant`). `OCRLine.corners` keeps the four corners Vision gives each line
+(lost where the app boxes a line anew: an icon or a gutter trimmed off, a line read again across a column's cut; kept
+where a Latin reading takes a line's text in its box). The page's angle is the median slant of its long lines (60 px
+or more, three times as long as high, under 45°), when that is 3° or more and half of them run within 5° of it: on the
+118 screenshots of the corpus the median stays within a degree, though a line here and there strays to 10°.
+`ReadingOrder` and `TextAssembler` then work on the lines turned level, and `TableMerge` judges which lines a table
+holds there; each row it puts in gets corners turned with the page.
+
+**Straightening** (`Straightening`, in `VisionPipeline.recognize`). After the first reading:
+
+- When a quarter of the long lines, four at least, run 1.5° or more off level (on screenshots, where Vision's corners
+  stray here and there, a fifth at most do, and only a pie chart's two of six reach a third), Vision is asked for a
+  document (`DetectDocumentSegmentationRequest`). It is squared up with `CIPerspectiveCorrection` when all its corners
+  lie 2% or more inside the picture (a capture inside a page has none in view, and the document found there is
+  anything: on the pieces of › PaddleOCR-VL-1.8 it squared up the wrong thing), it takes a fifth of the picture, it
+  isn't an upright rectangle already (a corner or its top 3° or more off), and 95% of the characters read lie in it
+  (a photograph shown on a screen of text isn't the page). Its corners are named from the one that makes the top
+  nearest level: Vision named the 25° page's a quarter turn round.
+- Otherwise, when the page has an angle, the picture is turned upright by it, about its middle, on white.
+- The straightened picture is read again, and stands when it holds nine in ten of the first reading's characters.
+  Its lines go back to the picture's pixels through the homography (corners mapped, box upright around them), each
+  holding the straightening (`OCRLine.straightening`): they are put in order and assembled as they lie on the
+  straightened page, where they run level and square. A single angle doesn't do for a page seen at an angle or bent:
+  read squared up, the waved page's cells "5,036" and "2,488" fell out of their rows once put in order by the page's
+  angle alone. `OCRResult.straightening` says how the picture was put straight.
+- Its tables and formulas are found and read on the straightened picture too: Capture Text starts the element reading
+  again on it once Vision says it straightened the picture, the OCR panel likewise, and the text reader's `.text` job
+  writes it to a PNG for the layout model. Their boxes go back upright around where they lie, and a table keeps its
+  region on the straightened page (`TableMerge.Table.straightBox`), which a box carried there and back would outgrow
+  into the lines around it: the ruled table's grew over both paragraphs, which went with Vision's lines of it. Rows the
+  straightened picture's edge cuts through are found on it, against its own edges (`trimmed`).
+- L2 beside L1 (› L2 beside L1; Capture Text, the panel, and the text reader's `PairedReading`) reads the straightened
+  picture too (`SecondReading.picture(for:in:)`), and its lines are matched with Vision's as they lie there. Read on
+  the photograph as it was, matched by boxes upright around the lines, a row of the steep page's table that L2 read
+  whole overlapped no line of Vision's by a quarter and went in beside Vision's cells of it. Squared up, L2 still read
+  its rows whole: on a straightened picture a line of L2's goes in on its own only where Vision read under a quarter of
+  it altogether, not merely of each of its lines (screenshots keep the old rule). Found by reading the steep page in
+  the Debug app, which sends the reader the PP-OCR pack beside the VLM's.
+
+**`TableMerge`:**
+
+- A chart's first row goes when none of its cells has a digit or stands among what Vision read there
+  (`withoutMadeUpHeader`): "Category | Percentage" over a chart titled "Browser share". The model heads the rows it reads
+  off a chart with names of its own, which the text mustn't take for the picture's, and with them a small chart's
+  characters fell under 0.75. A row Vision read part of ("Month | Value" under "Monthly signups"), or with a legend's
+  years, stays. A table's first row is its own.
+- A chart's numbers are checked on its values, not the names in its first column: the line chart's "Q1"–"Q3" lie just
+  below the layout model's region, so their digits counted against it.
+- Where Vision is unsure of the lines a table holds (their median confidence under 0.4: Vision gives a line 0.3, 0.5,
+  or 1; the corpus's tables and charts on screenshots have a median of 0.5 or more, most of them 1, the steep page's
+  blurred table 0.3; not the mean, which L2 reading the header over again with a confidence of 0.998 took from 0.37 to
+  0.42 on that page), a
+  table its numbers don't bear out may still be borne out by its digits, matched with Vision's in their order, nine in
+  ten of them both ways: Vision read "+12.4%" as "412.4%" and "41,300" as "4,300" there, while the VLM read every cell
+  right. Only in addition: in place of the numbers' check, it refused the small photograph's table on the release notes,
+  whose lines Vision, unsure there too, read out of order but whole.
+
+**Measured** through the Debug build's text reader, as › PaddleOCR-VL-1.8 (CER without spaces against the page's text in
+reading order, a table row a line; the pieces against the reading of the piece turned back by its true angle). Before
+is main; "in order" is the first change alone.
+
+| Page | Vision alone: before | in order | now | Vision and the VLM pack: before (rows right, of 5) | now |
+| --- | --- | --- | --- | --- | --- |
+| Flat | 0.004 | 0.004 | 0.004 | 0.004 (5) | 0.004 (5) |
+| Turned 4° | 0.015 | 0.015 | 0.000 | 0.015 (5) | 0.000 (5) |
+| Turned 12° | 0.293 | 0.077 | 0.000 | 0.077 (5) | 0.000 (5) |
+| Turned 25° | 0.300 | 0.015 | 0.000 | 0.634 (5) | 0.000 (5) |
+| At an angle | 0.000 | 0.000 | 0.000 | 0.000 (5) | 0.000 (5) |
+| At an angle, photographed | 0.004 | 0.004 | 0.004 | 0.004 (5) | 0.004 (5) |
+| At a steep angle, photographed | 0.374 | 0.374 | 0.136 | 0.374 (0) | 0.088 (5) |
+| Curled | 0.000 | 0.000 | 0.000 | 0.000 (5) | 0.000 (5) |
+| Waved | 0.212 | 0.007 | 0.004 | 0.007 (5) | 0.004 (5) |
+| A piece of the page turned 12° | 0.395 | 0.445 | 0.040 | 0.395 | 0.020 |
+| A piece of the page turned 25° | 0.783 | 0.535 | 0.051 | 0.783 | 0.038 |
+| A piece of the waved page | 0.236 | 0.038 | 0.019 | 0.113 | 0.019 |
+| Two columns, turned 15° | 0.829 | 0.000 | 0.000 | 0.829 | 0.000 |
+| A ruled table, turned 10° | 0.260 | 0.000 | 0.000 | 0.309 | 0.000 |
+
+The steep page's table is taken now, every cell right, though Vision's text around it stays poor (its 0.088 is the
+paragraphs). The ruled table no longer takes the paragraph under it as a sixth row. On the piece of the page turned
+25°, whose side cuts through the table's first two columns, the table is taken as far as it shows ("400", a scrap, and
+empty cells under them, as Vision read the same scraps): rows the picture's top or bottom cuts are left to Vision
+(`trimmed`), columns its sides cut are not. A small photograph of the page on a screen of release notes isn't
+straightened (a picture within the picture) and reads as before, its table taken.
+
+On the 118 screenshots nothing changed with Vision alone. With the VLM pack the charts changed: of the corpus's 12, 7 are
+taken against 4, every value right (37 of 37), and the tables' cells are as they were (496 of 497 right). Of the 5 left,
+two are charts whose value labels Vision didn't read at 1×, two have no value labels (nothing to check the model's
+reading against), and the pie at 1× the model read wrong. One run of the corpus read 4 screenshots differently with
+Vision alone; read again twice they came out as before: Vision varies from run to run on the odd picture.
+
+With the PP-OCR pack beside the VLM's (L2) the photographs' tables are taken as above, and the steep page's text reads
+better: 0.007 against 0.088 (flat 0.000, the piece turned 25° 0.032, the turned and waved pages as they were).
+
+Read twice, a photograph takes Vision about twice as long: 0.9–1.1 s against 0.4–0.5 s for the turned, waved, steep,
+and cut pages above (median of three, Vision alone, `VisionPipeline.Options.straightens` off and on); the flat page and
+a terminal screenshot take no longer. With the VLM pack the tables and formulas are found again on the straightened
+picture once Vision has read it, so they come that much later than on a screenshot.
+
+Not tried: formulas on a turned page. They are found on the straightened picture and handed back as boxes upright
+around them, which `FormulaMerge` puts among the lines as it does on a level page; none of the corpus's photographs has
+one. The evidence is drawn pages:
+one page turned, waved, photographed, and cut, and three of its variants; one blurred page bears out the rule for
+tables Vision is unsure of.
+
+**While the pack updates.** Version 2 of the VLM pack moved its id's folder from 1.6 to 1.8, and an update used to leave
+no VLM pack installed until the 1.09 GB came down: `ModelPackStore.removeUnused` made version 1's folder version 2's
+download. A pack now lists the earlier versions the build still reads (`ModelPack.readsEarlier`; the VLM pack's "1",
+as the reader reads 1.6 and 1.8 alike): one installed stays, and `ModelPackCenter.installedFolder` hands it out in
+the listed version's place (`ModelPackStore.standIn`), while the update is offered, under way, paused, cancelled, or
+never taken. It leaves the shared files to the update as before, the first time it is seen without one under way. It
+goes once the listed version is installed, or at once if the reader finds it can't be read. Settings › Text offers
+Remove beside Update meanwhile. Packs without `readsEarlier` (the formula pack's version 1) go as they did.

@@ -16,14 +16,18 @@ Each entry links its implementation commits or merged pull request and credits v
 - **Hide the menu bar and the Dock ([#91], [784d49a]).** Settings › Screenshots › Hide and Settings › Recording › Hide leave the menu bar or the Dock out of captures and recordings of an area or a display, with the wallpaper in their place, chosen apart for screenshots and recordings. Requested by LISMSDXMT.
 - **Resize and move Quick Access cards ([#90], [eb6dd56]).** Drag a card's inner edge (the side away from the screen's edge) to make the cards any width from 180 to 400 points, and hold Option while dragging a card to put the whole column anywhere on the screen. Settings › Quick Access shows Custom for either, and choosing a position or a size there puts the cards back. Requested by LISMSDXMT.
 - **Restoring a capture brings its area back ([ea62844]).** Restore in Capture History puts a capture of an area back in Quick Access and makes its area the one Capture Previous Area and the overlay's `L` take next, as long as its display hasn't moved. Captures of windows and whole displays, recordings, and captures taken before this version bring no area back. Requested in the community.
+- **Photographs of pages are read straight ([d36acc8]).** When a picture holds a page that is turned, or photographed at an angle, Capture Text, the OCR panel, and the Recognize Text in Image shortcut turn it upright (or square the page up, when all of it is in view), read it again, and hand the lines, tables, and formulas back where they are in the picture. On drawn test pages turned 12° to 25°, waved, or cut out of such a page, the text comes out in order with 0–5% of its characters wrong, against 21–83% before. Screenshots read exactly as before.
 - **Choose and order the menu bar tiles ([2e478fa]).** Settings › General › Menu bar › Customize Tiles… lists every tile of the menu bar panel: untick one to leave it out, or drag tiles into another order within Capture and Tools. A command left out keeps its shortcut and its place in the status menu, and Restore Defaults puts every tile back. Requested in the community.
 
 ### Changed
 
+- **Tables and Charts reads with PaddleOCR-VL-1.8 ([92d4d16]).** The Tables and Charts pack moves from PaddleOCR-VL-1.6 to 1.8, released with PaddleOCR 3.8.0. On its own it reads the values on charts more often right (51 of 56 against 46 on the areas the app gives it); in recognized text, where a table or chart is taken only when it agrees with what macOS read, OhMyShot's checks find it as good as 1.6, no better: the same tables, and about as many charts. As fast, in the same memory. Those who have the pack are offered the update in Settings › Text (1.09 GB; the 35 MB the two versions share is kept); until it is installed, version 1 goes on reading tables and charts, and Settings › Text can remove it meanwhile.
 - **Save to is in General ([#93], [784d49a]).** The save folder moves from Settings › Screenshots to Settings › General, since screenshots, recordings, and text all go there. Requested by LISMSDXMT.
 
 ### Fixed
 
+- **Charts are no longer refused for a header the model made up ([d36acc8]).** The Tables and Charts pack heads the rows it reads off a chart with names of its own ("Category", "Percentage"), and recognized text then refused the chart as not matching what macOS read. Such a row is left out now, and a chart's numbers are checked on its values alone. Of twelve test charts, seven are taken now against four, every value right; tables read as before.
+- **Tables in blurred photos ([d36acc8]).** Where macOS is unsure of a table's text, as in a blurred or distant photo of a page, the Tables and Charts reading is checked digit by digit in order, so that a right reading isn't refused for macOS's own misreads ("412.4%" for "+12.4%"). Tried on one drawn page.
 - **Capture overlays follow Space changes ([#95]).** The overlay's panels are rebuilt shortly after the active Space changes (or when the next capture starts, if that comes first) instead of the main display's panel on every capture, so a selection after a full-screen app shows on its display, and panels that haven't changed are reused. Quick Access no longer jumps to the display below when its stack sits at the bottom of a display stacked above another. (by [@zhangraytk])
 - **All-In-One outlines covered windows instead of blurring them ([#96]).** The window All-In-One highlights is no longer blurred where other windows cover it, which could blur or darken a full-screen Chrome window behind its own transparent overlay; its edge goes on behind them in dashes, at once, with rounded corners. (by [@zhangraytk])
 
@@ -723,6 +727,8 @@ Each entry links its implementation commits or merged pull request and credits v
 [eb6dd56]: https://github.com/MMFoundation/OhMyShot/commit/eb6dd5641ec72f060fc4eb2cc55cfadcb6622547
 [ea62844]: https://github.com/MMFoundation/OhMyShot/commit/ea62844ecf6652a53f4fe9df4f295af8bbac6657
 [2e478fa]: https://github.com/MMFoundation/OhMyShot/commit/2e478fadf1a0d34127a458aa7dd0e83cdd923930
+[92d4d16]: https://github.com/MMFoundation/OhMyShot/commit/92d4d16dbd037169d195edbdb287699d4885075d
+[d36acc8]: https://github.com/MMFoundation/OhMyShot/commit/d36acc8068499535f56bcb34db07a615b8ca891e
 [#88]: https://github.com/MMFoundation/OhMyShot/pull/88
 [#89]: https://github.com/MMFoundation/OhMyShot/pull/89
 [#95]: https://github.com/MMFoundation/OhMyShot/pull/95
