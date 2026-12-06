@@ -120,6 +120,7 @@ enum LineNumbers {
         var trimmed = line
         trimmed.text = String(code)
         trimmed.box = CGRect(x: start, y: line.box.minY, width: line.box.maxX - start, height: line.box.height)
+        trimmed.corners = nil
         return trimmed
     }
 }

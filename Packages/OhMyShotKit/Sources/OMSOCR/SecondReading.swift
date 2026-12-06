@@ -43,7 +43,27 @@ public enum SecondReading {
     /// Its box, direction, and wrapping stay L1's. An L2 line that no L1 line holds, and
     /// that no L1 line covers a quarter of, is added when it reads two Han or kana characters or more with a confidence
     /// of 0.9 or more: below that, L2's readings of icons ("凶" for a muted bell).
+    ///
+    /// On a picture L1 read put straight (`OCRLine.straightening`) L2 reads it straightened too (`picture(for:in:)`),
+    /// and both readings' lines are matched as they lie there: on a page photographed at a steep angle the boxes upright
+    /// around its lines reach over the rows above and below, and a row L2 read whole went in beside L1's cells of it.
     public static func merged(_ first: [OCRLine], with second: [OCRLine]) -> [OCRLine] {
+        guard let how = first.lazy.compactMap(\.straightening).first else { return mergedAsTheyLie(first, with: second) }
+        return mergedAsTheyLie(first.map { how.straightened($0) }, with: second.map { how.straightened($0) }, straightened: true)
+            .map { how.original($0) }
+    }
+
+    /// The picture L2 reads beside L1's `lines` of `image`, and how its lines go back to `image`'s pixels: the picture
+    /// put straight, when L1 read it so (`OCRLine.straightening`); nil when it can't be drawn.
+    public static func picture(for lines: [OCRLine], in image: CGImage) async -> (image: CGImage, straightening: Straightening?)? {
+        guard let how = lines.lazy.compactMap(\.straightening).first else { return (image, nil) }
+        return await how.drawn(from: image).map { ($0, how) }
+    }
+
+    /// - Parameter straightened: whether the picture was put straight to be read. A photograph's table squared up has its
+    ///   cells closer than a screenshot's, and L2 reads a row of it whole where L1 read the cells: there a line of L2's
+    ///   goes in on its own only where L1 read under a quarter of it altogether, not merely of each line.
+    private static func mergedAsTheyLie(_ first: [OCRLine], with second: [OCRLine], straightened: Bool = false) -> [OCRLine] {
         var held = [[OCRLine]](repeating: [], count: first.count)
         var alone: [OCRLine] = []
         for line in second {
@@ -53,7 +73,7 @@ public enum SecondReading {
             let covered = first.indices.filter { shares[$0] >= first[$0].box.width * first[$0].box.height / 2 }
             if let best = shares.indices.max(by: { shares[$0] < shares[$1] }), shares[best] >= area / 2 {
                 if covered.allSatisfy({ $0 == best }) { held[best].append(line) }
-            } else if shares.allSatisfy({ $0 < area / 4 }) {
+            } else if shares.allSatisfy({ $0 < area / 4 }), !straightened || shares.reduce(0, +) < area / 4 {
                 alone.append(line)
             }
         }
@@ -237,7 +257,13 @@ public struct PairedReading: OCREngine {
 
     @concurrent
     public func recognize(_ image: CGImage) async throws -> OCRResult {
-        try await recognize(width: image.width, height: image.height, first: { try await first.recognize(image) }, second: { try await second.recognize(image) })
+        try await recognize(width: image.width, height: image.height, first: { try await first.recognize(image) }, second: { lines in
+            // On the picture put straight, when L1 read it so, and handed back in the picture's pixels.
+            guard let (picture, how) = await SecondReading.picture(for: lines, in: image) else { throw OCRError.unreadableImage }
+            guard let how else { return try await second.recognize(image).lines }
+            guard PPOCRReader.reads(width: picture.width, height: picture.height) else { throw OCRError.unreadableImage }
+            return try await second.recognize(picture).lines.map { how.original($0) }
+        })
     }
 
     /// The picture in the file at `url`, each reading taking it from the file (`VisionPipeline.recognize(fileAt:)`,
@@ -247,19 +273,19 @@ public struct PairedReading: OCREngine {
         guard let bands = PictureText.Bands(fileAt: url) else { return try await recognize(PictureText.image(at: url)) }
         return try await recognize(
             width: bands.width, height: bands.height,
-            first: { try await first.recognize(fileAt: url) }, second: { try await second.recognize(fileAt: url) }
+            first: { try await first.recognize(fileAt: url) }, second: { _ in try await second.recognize(fileAt: url).lines }
         )
     }
 
     private func recognize(
-        width: Int, height: Int, first: () async throws -> OCRResult, second: () async throws -> OCRResult
+        width: Int, height: Int, first: () async throws -> OCRResult, second: ([OCRLine]) async throws -> [OCRLine]
     ) async throws -> OCRResult {
         let started = ContinuousClock.now
         let result = try await first()
         guard SecondReading.wanted(result.lines), PPOCRReader.reads(width: width, height: height) else { return result }
         let read: [OCRLine]
         do {
-            read = try await second().lines
+            read = try await second(result.lines)
         } catch is CancellationError {
             throw CancellationError()
         } catch {
@@ -267,6 +293,6 @@ public struct PairedReading: OCREngine {
         }
         let lines = SecondReading.merged(result.lines, with: read)
         let text = TextAssembler.assemble(lines, options: self.first.options.assembly)
-        return OCRResult(lines: lines, tables: result.tables, text: text, duration: ContinuousClock.now - started)
+        return OCRResult(lines: lines, tables: result.tables, text: text, duration: ContinuousClock.now - started, straightening: result.straightening)
     }
 }

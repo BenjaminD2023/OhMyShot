@@ -89,7 +89,8 @@ extension TextCaptureCoordinator {
     /// What a merge of tables did, in numbers: how many were taken, and why each other was left.
     nonisolated static func log(_ merge: TableMerge.Merged, of tables: [TableMerge.Table], in surface: String, after elapsed: Duration) {
         let refusals = merge.refused.map { "\(tables[$0.index].kind.rawValue) \($0.refusal.rawValue)" }.joined(separator: ", ")
-        let cut = merge.cutRows > 0 ? ", \(merge.cutRows) rows the picture's edge cut left as Vision read them" : ""
+        var cut = merge.cutRows > 0 ? ", \(merge.cutRows) rows the picture's edge cut left as Vision read them" : ""
+        if !merge.madeUpHeaders.isEmpty { cut += ", \(merge.madeUpHeaders.count) charts without the header row the model made up" }
         Log.capture.notice("\(surface, privacy: .public) took \(merge.taken.count, privacy: .public) of \(tables.count, privacy: .public) tables and charts read with the VLM pack\(refusals.isEmpty ? "" : " (left: \(refusals))", privacy: .public)\(cut, privacy: .public), \(String(describing: elapsed), privacy: .public) after Vision's reading")
     }
 
@@ -117,15 +118,18 @@ extension TextCaptureCoordinator {
     /// in about half a second (Docs/ocr.md › L2 beside L1); compiling them takes 11 s.
     nonisolated static let secondReadingWait: Duration = .seconds(3)
 
-    /// The lines the pack reads in `image`, in a run of the text reader, or nil when it can't read them or hasn't
-    /// answered within `secondReadingWait`. The run is not stopped when the wait ends: by then it is most likely
-    /// compiling the pack's models for the Neural Engine (the first read after an install or a system update), and
-    /// stopped, it would start over on every panel.
+    /// The lines the pack reads in `image` beside Vision's `lines` of it, in a run of the text reader, or nil when it
+    /// can't read them or hasn't answered within `secondReadingWait`. A picture Vision read put straight is read
+    /// straightened, and its lines handed back in `image`'s pixels (`SecondReading.picture(for:in:)`). The run is not
+    /// stopped when the wait ends: by then it is most likely compiling the pack's models for the Neural Engine (the first
+    /// read after an install or a system update), and stopped, it would start over on every panel.
     @concurrent
     nonisolated static func secondReading(
-        of image: CGImage, with pack: TextReaderPack, helper: URL, onInvalidPack: (@Sendable (URL) -> Void)? = nil
+        of image: CGImage, beside lines: [OCRLine], with pack: TextReaderPack, helper: URL, onInvalidPack: (@Sendable (URL) -> Void)? = nil
     ) async -> [OCRLine]? {
-        guard !Task.isCancelled, let file = readerPicture(image, in: "Second Readings") else { return nil }
+        guard !Task.isCancelled, let (picture, how) = await SecondReading.picture(for: lines, in: image),
+              PPOCRReader.reads(width: picture.width, height: picture.height),
+              let file = readerPicture(picture, in: "Second Readings") else { return nil }
         let reading = Task.detached(priority: .userInitiated) { () -> [TextReaderTool.Line]? in
             do {
                 return try await TextReaderTool.lines(ofPictureAt: file, pack: pack.folder, helper: helper, ownsTemporaryInput: true)
@@ -146,6 +150,9 @@ extension TextCaptureCoordinator {
             if !Task.isCancelled { Log.capture.notice("The second reading didn't answer in time; Vision's reading is shown alone") }
             return nil
         }
-        return lines?.map { OCRLine(text: $0.text, box: $0.box, confidence: $0.confidence) }
+        return lines?.map { line in
+            let read = OCRLine(text: line.text, box: line.box, confidence: line.confidence)
+            return how?.original(read) ?? read
+        }
     }
 }

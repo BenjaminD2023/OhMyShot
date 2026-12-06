@@ -35,8 +35,11 @@ public enum TextAssembler {
     /// The text, and each line's range in it, worked out while the text is built: the post-processing
     /// removes characters (spaces between CJK, a hyphen at a line break), so ranges cannot be found
     /// afterwards.
+    ///
+    /// On a page turned in the picture the lines are assembled as they lie on it turned level (`PageSlant`).
     public static func assembly(_ lines: [OCRLine], options: Options = .init()) -> Assembly {
         guard !lines.isEmpty else { return Assembly() }
+        let lines = PageSlant.leveled(lines) ?? lines
         let isCode = isCodeListing(lines)
         // In code, a piece on the same row as the line before continues it: Vision sometimes returns one
         // line of code as two pieces side by side. Elsewhere the pieces are the fields of a row (`rowPieces`).

@@ -107,6 +107,65 @@ struct TableMergeTests {
         #expect(refused(Self.read, lines: exact) == .appText)
     }
 
+    @Test func aChartsMadeUpHeaderIsLeftOut() throws {
+        let chart = Array(Self.page.prefix(2)) + [
+            Self.line("Browser share", y: 182), Self.line("Chrome 64.2%", y: 230), Self.line("Safari 18.7%", y: 278),
+            Self.line("Edge 5.3% Other 9%", y: 326), Self.line("0% 16% 32% 48% 64%", y: 374),
+        ]
+        func merge(_ rows: [[String]], kind: TableMerge.Table.Kind = .chart) -> TableMerge.Merged {
+            TableMerge.merged(chart, with: [TableMerge.Table(kind: kind, box: Self.box, rows: rows, isWhole: true)])
+        }
+        let data = [["Chrome", "64.2%"], ["Safari", "18.7%"], ["Edge", "5.3%"], ["Other", "9%"]]
+        // Names of the model's own over the chart's rows: left out, and the chart taken.
+        let madeUp = merge([["Category", "Percentage"]] + data)
+        #expect(madeUp.taken == [0] && madeUp.madeUpHeaders == [0])
+        #expect(madeUp.lines.filter(\.isTableRow).map(\.text) == data.map { $0.joined(separator: "\t") })
+        // Names the picture shows, and a legend's years, stay.
+        let shown = merge([["Browser", "Share"]] + data)
+        #expect(shown.taken == [0] && shown.madeUpHeaders.isEmpty && shown.lines.contains { $0.text == "Browser\tShare" })
+        #expect(merge([["Name", "2025"]] + data).madeUpHeaders.isEmpty)
+        // A table's header is its own.
+        #expect(merge([["Category", "Percentage"]] + data, kind: .table).madeUpHeaders.isEmpty)
+        // A chart's names may lie below the region (Vision read only "Q4" of them there): its values bear it out.
+        let line = Array(Self.page.prefix(2)) + [Self.line("18.6 17.9 15.1", y: 182), Self.line("13.8 13.4 12.4", y: 230), Self.line("8.9 4.5 0.0 Q4", y: 278)]
+        let quarters = [["Q1", "12.4"], ["Q2", "15.1"], ["Q3", "13.8"], ["Q4", "18.6"]]
+        #expect(TableMerge.merged(line, with: [TableMerge.Table(kind: .chart, box: Self.box, rows: quarters, isWhole: true)]).taken == [0])
+        // Values Vision never read stay refused all the same.
+        let guessed = [["Q1", "12"], ["Q2", "16"], ["Q3", "14"], ["Q4", "19"]]
+        #expect(TableMerge.merged(line, with: [TableMerge.Table(kind: .chart, box: Self.box, rows: guessed, isWhole: true)]).refused.first?.refusal == .numbers)
+    }
+
+    @Test func whereVisionIsUnsureItsDigitsAreMatchedInOrder() {
+        func unsure(_ lines: [OCRLine]) -> [OCRLine] { lines.map { var line = $0; line.confidence = 0.3; return line } }
+        // A blurred photograph: Vision misread a sign, dropped a digit and a separator.
+        let blurred = Array(Self.page.prefix(2)) + unsure([
+            Self.line("Region Q1 Q2 Change", y: 182), Self.line("North 1,240 1,385 411.7%", y: 230), Self.line("South 980 912 -69%", y: 278),
+            Self.line("West 1,105 230 +11.3%", y: 326), Self.line("East 860940 +9.3%", y: 374),
+        ]) + Array(Self.page.suffix(2))
+        func merge(_ rows: [[String]], _ lines: [OCRLine]) -> TableMerge.Merged {
+            TableMerge.merged(lines, with: [TableMerge.Table(kind: .table, box: Self.box, rows: rows, isWhole: true)])
+        }
+        #expect(merge(Self.read, blurred).taken == [0])
+        // As sure as on a screenshot, the same lines don't bear the reading out.
+        let sure = blurred.map { var line = $0; line.confidence = 1; return line }
+        #expect(merge(Self.read, sure).refused.first?.refusal == .numbers)
+        // Digits in another order, or many of them other, still don't.
+        var shuffled = Self.read
+        shuffled.swapAt(1, 4)
+        shuffled.swapAt(2, 3)
+        #expect(merge(shuffled, blurred).refused.first?.refusal == .numbers)
+        var guessed = Self.read
+        for row in 1..<5 { guessed[row][2] = "2,\(row)\(row)\(row)" }
+        #expect(merge(guessed, blurred).refused.first?.refusal == .numbers)
+        // One line L2 read over again, with its own confidence, leaves Vision as unsure: the median, not the mean.
+        #expect(TableMerge.isUnsure([0.998, 0.3, 0.3, 0.3, 0.3, 0.5, 1].map { OCRLine(text: "", box: .zero, confidence: $0) }))
+        #expect(!TableMerge.isUnsure([0.3, 0.5, 0.5, 1].map { OCRLine(text: "", box: .zero, confidence: $0) }))
+        // Unsure, whole numbers that bear it out out of order still do: a small photograph turned on a level screen.
+        #expect(merge(Self.read, unsure(Array(Self.page.reversed()))).taken == [0])
+        #expect(TableMerge.commonLength(Array("128400987012"), Array("1284009870412")) == 12)
+        #expect(TableMerge.commonLength(Array("abc"), Array("")) == 0)
+    }
+
     @Test func aRowThePicturesEdgeCutsIsLeftToVision() {
         // A table whose first row the picture's top cuts through: Vision read scraps there, the VLM a whole row it
         // guessed, as on a crop of tests/page-table.png.

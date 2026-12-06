@@ -307,7 +307,20 @@ final class TextRecognitionModel {
                 if recognizedElements == nil, let loadRefiner, !result.result.lines.isEmpty {
                     startSecondReading(refiner: loadRefiner, image: image, initialLines: result.result.lines, generation: generation)
                 }
-                if let reading, let elements { putElementsIn(reading, with: elements, image: image, generation: generation) }
+                var found = reading
+                // A photograph of a page Vision read put straight: its tables and formulas are read on it straightened too.
+                if let reading, let elements, let how = result.result.straightening, let picture = await how.drawn(from: image) {
+                    guard !Task.isCancelled, self.generation == generation else { return }
+                    reading.cancel()
+                    let again = Task { [weak self] in
+                        await elements.read(picture) { counts in
+                            Task { @MainActor in self?.elementsFound(counts, generation: generation) }
+                        }.original(through: how)
+                    }
+                    elementReading = again
+                    found = again
+                }
+                if let found, let elements { putElementsIn(found, with: elements, image: image, generation: generation) }
             } catch {
                 guard !Task.isCancelled, let self, self.generation == generation else { return }
                 reading?.cancel()

@@ -10,7 +10,30 @@ public enum ReadingOrder {
         case rows
     }
 
+    /// On a page turned in the picture the lines are put in order as they lie on it turned level (`PageSlant`).
     public static func sorted(_ lines: [OCRLine], layout: Layout = .automatic) -> [OCRLine] {
+        guard let level = PageSlant.leveled(lines) else { return levelSorted(lines, layout: layout) }
+        // The level lines in order, each handed back as it lies in the picture.
+        struct Key: Hashable {
+            let box: [CGFloat]
+            let text: String
+            init(_ line: OCRLine) {
+                box = [line.box.minX, line.box.minY, line.box.width, line.box.height]
+                text = line.text
+            }
+        }
+        var places: [Key: [Int]] = [:]
+        for (index, line) in level.enumerated() { places[Key(line), default: []].append(index) }
+        var order: [Int] = []
+        for line in levelSorted(level, layout: layout) {
+            guard let index = places[Key(line)]?.first else { return levelSorted(lines, layout: layout) }
+            places[Key(line)]?.removeFirst()
+            order.append(index)
+        }
+        return order.map { lines[$0] }
+    }
+
+    private static func levelSorted(_ lines: [OCRLine], layout: Layout) -> [OCRLine] {
         let vertical = lines.filter(isVertical)
         let horizontal = lines.filter { !isVertical($0) }
         let orderedRows = layout == .automatic ? documentOrder(horizontal, depth: 0) : rowOrder(horizontal)

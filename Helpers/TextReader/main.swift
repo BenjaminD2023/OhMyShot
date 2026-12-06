@@ -269,6 +269,16 @@ private func readTable(
     }
 }
 
+/// The picture in `file` put straight as `how` says, in a PNG of its own for the layout model to find its tables and
+/// formulas in, and the picture itself; nil when it can't be.
+func straightened(_ file: URL, _ how: Straightening) -> (file: URL, original: CGImage)? {
+    guard let image = try? PictureText.image(at: file), let picture = how.picture(from: image) else { return nil }
+    let url = FileManager.default.temporaryDirectory.appending(path: "straightened-\(UUID().uuidString).png")
+    guard let destination = CGImageDestinationCreateWithURL(url as CFURL, "public.png" as CFString, 1, nil) else { return nil }
+    CGImageDestinationAddImage(destination, picture, nil)
+    return CGImageDestinationFinalize(destination) ? (url, image) : nil
+}
+
 /// The system's memory pressure, or what the job says to take it to be.
 func pressure(for job: Job) -> MemoryPressure {
     max(job.pressure ?? .normal, MemoryPressure.current())
@@ -385,9 +395,18 @@ for try await line in FileHandle.standardInput.bytes.lines {
             // Formulas and tables only add to the text: when finding them fails, the text goes as Vision read it.
             if job.formulas != nil || job.vlm != nil {
                 do {
-                    if let found = try await elements(
-                        inPictureAt: file, formulas: job.formulas, vlm: job.vlm, seconds: job.seconds, pressure: pressure(for: job), found: { _, _ in }
+                    // A photograph of a page Vision read put straight: its tables and formulas are read on it straightened too.
+                    let straight = result.straightening.flatMap { straightened(file, $0) }
+                    defer { if let straight { try? FileManager.default.removeItem(at: straight.file) } }
+                    if var found = try await elements(
+                        inPictureAt: straight?.file ?? file, formulas: job.formulas, vlm: job.vlm, seconds: job.seconds,
+                        pressure: pressure(for: job), found: { _, _ in }
                     ) {
+                        if let straight, let how = result.straightening {
+                            found.image = straight.original
+                            found.formulas = found.formulas.map { FormulaMerge.Formula(kind: $0.kind, box: how.original($0.box), latex: $0.latex) }
+                            found.tables = found.tables.map { $0.original(through: how) }
+                        }
                         vlmUsed = found.vlmUsed
                         if !found.formulas.isEmpty { result.lines = await vision.lines(result.lines, with: found.formulas, in: found.image) }
                         if !found.tables.isEmpty {

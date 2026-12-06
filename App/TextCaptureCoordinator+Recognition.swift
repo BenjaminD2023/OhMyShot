@@ -117,14 +117,20 @@ extension TextCaptureCoordinator {
         waitingForCloud = cloudReading
         let reader = readers?()
         let second = settings.usesSecondReadingInCaptureText ? reader?.second : nil
-        let formulas = startElementReading(reader, image: image, place: place)
+        var formulas = startElementReading(reader, image: image, place: place)
         defer {
             cloudReading?.cancel()
             formulas?.cancel()
         }
         let currentPipeline = pipeline
-        let visionLines = await readVisionLines(image, with: currentPipeline)
+        let vision = await readVisionLines(image, with: currentPipeline)
+        let visionLines = vision?.lines
         guard !Task.isCancelled else { done?(nil); return }
+        // A photograph of a page Vision read put straight: its tables and formulas are read on it straightened too.
+        if let how = vision?.straightening, formulas != nil, let picture = await how.drawn(from: image) {
+            formulas?.cancel()
+            formulas = startElementReading(reader, image: picture, place: place, straightening: how)
+        }
         if let visionLines {
             snapshot.cachedLines = visionLines
         }
@@ -167,24 +173,30 @@ extension TextCaptureCoordinator {
         return cloud.map { cloud in Task { try await cloud.read(image, joinLines) } }
     }
 
-    private func startElementReading(_ reader: TextReaderPacks.Installed?, image: CGImage, place: AppTextPlace?) -> ElementsTask? {
+    /// - Parameter straightening: how `image` was put straight from the picture captured, whose pixels what is found is
+    ///   handed back in.
+    private func startElementReading(
+        _ reader: TextReaderPacks.Installed?, image: CGImage, place: AppTextPlace?, straightening: Straightening? = nil
+    ) -> ElementsTask? {
         let vlm = reader?.vlm.flatMap { isTerminal(place) ? nil : $0 }
-        if reader?.vlm != nil, vlm == nil { Log.capture.notice("Capture Text leaves the tables to Vision: the picture is of a terminal") }
+        if reader?.vlm != nil, vlm == nil, straightening == nil { Log.capture.notice("Capture Text leaves the tables to Vision: the picture is of a terminal") }
         return reader.flatMap { reader in
             guard reader.formula != nil || vlm != nil else { return nil }
             return Task {
-                await Self.elements(in: image, formulas: reader.formula, vlm: vlm, seconds: vlm != nil ? Self.tableWait : nil,
-                                    helper: reader.helper, onInvalidPack: reader.onInvalidPack)
+                let found = await Self.elements(in: image, formulas: reader.formula, vlm: vlm, seconds: vlm != nil ? Self.tableWait : nil,
+                                                helper: reader.helper, onInvalidPack: reader.onInvalidPack)
+                return straightening.map { found.original(through: $0) } ?? found
             }
         }
     }
 
-    private func readVisionLines(_ image: CGImage, with currentPipeline: VisionPipeline) async -> [OCRLine]? {
+    private func readVisionLines(_ image: CGImage, with currentPipeline: VisionPipeline) async -> (lines: [OCRLine], straightening: Straightening?)? {
         do {
             #if DEBUG
             if let stall = debugStall { try await Task.sleep(for: stall) }
             #endif
-            return try await currentPipeline.recognize(image).lines
+            let result = try await currentPipeline.recognize(image)
+            return (result.lines, result.straightening)
         } catch {
             if !Task.isCancelled { Log.capture.error("Capture Text failed to recognize: \(String(describing: error), privacy: .public)") }
             return nil
@@ -255,8 +267,8 @@ extension TextCaptureCoordinator {
     private func refineSecondReading(
         _ lines: inout [OCRLine], image: CGImage, reader: TextReaderPacks.Installed?, second: TextReaderPack?, snapshot: inout CapturedSnapshot
     ) async {
-        guard let reader, let second, SecondReading.wanted(lines), PPOCRReader.reads(width: image.width, height: image.height),
-              let secondLines = await Self.secondReading(of: image, with: second, helper: reader.helper, onInvalidPack: reader.onInvalidPack)
+        guard let reader, let second, SecondReading.wanted(lines),
+              let secondLines = await Self.secondReading(of: image, beside: lines, with: second, helper: reader.helper, onInvalidPack: reader.onInvalidPack)
         else { return }
         lines = SecondReading.merged(lines, with: secondLines)
         snapshot.secondReadingDone = true
@@ -544,11 +556,9 @@ extension TextCaptureCoordinator {
         let placeForL2 = settings.readsAppText ? place : nil
         let layout = displays.layout
         return { @Sendable image, visionLines in
-            guard SecondReading.wanted(visionLines), PPOCRReader.reads(width: image.width, height: image.height) else {
-                return visionLines
-            }
+            guard SecondReading.wanted(visionLines) else { return visionLines }
             let started = ContinuousClock.now
-            guard let l2Lines = await Self.secondReading(of: image, with: second, helper: reader.helper, onInvalidPack: reader.onInvalidPack) else {
+            guard let l2Lines = await Self.secondReading(of: image, beside: visionLines, with: second, helper: reader.helper, onInvalidPack: reader.onInvalidPack) else {
                 return visionLines
             }
             var merged = SecondReading.merged(visionLines, with: l2Lines)
