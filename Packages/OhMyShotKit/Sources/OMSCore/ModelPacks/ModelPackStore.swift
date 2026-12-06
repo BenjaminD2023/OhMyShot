@@ -73,6 +73,20 @@ public struct ModelPackStore: Sendable {
         return receipt
     }
 
+    /// The folder of an earlier version of `pack` this build still reads (`ModelPack.readsEarlier`) that is installed and
+    /// whole, read in the listed version's place while that isn't installed; nil when there is none.
+    public func standIn(for pack: ModelPack) -> URL? {
+        for version in pack.readsEarlier ?? [] where version != pack.version {
+            let folder = root.appending(path: pack.id).appending(path: version, directoryHint: .isDirectory)
+            guard let data = try? Data(contentsOf: folder.appending(path: Self.receiptName)),
+                  let receipt = try? JSONDecoder.records.decode(Receipt.self, from: data), receipt.id == pack.id, receipt.version == version,
+                  !FileManager.default.fileExists(atPath: folder.appending(path: Self.repairMarker).path(percentEncoded: false))
+            else { continue }
+            return folder
+        }
+        return nil
+    }
+
     func needsRepair(_ pack: ModelPack) -> Bool {
         [folder(of: pack), downloadFolder(of: pack)].contains {
             FileManager.default.fileExists(atPath: $0.appending(path: Self.repairMarker).path(percentEncoded: false))
@@ -179,7 +193,9 @@ public struct ModelPackStore: Sendable {
     /// Removes what no pack of `catalog` uses: packs it no longer lists, and versions of its packs other than
     /// the listed one, installed or on their way. The listed version's download in progress stays, paused. An installed
     /// version that goes leaves the listed one, when that isn't installed, the files they share (`carryOver`): an update
-    /// downloads only what changed.
+    /// downloads only what changed. An earlier version the build still reads (`ModelPack.readsEarlier`) stays until the
+    /// listed one is installed, read in its place (`standIn`); it leaves its files to the update the first time it is
+    /// seen without one under way.
     ///
     /// - Returns: the folders removed, relative to the root.
     @discardableResult
@@ -198,9 +214,13 @@ public struct ModelPackStore: Sendable {
                 let old = folder.appending(path: entry, directoryHint: .isDirectory)
                 if !entry.hasSuffix(".download"), receipt(of: pack) == nil,
                    manager.fileExists(atPath: old.appending(path: Self.receiptName).path(percentEncoded: false)) {
-                    let carried = carryOver(from: old, to: pack)
-                    recordUpdateOrigin(entry, for: pack)
-                    if carried > 0 { Log.modelPacks.notice("Carried \(carried, privacy: .public) files of \(id, privacy: .public) \(entry, privacy: .public) over to \(pack.version, privacy: .public)") }
+                    let kept = pack.readsEarlier?.contains(entry) == true
+                    if !kept || !manager.fileExists(atPath: downloadFolder(of: pack).path(percentEncoded: false)) {
+                        let carried = carryOver(from: old, to: pack)
+                        recordUpdateOrigin(entry, for: pack)
+                        if carried > 0 { Log.modelPacks.notice("Carried \(carried, privacy: .public) files of \(id, privacy: .public) \(entry, privacy: .public) over to \(pack.version, privacy: .public)") }
+                    }
+                    if kept { continue }
                 }
                 if (try? manager.removeItem(at: old)) != nil { removed.append("\(id)/\(entry)") }
             }

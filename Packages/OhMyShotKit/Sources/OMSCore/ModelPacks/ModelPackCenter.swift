@@ -165,13 +165,16 @@ public final class ModelPackCenter {
         return (states, repairs, removed)
     }
 
-    /// The installed pack's folder, or nil when this version isn't installed or is still preparing.
+    /// The installed pack's folder, or nil when this version isn't installed or is still preparing. Meanwhile an earlier
+    /// version the build still reads stands in for it, when one is installed (`ModelPackStore.standIn`): the pack keeps
+    /// working while its update downloads, or if it never does.
     public func installedFolder(of pack: ModelPack) -> URL? {
-        guard !needsRepair(pack), !cleaning.contains(pack.id) else { return nil }
+        guard !cleaning.contains(pack.id) else { return nil }
+        guard !needsRepair(pack) else { return store.standIn(for: pack) }
         switch state(of: pack) {
         case .installed: return store.folder(of: pack)
-        case .preparing: return nil
-        default: return store.receipt(of: pack) == nil ? nil : store.folder(of: pack)
+        case .preparing: return store.standIn(for: pack)
+        default: return store.receipt(of: pack) == nil ? store.standIn(for: pack) : store.folder(of: pack)
         }
     }
 
@@ -180,7 +183,19 @@ public final class ModelPackCenter {
     }
 
     public func invalidateInstalledPack(_ pack: ModelPack) {
-        guard packs.contains(pack), downloads[pack.id] == nil, !cleaning.contains(pack.id) else { return }
+        guard packs.contains(pack), !cleaning.contains(pack.id) else { return }
+        // An earlier version standing in that can't be read goes: the update takes its place.
+        if let earlier = store.standIn(for: pack), installedFolder(of: pack) == earlier {
+            do {
+                try FileManager.default.removeItem(at: earlier)
+                Log.modelPacks.notice("Removed \(pack.id, privacy: .public)'s earlier version, which couldn't be read")
+                onRemoved?()
+            } catch {
+                onFailed?(pack, error.localizedDescription)
+            }
+            return
+        }
+        guard downloads[pack.id] == nil else { return }
         switch state(of: pack) {
         case .installed, .preparing: break
         default: guard store.receipt(of: pack) != nil else { return }
@@ -293,6 +308,16 @@ public final class ModelPackCenter {
             do {
                 try await Self.removing {
                     if installed { try store.remove(pack) } else { try store.removeDownload(of: pack) }
+                }
+                if !installed, store.receipt(of: pack) == nil, store.standIn(for: pack) != nil {
+                    // An update cancelled: the earlier version standing in leaves its files to the next try, as it did to
+                    // this one, and the update is offered again.
+                    let packs = packs
+                    _ = await Self.removedUnused(keeping: packs, in: store)
+                    if let origin = store.updateOrigin(of: pack) {
+                        states[pack.id] = .updateAvailable(from: origin, carried: store.downloaded(pack))
+                        return
+                    }
                 }
                 if store.needsRepair(pack) {
                     repairable.insert(pack.id)

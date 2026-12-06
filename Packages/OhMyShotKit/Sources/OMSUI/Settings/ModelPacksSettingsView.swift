@@ -207,6 +207,9 @@ private struct ModelPackRow: View {
                 .controlSize(.small)
             SettingsMoreMenu {
                 Button(action: cancel) { Text("Cancel Update", bundle: .module) }
+                // The earlier version may still be installed, and read until the update is (`ModelPack.readsEarlier`).
+                Divider()
+                Button(role: .destructive, action: remove) { Text("Remove…", bundle: .module) }
             }
         case .downloading:
             Button(action: pause) { Text("Pause", bundle: .module) }

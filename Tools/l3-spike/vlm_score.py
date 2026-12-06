@@ -3,6 +3,8 @@
 vlm_score.py formula CORPUS_DIR RESULT.json        token error rate / exact / same render
 vlm_score.py table   TABLES_DIR RESULT.json         cell accuracy (ocr-bench's rule: same row and column, content equal)
 vlm_score.py text    BENCH_DIR RESULT.json          content CER (ocr-bench's Normalize.content), markup stripped
+vlm_score.py chart   CHARTS_DIR RESULT.json         categories found, and their values: exact where the chart writes them
+                                                    (charts.py's "labelled"), else the error against the axis's range
 """
 import html, json, re, sys, unicodedata
 from pathlib import Path
@@ -99,3 +101,40 @@ elif mode == "text":
     for k, r in rates:
         print(f"  {k}: {100*r:.1f}%")
     print(f"mean content CER {100*sum(r for _, r in rates)/len(rates):.2f}% over {len(rates)}")
+elif mode == "chart":
+    charts, res = Path(sys.argv[2]), json.loads(Path(sys.argv[3]).read_text())
+
+    def number(cell):
+        cell = cell.replace(",", "").replace("%", "").strip()
+        try:
+            return float(cell)
+        except ValueError:
+            return None
+
+    found = rows_n = exact = values_n = 0
+    errors = []
+    for k, v in sorted(res.items()):
+        truth = json.loads((charts / f"{k.rsplit('_', 1)[0]}.json").read_text())
+        lines = [[c.strip() for c in line.split("|")] for line in v["text"].splitlines() if "|" in line]
+        ok = vals = 0
+        for row in truth["rows"]:
+            label, want = row[0], [number(c) for c in row[1:]]
+            match = next((line for line in lines if any(content(c) == content(label) for c in line)), None)
+            rows_n += 1; values_n += len(want)
+            if match is None:
+                continue
+            found += 1
+            got = [number(c) for c in match if number(c) is not None and content(c) != content(label)]
+            for i, w in enumerate(want):
+                g = got[i] if i < len(got) else None
+                if truth["labelled"]:
+                    vals += g is not None and abs(g - w) < 1e-6
+                elif g is not None:
+                    errors.append(abs(g - w) / max(abs(x) for x in want))
+        exact += vals
+        print(f"  {k}: categories {sum(1 for r in truth['rows'] if any(any(content(c) == content(r[0]) for c in l) for l in lines))}/{len(truth['rows'])}"
+              + (f", values {vals}/{sum(len(r) - 1 for r in truth['rows'])}" if truth["labelled"] else ""))
+    labelled = sum(sum(len(r) - 1 for r in json.loads((charts / f"{k.rsplit('_', 1)[0]}.json").read_text())["rows"])
+                   for k in res if json.loads((charts / f"{k.rsplit('_', 1)[0]}.json").read_text())["labelled"])
+    print(f"categories {found}/{rows_n}; written values {exact}/{labelled}"
+          + (f"; unwritten values off by {100 * sum(errors) / len(errors):.1f}% of the largest on average ({len(errors)})" if errors else ""))
