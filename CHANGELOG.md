@@ -22,6 +22,11 @@ Each entry links its implementation commits or merged pull request and credits v
 
 - **Save to is in General ([#93], [784d49a]).** The save folder moves from Settings › Screenshots to Settings › General, since screenshots, recordings, and text all go there. Requested by LISMSDXMT.
 
+### Fixed
+
+- **Capture overlays follow Space changes ([#95]).** The overlay's panels are rebuilt shortly after the active Space changes (or when the next capture starts, if that comes first) instead of the main display's panel on every capture, so a selection after a full-screen app shows on its display, and panels that haven't changed are reused. Quick Access no longer jumps to the display below when its stack sits at the bottom of a display stacked above another. (by [@zhangraytk])
+- **All-In-One outlines covered windows instead of blurring them ([#96]).** The window All-In-One highlights is no longer blurred where other windows cover it, which could blur or darken a full-screen Chrome window behind its own transparent overlay; its edge goes on behind them in dashes, at once, with rounded corners. (by [@zhangraytk])
+
 ## [0.6.2] - 2026-12-03
 
 ### Quick Access overflow, redesigned
@@ -720,7 +725,10 @@ Each entry links its implementation commits or merged pull request and credits v
 [2e478fa]: https://github.com/MMFoundation/OhMyShot/commit/2e478fadf1a0d34127a458aa7dd0e83cdd923930
 [#88]: https://github.com/MMFoundation/OhMyShot/pull/88
 [#89]: https://github.com/MMFoundation/OhMyShot/pull/89
+[#95]: https://github.com/MMFoundation/OhMyShot/pull/95
+[#96]: https://github.com/MMFoundation/OhMyShot/pull/96
 [3e80f3a]: https://github.com/MMFoundation/OhMyShot/commit/3e80f3ad3b8359ba899d127cedab9bd7dc1f766b
 [@BenjaminD2023]: https://github.com/BenjaminD2023
 [@bobbyhuang-dev]: https://github.com/bobbyhuang-dev
 [@fzlzjerry]: https://github.com/fzlzjerry
+[@zhangraytk]: https://github.com/zhangraytk
