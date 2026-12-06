@@ -9,6 +9,16 @@ Each entry links its implementation commits or merged pull request and credits v
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-07
+
+### Model packs that keep up
+
+- **A newer model pack is said once.** When OhMyShot offers a newer version of a model pack you have, such as Tables and Charts on PaddleOCR-VL-1.8, it says so once and keeps "Update “Tables and Charts”…" at the top of the menu bar menu until the update is installed. Update opens Settings › Text and starts the download; nothing is downloaded unasked, and the version you have keeps working meanwhile.
+
+### Added
+
+- **A newer model pack is said once ([e7bdb59]).** When a build offers a newer version of a model pack you have, OhMyShot says so once and keeps "Update “Tables and Charts”…" at the top of the menu bar menu until the update is installed. Update opens Settings › Text and starts the download; nothing is downloaded unasked.
+
 ## [0.7.0] - 2026-12-07
 
 ### Text from photographs of pages
@@ -745,6 +755,7 @@ Each entry links its implementation commits or merged pull request and credits v
 [2e478fa]: https://github.com/MMFoundation/OhMyShot/commit/2e478fadf1a0d34127a458aa7dd0e83cdd923930
 [92d4d16]: https://github.com/MMFoundation/OhMyShot/commit/92d4d16dbd037169d195edbdb287699d4885075d
 [d36acc8]: https://github.com/MMFoundation/OhMyShot/commit/d36acc8068499535f56bcb34db07a615b8ca891e
+[e7bdb59]: https://github.com/MMFoundation/OhMyShot/commit/e7bdb59d4aabd9529e21c91a5f4bfd1cc3c6d41d
 [#88]: https://github.com/MMFoundation/OhMyShot/pull/88
 [#89]: https://github.com/MMFoundation/OhMyShot/pull/89
 [#95]: https://github.com/MMFoundation/OhMyShot/pull/95

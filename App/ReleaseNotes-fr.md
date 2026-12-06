@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-07
+
+### Des packs de modèles à jour
+
+- **Un pack de modèles plus récent est signalé une fois.** Quand OhMyShot propose une version plus récente d’un pack de modèles que vous avez, comme Tableaux et graphiques avec PaddleOCR-VL-1.8, il le signale une fois et garde « Mettre à jour “Tableaux et graphiques”… » en haut du menu de la barre des menus jusqu’à l’installation de la mise à jour. Mettre à jour ouvre Réglages › Texte et lance le téléchargement ; rien n’est téléchargé sans vous le demander, et la version que vous avez continue de fonctionner en attendant.
+
 ## [0.7.0] - 2026-12-07
 
 ### Le texte des pages photographiées

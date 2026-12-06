@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-07
+
+### Paquetes de modelos al día
+
+- **Un paquete de modelos más nuevo se avisa una vez.** Cuando OhMyShot ofrece una versión más nueva de un paquete de modelos que tienes, como Tablas y gráficos con PaddleOCR-VL-1.8, lo avisa una vez y mantiene «Actualizar “Tablas y gráficos”…» arriba del todo en el menú de la barra de menús hasta que se instala la actualización. Actualizar abre Ajustes › Texto y empieza la descarga; nada se descarga sin preguntar, y mientras tanto la versión que tienes sigue funcionando.
+
 ## [0.7.0] - 2026-12-07
 
 ### Texto de fotos de páginas
