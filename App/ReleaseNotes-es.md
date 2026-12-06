@@ -2,6 +2,22 @@
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-07
+
+### Texto de fotos de páginas
+
+- **Las fotos de páginas se leen en orden.** Una página fotografiada en ángulo, girada o curvada se endereza y se vuelve a leer, así que Capturar texto, la ventana de OCR y el atajo Reconocer texto de una imagen devuelven sus líneas en orden de lectura, con las tablas y las fórmulas en su sitio. Las capturas de pantalla se leen exactamente igual que antes.
+- **Más tablas y gráficos llegan al texto.** Tablas y gráficos ahora lee con PaddleOCR-VL-1.8. Los gráficos ya no se descartan por un encabezado que inventó el modelo, y las tablas de fotos borrosas se comprueban dígito a dígito. Si tienes el paquete, actualízalo en Ajustes › Texto; hasta entonces, la versión instalada sigue funcionando.
+
+### Capturas a tu manera
+
+- **Tarjetas de Acceso rápido del tamaño y en el lugar que quieras.** Arrastra el borde interior de una tarjeta para ensanchar o estrechar la columna, o mantén pulsada Opción y arrastra para colocarla en cualquier parte de la pantalla. Restaurar en Historial de capturas recupera también el área de la captura para Capturar área anterior.
+- **Deja fuera lo que no quieras.** Oculta la barra de menús o el Dock en capturas y grabaciones, elige y ordena los mosaicos del panel de la barra de menús, elimina capturas al instante en lugar de trasladarlas a la papelera y haz que Capturar área se abra como la dejaste. Guardar en está ahora en Ajustes › General.
+
+### Capturas más estables
+
+- **Sigue a los espacios y no difumina las ventanas tapadas.** Tras cambiar de espacio o salir de una app a pantalla completa, la capa de captura aparece en la pantalla correcta y Acceso rápido se queda en la suya. Todo en uno marca con guiones las partes de una ventana que tapan otras, en lugar de difuminarlas.
+
 ## [0.6.2] - 2026-12-03
 
 ### Desbordamiento de Acceso rápido rediseñado

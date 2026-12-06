@@ -9,6 +9,22 @@ Each entry links its implementation commits or merged pull request and credits v
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-07
+
+### Text from photographs of pages
+
+- **Photographs of pages read in order.** A page photographed at an angle, turned, or bent is put straight and read again, so Capture Text, the OCR window, and the Recognize Text in Image shortcut give its lines in reading order, with its tables and formulas where they belong. Screenshots read exactly as before.
+- **More tables and charts come through.** Tables and Charts now reads with PaddleOCR-VL-1.8. Charts are no longer turned down for a header the model made up, and tables in blurred photos are checked digit by digit. If you have the pack, update it in Settings › Text; the version you have keeps working until then.
+
+### Captures your way
+
+- **Quick Access cards you can size and place.** Drag a card's inner edge to make the column wider or narrower, or hold Option and drag to put it anywhere on the screen. Restore in Capture History brings a capture's area back for Capture Previous Area.
+- **Leave out what you don't want.** Hide the menu bar or the Dock in captures and recordings, choose and order the menu bar panel's tiles, delete captures at once instead of moving them to the Trash, and let Capture Area open the way you last left it. Save to now lives in Settings › General.
+
+### Steadier capturing
+
+- **Overlays follow Spaces, covered windows stay sharp.** After switching Spaces or leaving a full-screen app, the capture overlay shows on the right display, and Quick Access stays on its own. All-In-One outlines the parts of a window that others cover in dashes instead of blurring them.
+
 ### Added
 
 - **Delete captures immediately ([#92], [784d49a]).** Settings › General › Deleting can erase captures instead of moving them to the Trash. Quick Access cards, Capture History, and the File menu then say Delete, with a crossed bin, and Undo still brings a capture back for its few seconds. Off by default; requested by LISMSDXMT.

@@ -2,6 +2,22 @@
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-07
+
+### Le texte des pages photographiées
+
+- **Les pages photographiées se lisent dans l’ordre.** Une page photographiée en biais, tournée ou courbée est redressée puis relue : Capturer du texte, la fenêtre OCR et le raccourci Reconnaître le texte d’une image rendent ses lignes dans l’ordre de lecture, avec ses tableaux et ses formules à leur place. Les captures d’écran sont lues exactement comme avant.
+- **Plus de tableaux et de graphiques reconnus.** Tableaux et graphiques lit désormais avec PaddleOCR-VL-1.8. Les graphiques ne sont plus écartés à cause d’un en-tête inventé par le modèle, et les tableaux des photos floues sont vérifiés chiffre par chiffre. Si vous avez le paquet, mettez-le à jour dans Réglages › Texte ; d’ici là, la version installée continue de fonctionner.
+
+### Des captures à votre façon
+
+- **Des cartes d’Accès rapide à la taille et à la place voulues.** Faites glisser le bord intérieur d’une carte pour élargir ou rétrécir la colonne, ou maintenez Option en faisant glisser pour la placer n’importe où à l’écran. Restaurer dans l’Historique des captures retrouve aussi la zone de la capture pour Capturer la zone précédente.
+- **Laissez de côté ce que vous ne voulez pas.** Masquez la barre des menus ou le Dock dans les captures et les enregistrements, choisissez et ordonnez les tuiles du panneau de la barre des menus, supprimez les captures aussitôt au lieu de les placer dans la corbeille, et laissez Capturer une zone s’ouvrir comme vous l’avez laissée. Enregistrer dans se trouve maintenant dans Réglages › Général.
+
+### Des captures plus stables
+
+- **Les espaces suivis, les fenêtres recouvertes nettes.** Après un changement d’espace ou la sortie d’une app en plein écran, le calque de capture s’affiche sur le bon écran et Accès rapide reste sur le sien. Tout-en-un trace en pointillés les parties d’une fenêtre que d’autres recouvrent, au lieu de les flouter.
+
 ## [0.6.2] - 2026-12-03
 
 ### Débordement de l’Accès rapide repensé
