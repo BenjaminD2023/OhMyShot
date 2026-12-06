@@ -1,7 +1,6 @@
 import AppKit
 import ScreenCaptureKit
 import CoreGraphics
-import CoreImage
 import OMSCore
 import OMSDesign
 import OSLog
@@ -351,8 +350,6 @@ public final class OverlayController {
     var pointerSelectionWasCycled = false
     private var loadSnapshotChoices: ((Bool) async throws -> [WindowCatalog.Choice])?
     private var hoverSnapshotTask: Task<Void, Never>?
-    private var previewBlurJobs: [CGWindowID: Task<Void, Never>] = [:]
-    private var previewBlurImages: [CGWindowID: (source: ObjectIdentifier, image: CGImage?)] = [:]
     private var startupSnapshotTask: Task<Void, Never>?
     private var hoverSnapshotTarget: WindowTarget?
     private var selectionSnapshotTask: Task<Void, Never>?
@@ -1283,6 +1280,7 @@ public final class OverlayController {
         tight.hasPaddedPopupBounds = target.hasPaddedPopupBounds
         tight.isFocusSensitive = target.isFocusSensitive
         tight.isElevatedDisplayCovering = target.isElevatedDisplayCovering
+        tight.globalAlpha = target.globalAlpha
         return tight
     }
 
@@ -2440,54 +2438,41 @@ extension OverlayController {
         let catalog = hoverWindows.isEmpty ? windows : hoverWindows
         let snapshots = targets.compactMap { snapshotStore?.cached($0) ?? pregrabbedWindow(for: $0) }
         let renderedIDs = Set(snapshots.map(\.target.id))
-        let occlusion = Dictionary(uniqueKeysWithValues: snapshots.compactMap { snapshot -> (CGWindowID, [CGRect])? in
-            guard let index = catalog.firstIndex(where: { $0.id == snapshot.target.id }) else { return nil }
-            let picture = snapshot.selectionPictureFrame(in: currentLayout)
-            let overlaps = catalog[..<index].compactMap { front -> CGRect? in
-                // Display-sized overlays may be transparent across almost all their bounds.
-                guard !front.isElevatedDisplayCovering, !renderedIDs.contains(front.id) else { return nil }
-                let overlap = front.frame.intersection(picture)
-                return overlap.isEmpty ? nil : overlap
-            }
+        // Keyboard cycling reaches windows behind the one under the pointer, which then does cover them.
+        let passedThrough = pointerSelectionWasCycled ? nil : pointer
+        var occlusion = Dictionary(uniqueKeysWithValues: snapshots.compactMap { snapshot -> (CGWindowID, [CGRect])? in
+            let overlaps = Self.coveringRects(
+                over: snapshot.target, picture: snapshot.selectionPictureFrame(in: currentLayout), in: catalog,
+                skipping: renderedIDs, passedThroughAt: snapshot.target.id == target?.id ? passedThrough : nil
+            )
             return overlaps.isEmpty ? nil : (snapshot.target.id, overlaps)
         })
-        let activeIDs = Set(occlusion.keys)
-        for id in Array(previewBlurJobs.keys) where !activeIDs.contains(id) {
-            previewBlurJobs.removeValue(forKey: id)?.cancel()
+        // The hovered window's covered edges are marked before its own pixels arrive, so they never wait on a rest.
+        if let target, !renderedIDs.contains(target.id) {
+            let overlaps = Self.coveringRects(
+                over: target, picture: target.frame, in: catalog, skipping: renderedIDs, passedThroughAt: passedThrough
+            )
+            if !overlaps.isEmpty { occlusion[target.id] = overlaps }
         }
-        previewBlurImages = previewBlurImages.filter { activeIDs.contains($0.key) }
-        for snapshot in snapshots where activeIDs.contains(snapshot.target.id) {
-            prepareOccludedPreview(for: snapshot)
-        }
-        let blurred = previewBlurImages.compactMapValues(\.image)
         for entry in entries.values {
-            entry.view.showWindowPreviews(snapshots, occlusion: occlusion, blurred: blurred)
+            entry.view.showWindowPreviews(snapshots, occlusion: occlusion)
         }
     }
 
-    private func prepareOccludedPreview(for snapshot: WindowSnapshot) {
-        let id = snapshot.target.id
-        let image = snapshot.frame.image
-        let key = ObjectIdentifier(image)
-        guard previewBlurImages[id]?.source != key, previewBlurJobs[id] == nil else { return }
-        previewBlurImages[id] = nil
-        previewBlurJobs[id] = Task { [weak self] in
-            let blurred = await Task.detached(priority: .userInitiated) {
-                Self.blurOccludedPreview(image, pixelsPerPoint: snapshot.pixelsPerPoint)
-            }.value
-            guard let self, !Task.isCancelled else { return }
-            previewBlurJobs[id] = nil
-            previewBlurImages[id] = (key, blurred)
-            renderWindowPreviews(hovering: hoverSnapshotTarget)
+    /// The parts of `picture` that windows in front of `window` in `catalog` cover. A window drawn fully transparent
+    /// covers nothing, nor does a display-sized overlay above the windows, nor one the pointer passed through to reach
+    /// `window` at `pointer` (transparent where it points, as a full-screen app's overlay can be across its bounds).
+    static func coveringRects(
+        over window: WindowTarget, picture: CGRect, in catalog: [WindowTarget],
+        skipping rendered: Set<CGWindowID> = [], passedThroughAt pointer: CGPoint? = nil
+    ) -> [CGRect] {
+        guard let index = catalog.firstIndex(where: { $0.id == window.id }) else { return [] }
+        return catalog[..<index].compactMap { front -> CGRect? in
+            guard front.globalAlpha > 0, !front.isElevatedDisplayCovering, !rendered.contains(front.id),
+                  !(pointer.map(front.frame.contains) ?? false) else { return nil }
+            let overlap = front.frame.intersection(picture)
+            return overlap.isEmpty ? nil : overlap
         }
-    }
-
-    nonisolated static func blurOccludedPreview(_ image: CGImage, pixelsPerPoint: CGFloat) -> CGImage? {
-        let scale = min(1, 640 / CGFloat(max(image.width, image.height)))
-        let reduced = CIImage(cgImage: image).transformed(by: CGAffineTransform(scaleX: scale, y: scale))
-        let blurred = reduced.clampedToExtent()
-            .applyingGaussianBlur(sigma: max(1, 9 * pixelsPerPoint * scale))
-        return CIContext(options: [.cacheIntermediates: false]).createCGImage(blurred, from: reduced.extent.integral)
     }
 
     private func clearSelectionSnapshots(retaining targets: [WindowTarget] = []) {
@@ -2496,9 +2481,6 @@ extension OverlayController {
         setupSnapshots = nil
         deferredCapture = nil
         cursorSnapshotStore?.discardUnpinned()
-        for job in previewBlurJobs.values { job.cancel() }
-        previewBlurJobs.removeAll()
-        previewBlurImages.removeAll()
         snapshotStore?.retainPins(for: targets)
         for entry in entries.values { entry.view.showWindowPreviews([]) }
     }
@@ -2614,6 +2596,7 @@ extension OverlayController {
             target.hasPaddedPopupBounds = original.hasPaddedPopupBounds
             target.isFocusSensitive = original.isFocusSensitive
             target.isElevatedDisplayCovering = original.isElevatedDisplayCovering
+            target.globalAlpha = original.globalAlpha
             return target
         }.sorted {
             (selectionOrder[$0.id] ?? Int.max) < (selectionOrder[$1.id] ?? Int.max)

@@ -85,10 +85,14 @@ final class OverlayView: NSView {
     let room = CAShapeLayer()
     let outline = CAShapeLayer()
     let border = CAShapeLayer()
+    /// The highlighted window's edge where windows in front of it cover it: white dashes over dark ones, as `border`
+    /// lies over `outline`.
+    let occludedWindowOutline = CAShapeLayer()
+    let occludedWindowShade = CAShapeLayer()
     private let windowPreviewLayer = CALayer()
     private var windowPreviews: [WindowSnapshot] = []
-    private var windowPreviewOcclusion: [CGWindowID: [CGRect]] = [:]
-    private var windowPreviewBlurred: [CGWindowID: CGImage] = [:]
+    /// The parts of each previewed or hovered window that windows in front of it cover, in global points.
+    private(set) var windowPreviewOcclusion: [CGWindowID: [CGRect]] = [:]
     /// The edges of the selection that snapped to text, drawn over `border` in the accent.
     let snapEdges = CAShapeLayer()
     /// Outlines for locked windows during Shift-click multi-selection, distinct from the hovered window.
@@ -284,20 +288,22 @@ final class OverlayView: NSView {
 
     /// Places native window pixels over the immutable desktop and clips them at the display edges.
     func showWindowPreviews(
-        _ snapshots: [WindowSnapshot], occlusion: [CGWindowID: [CGRect]] = [:], blurred: [CGWindowID: CGImage] = [:]
+        _ snapshots: [WindowSnapshot], occlusion: [CGWindowID: [CGRect]] = [:]
     ) {
         let visible = snapshots.filter { !$0.selectionPictureFrame(in: displayLayout).intersection(display.frame).isEmpty }
-        let blurChanged = blurred.count != windowPreviewBlurred.count
-            || blurred.contains { windowPreviewBlurred[$0.key] !== $0.value }
-        guard blurChanged || occlusion != windowPreviewOcclusion || visible.count != windowPreviews.count || !zip(visible, windowPreviews).allSatisfy({ current, previous in
+        guard occlusion != windowPreviewOcclusion || visible.count != windowPreviews.count || !zip(visible, windowPreviews).allSatisfy({ current, previous in
             current.frame.image === previous.frame.image && current.frame.frame == previous.frame.frame
                 && current.target.frame == previous.target.frame && current.pictureFrame == previous.pictureFrame
                 && current.pixelsPerPoint == previous.pixelsPerPoint
         }) else { return }
         windowPreviews = visible
+        let occlusionChanged = occlusion != windowPreviewOcclusion
         windowPreviewOcclusion = occlusion
-        windowPreviewBlurred = blurred
         withoutAnimation {
+            // The highlighted window's edge is dashed where it is covered.
+            if occlusionChanged {
+                if highlightedWindow != nil { updateSelectionLayers() } else { showCoveredEdge(nil) }
+            }
             windowPreviewLayer.sublayers?.forEach { $0.removeFromSuperlayer() }
             for snapshot in visible {
                 let image = CALayer()
@@ -318,19 +324,6 @@ final class OverlayView: NSView {
                     uncovered.path = CGPath(rect: container.bounds, transform: nil).subtracting(overlapPath)
                     uncovered.fillColor = CGColor(gray: 1, alpha: 1)
                     image.mask = uncovered
-                    if let softened = blurred[snapshot.target.id] {
-                        let overlap = CAShapeLayer()
-                        overlap.frame = container.bounds
-                        overlap.path = overlapPath
-                        overlap.fillColor = CGColor(gray: 1, alpha: 1)
-                        let softLayer = CALayer()
-                        softLayer.frame = container.bounds
-                        softLayer.contents = softened
-                        softLayer.contentsGravity = .resize
-                        softLayer.opacity = 0.45
-                        softLayer.mask = overlap
-                        container.addSublayer(softLayer)
-                    }
                 }
                 container.addSublayer(image)
                 windowPreviewLayer.addSublayer(container)
@@ -338,9 +331,13 @@ final class OverlayView: NSView {
         }
     }
 
+    func showCoveredEdge(_ path: CGPath?) {
+        occludedWindowOutline.path = path
+        occludedWindowShade.path = path
+    }
+
     var debugWindowPreviewFrames: [CGRect] { windowPreviewLayer.sublayers?.map(\.frame) ?? [] }
     var debugWindowPreviewOcclusion: [CGWindowID: [CGRect]] { windowPreviewOcclusion }
-    var debugBlurredWindowPreviewIDs: Set<CGWindowID> { Set(windowPreviewBlurred.keys) }
     var debugWindowPreviewCount: Int { windowPreviewLayer.sublayers?.count ?? 0 }
     func debugWindowPreviewUses(_ image: CGImage) -> Bool {
         windowPreviews.contains { $0.frame.image === image }
@@ -445,7 +442,6 @@ final class OverlayView: NSView {
             backdrop.contents = nil
             windowPreviews = []
             windowPreviewOcclusion = [:]
-            windowPreviewBlurred = [:]
             windowPreviewLayer.sublayers?.forEach { $0.removeFromSuperlayer() }
             loupeImage.contents = nil
             hintPill.layer.isHidden = true
@@ -610,6 +606,7 @@ final class OverlayView: NSView {
             outline.isHidden = false
             border.path = path
             border.isHidden = false
+            showCoveredEdge(nil)
         }
     }
 
@@ -1234,7 +1231,9 @@ final class OverlayView: NSView {
         keyList.layer.zPosition = 2
         windowPreviewLayer.frame = bounds
         windowPreviewLayer.masksToBounds = true
-        for sublayer in [backdrop, transientContent, room, windowPreviewLayer, outline, border, snapEdges, lockedOutline, lockedBorder, crosshairOutline, crosshair, loupeShadow, loupe, loupeRim, hintPill.layer, sizePill.layer, loupePill.layer, keyList.layer] {
+        occludedWindowOutline.frame = bounds
+        occludedWindowShade.frame = bounds
+        for sublayer in [backdrop, transientContent, room, windowPreviewLayer, outline, border, occludedWindowShade, occludedWindowOutline, snapEdges, lockedOutline, lockedBorder, crosshairOutline, crosshair, loupeShadow, loupe, loupeRim, hintPill.layer, sizePill.layer, loupePill.layer, keyList.layer] {
             root.addSublayer(sublayer)
         }
         withoutAnimation {
@@ -1327,6 +1326,14 @@ final class OverlayView: NSView {
         measure?.applyAppearance(dark: isDark, contrast: increasedContrast, accent: accent)
         border.lineWidth = text ? Self.textSelectionEdge(increasedContrast: increasedContrast) : Theme.Overlay.borderWidth
         border.strokeColor = text ? accent : .white
+        occludedWindowOutline.fillColor = nil
+        occludedWindowOutline.strokeColor = CGColor(gray: 1, alpha: increasedContrast ? 0.8 : 0.62)
+        occludedWindowOutline.lineWidth = Theme.Overlay.borderWidth
+        occludedWindowOutline.lineDashPattern = [4, 3]
+        occludedWindowShade.fillColor = nil
+        occludedWindowShade.strokeColor = CGColor(gray: 0, alpha: outlineOpacity)
+        occludedWindowShade.lineWidth = Theme.Overlay.borderWidth + 2
+        occludedWindowShade.lineDashPattern = [4, 3]
         // Resolved for this appearance before the alpha is applied: applying it first fixes the
         // dynamic color to its light value.
         border.fillColor = text
