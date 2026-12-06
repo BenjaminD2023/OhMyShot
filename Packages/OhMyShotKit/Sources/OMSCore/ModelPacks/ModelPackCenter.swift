@@ -137,6 +137,40 @@ public final class ModelPackCenter {
         }
     }
 
+    /// An update of a pack on this Mac that no download has been started for (`ModelPackStore.waitingUpdate`).
+    public struct WaitingUpdate: Equatable, Sendable {
+        public let pack: ModelPack
+        /// The version installed before.
+        public let from: String
+        /// Whether that version goes on reading until the update is installed (`ModelPackStore.standIn`).
+        public let readsMeanwhile: Bool
+
+        public init(pack: ModelPack, from: String, readsMeanwhile: Bool) {
+            self.pack = pack
+            self.from = from
+            self.readsMeanwhile = readsMeanwhile
+        }
+
+        /// The updates a reminder still asks about: each version of a pack once, `reminded` giving the version of a pack
+        /// (by its id) last asked about.
+        public static func due(_ updates: [Self], reminded: (String) -> String?) -> [Self] {
+            updates.filter { reminded($0.pack.id) != $0.pack.version }
+        }
+    }
+
+    /// The packs an update waits for, read off the main actor without changing anything on disk: unlike `refresh`, which
+    /// carries files over and clears old versions away, cheap enough for a reminder at launch.
+    public func waitingUpdates() async -> [WaitingUpdate] {
+        await Self.waiting(packs, in: store)
+    }
+
+    @concurrent
+    private static func waiting(_ packs: [ModelPack], in store: ModelPackStore) async -> [WaitingUpdate] {
+        packs.compactMap { pack in
+            store.waitingUpdate(of: pack).map { WaitingUpdate(pack: pack, from: $0, readsMeanwhile: store.standIn(for: pack) != nil) }
+        }
+    }
+
     /// What is on this Mac of each pack, and whether anything installed was removed as unused.
     @concurrent
     private static func read(_ packs: [ModelPack], in store: ModelPackStore) async -> (states: [String: State], repairs: Set<String>, removed: Bool) {

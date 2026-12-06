@@ -239,6 +239,11 @@ extension CompositionRoot {
                       isEnabled: { [weak self] in self?.updates?.status.canCheck ?? false },
                       currentTitle: { [weak self] in self?.updates?.menuTitle ?? "" },
                       isHidden: { [weak self] in self?.updates?.status.waiting == nil }) { [weak self] in self?.updates?.checkNow() },
+                .init(title: String(localized: "Update Model Packs…"), systemImage: "arrow.down.circle.fill",
+                      currentTitle: { [weak self] in self?.packUpdates?.menuTitle ?? "" },
+                      isHidden: { [weak self] in self?.packUpdates?.waiting.isEmpty ?? true }) { [weak self] in
+                    self?.showSettings(.text, landingOn: SettingsWindowController.modelPacksRow)
+                },
             ],
             appEntries: [
                 .init(title: String(localized: "Getting Started…"), systemImage: "questionmark.circle") { [weak self] in self?.replayOnboarding() },

@@ -15,6 +15,8 @@ struct DebugModelPackHooks {
     /// A Settings window of the hooks' own, not the one the user may have open.
     let makeSettings: () -> SettingsWindowController
     let capture: (NSWindow, String) async -> Void
+    /// The reminder of a pack's update, nil while the build offers no packs.
+    var reminder: () -> ModelPackUpdateReminder? = { nil }
 
     private static var settings: SettingsWindowController?
 
@@ -39,6 +41,25 @@ struct DebugModelPackHooks {
                 } catch {
                     Log.app.error("debug.modelpack-lab failed: \(String(describing: error), privacy: .public)")
                 }
+            }
+        case "modelpack-reminder":
+            // act=state (default) logs the updates waiting and the status menu row's title; act=look reads the disk again
+            // as at launch (and asks, as then, if nothing was asked about this version); act=preview shows the alert about
+            // what waits, or about Tables and Charts, remembering nothing and downloading nothing (it shows on screen);
+            // act=update downloads what waits as the alert's Update does, without opening Settings.
+            guard let reminder = reminder() else {
+                Log.app.error("debug.modelpack-reminder: no reminder")
+                return true
+            }
+            func logWaiting() {
+                let waiting = reminder.waiting.map { "\($0.pack.id) \($0.from)→\($0.pack.version) meanwhile=\($0.readsMeanwhile)" }
+                Log.app.notice("debug.modelpack-reminder waiting [\(waiting.joined(separator: ", "), privacy: .public)], center \(String(describing: center.loadState), privacy: .public), menu row \(waiting.isEmpty ? "hidden" : reminder.menuTitle, privacy: .public)")
+            }
+            switch value("act") ?? "state" {
+            case "look": Task { await reminder.look(); logWaiting() }
+            case "preview": reminder.presentIfNeeded(preview: true)
+            case "update": reminder.startUpdates(reminder.waiting)
+            default: logWaiting()
             }
         case "modelpack-offer":
             // Offers the build's L2 pack again (`ModelPackCatalog.ppocrV6Small`), from its real host: after a withdraw.

@@ -87,6 +87,27 @@ public struct ModelPackStore: Sendable {
         return nil
     }
 
+    /// The version an update of `pack` replaces, when an earlier version is installed (or was, and left its files to the
+    /// update and its version in the marker) and the listed one isn't: what Settings › Text shows as Update available, or
+    /// as a paused or failed download of it. Reads a few small files and writes nothing, so a reminder can ask at launch;
+    /// nil when no update waits. An update of a pack the build doesn't read the earlier version of, once started, leaves
+    /// neither behind and isn't found.
+    public func waitingUpdate(of pack: ModelPack) -> String? {
+        guard receipt(of: pack) == nil, !needsRepair(pack) else { return nil }
+        if let origin = updateOrigin(of: pack) { return origin }
+        let manager = FileManager.default
+        let folder = root.appending(path: pack.id, directoryHint: .isDirectory)
+        let entries = (try? manager.contentsOfDirectory(atPath: folder.path(percentEncoded: false))) ?? []
+        for entry in entries.sorted(by: >) where !entry.hasPrefix(".") && entry != pack.version && !entry.hasSuffix(".download") {
+            let url = folder.appending(path: entry, directoryHint: .isDirectory).appending(path: Self.receiptName)
+            guard let data = try? Data(contentsOf: url), let receipt = try? JSONDecoder.records.decode(Receipt.self, from: data),
+                  receipt.id == pack.id, receipt.version == entry
+            else { continue }
+            return entry
+        }
+        return nil
+    }
+
     func needsRepair(_ pack: ModelPack) -> Bool {
         [folder(of: pack), downloadFolder(of: pack)].contains {
             FileManager.default.fileExists(atPath: $0.appending(path: Self.repairMarker).path(percentEncoded: false))

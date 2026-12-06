@@ -44,7 +44,8 @@ extension CompositionRoot {
             return controller
         }
         let capture = { (window: NSWindow, name: String) in await hooks.captureHiddenWindow(window, name: name) }
-        let modelPackHooks = DebugModelPackHooks(center: { [unowned self] in readerPacks.center }, makeSettings: makeSettings, capture: capture)
+        var modelPackHooks = DebugModelPackHooks(center: { [unowned self] in readerPacks.center }, makeSettings: makeSettings, capture: capture)
+        modelPackHooks.reminder = { [unowned self] in packUpdates }
         let updateHooks = DebugUpdateHooks(
             start: { [unowned self] feed in startDebugUpdates(feed: feed) },
             current: { [unowned self] in debugUpdates },

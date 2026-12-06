@@ -5522,6 +5522,40 @@
         }
       }
     },
+    "Model Packs Have Updates" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hay actualizaciones de paquetes de modelos"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Des mises à jour de packs de modèles sont disponibles"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "モデルパックのアップデートがあります"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "模型包有更新"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "模型套件有更新"
+          }
+        }
+      }
+    },
     "More Area Captures" : {
       "localizations" : {
         "es" : {
@@ -5898,6 +5932,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "磁碟空間不足，無法錄製"
+          }
+        }
+      }
+    },
+    "Not Now" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ahora no"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Plus tard"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "今はしない"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "以后再说"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "現在不要"
           }
         }
       }
@@ -10762,6 +10830,142 @@
         }
       }
     },
+    "The download is up to %@. The version you have keeps working until the update is installed." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La descarga ocupa hasta %@. La versión que tienes sigue funcionando hasta que se instale la actualización."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le téléchargement fait jusqu’à %@. La version que vous avez continue de fonctionner jusqu’à l’installation de la mise à jour."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ダウンロードは最大 %@ です。アップデートがインストールされるまでは、今のバージョンがそのまま使えます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下载最多 %@。更新安装好之前，已有的版本照常可用。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下載最多 %@。更新安裝完成之前，現有的版本照常可用。"
+          }
+        }
+      }
+    },
+    "The download is up to %@. Until it’s installed, text is read without this pack." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La descarga ocupa hasta %@. Hasta que se instale, el texto se lee sin este paquete."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le téléchargement fait jusqu’à %@. Tant qu’il n’est pas installé, le texte est lu sans ce pack."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ダウンロードは最大 %@ です。インストールされるまでは、このパックを使わずにテキストを認識します。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下载最多 %@。安装好之前，识别文字时不使用这个模型包。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下載最多 %@。安裝完成之前，辨識文字時不使用這個模型套件。"
+          }
+        }
+      }
+    },
+    "The downloads are up to %@ in all. The versions you have keep working until the updates are installed." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las descargas ocupan hasta %@ en total. Las versiones que tienes siguen funcionando hasta que se instalen las actualizaciones."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les téléchargements font jusqu’à %@ au total. Les versions que vous avez continuent de fonctionner jusqu’à l’installation des mises à jour."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ダウンロードは合計で最大 %@ です。アップデートがインストールされるまでは、今のバージョンがそのまま使えます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下载合计最多 %@。更新安装好之前，已有的版本照常可用。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下載合計最多 %@。更新安裝完成之前，現有的版本照常可用。"
+          }
+        }
+      }
+    },
+    "The downloads are up to %@ in all. Until they’re installed, text is read without these packs." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las descargas ocupan hasta %@ en total. Hasta que se instalen, el texto se lee sin estos paquetes."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les téléchargements font jusqu’à %@ au total. Tant qu’ils ne sont pas installés, le texte est lu sans ces packs."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ダウンロードは合計で最大 %@ です。インストールされるまでは、これらのパックを使わずにテキストを認識します。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下载合计最多 %@。安装好之前，识别文字时不使用这些模型包。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下載合計最多 %@。安裝完成之前，辨識文字時不使用這些模型套件。"
+          }
+        }
+      }
+    },
     "The file is removed from the storage, and its link stops working. This can’t be undone." : {
       "localizations" : {
         "es" : {
@@ -11613,6 +11817,74 @@
         }
       }
     },
+    "Update" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Actualizar"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mettre à jour"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アップデート"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更新"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更新"
+          }
+        }
+      }
+    },
+    "Update Model Packs…" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Actualizar paquetes de modelos…"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mettre à jour les packs de modèles…"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "モデルパックをアップデート…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更新模型包…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更新模型套件…"
+          }
+        }
+      }
+    },
     "Update Now" : {
       "localizations" : {
         "es" : {
@@ -11677,6 +11949,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "更新至 %@…"
+          }
+        }
+      }
+    },
+    "Update “%@”…" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Actualizar “%@”…"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mettre à jour « %@ »…"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”をアップデート…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更新“%@”…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更新「%@」…"
           }
         }
       }
@@ -12536,6 +12842,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "螢幕錄影"
+          }
+        }
+      }
+    },
+    "“%@” Has an Update" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hay una actualización de “%@”"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Une mise à jour de « %@ » est disponible"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”のアップデートがあります"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”有更新"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「%@」有更新"
           }
         }
       }

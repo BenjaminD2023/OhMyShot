@@ -251,6 +251,8 @@ final class CompositionRoot {
     private(set) var statusItem: StatusItemController?
     /// Release builds' updates; nil in builds without a feed, until a debug hook starts one against a feed of its own.
     var updates: UpdateController?
+    /// Asks about an update of a model pack on this Mac; nil while the build offers none.
+    private(set) var packUpdates: ModelPackUpdateReminder?
     private var suppressingUpdateReminder = false
     private var automation: AutomationController?
     private(set) var settingsWindow: SettingsWindowController?
@@ -480,6 +482,7 @@ final class CompositionRoot {
             connectUpdates(updates)
             observeUpdateSetting()
         }
+        startModelPackUpdateReminder()
     }
 
     private func startHistoryMaintenance(_ settings: SettingsStore) {
@@ -1057,6 +1060,7 @@ final class CompositionRoot {
         Task { @MainActor [weak self] in
             await Task.yield()
             self?.updates?.presentReminderIfNeeded()
+            self?.packUpdates?.presentIfNeeded()
         }
     }
 
@@ -1080,6 +1084,35 @@ final class CompositionRoot {
         observations.append(Task { [weak updates] in
             for await _ in NotificationCenter.default.notifications(named: NSApplication.didBecomeActiveNotification) {
                 updates?.presentReminderIfNeeded()
+            }
+        })
+    }
+
+    /// A while after launch, looks for an update of a model pack on this Mac (reading, never changing, what is there) and
+    /// asks about it as the app's own update is asked about: only while nothing is going on, and never while that waits.
+    private func startModelPackUpdateReminder() {
+        let center = readerPacks.center
+        guard !center.isEmpty else { return }
+        let reminder = ModelPackUpdateReminder(center: center)
+        reminder.isEnabled = { [weak self] id in self?.settings.isModelPackEnabled(id) ?? true }
+        reminder.canPresent = { [weak self] in
+            guard let self else { return false }
+            return !isBusyForUpdateReminder && updates?.status.waiting == nil
+        }
+        reminder.showPacks = { [weak self] in self?.showSettings(.text, landingOn: SettingsWindowController.modelPacksRow) }
+        reminder.download = { [weak self, weak center] pack in
+            let mirror = self?.settings.modelPackMirrorURL ?? ""
+            center?.download(pack, customMirror: mirror.isEmpty ? nil : mirror)
+        }
+        packUpdates = reminder
+        observations.append(Task { [weak reminder] in
+            // After launch's own work, and after What's New, which an update of the app opens first.
+            try? await Task.sleep(for: .seconds(15))
+            await reminder?.look()
+        })
+        observations.append(Task { [weak reminder] in
+            for await _ in NotificationCenter.default.notifications(named: NSApplication.didBecomeActiveNotification) {
+                reminder?.presentIfNeeded()
             }
         })
     }
