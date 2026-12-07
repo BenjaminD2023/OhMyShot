@@ -265,6 +265,9 @@ final class CompositionRoot {
     /// once, at a later launch.
     private let communityInvite = CommunityInvite()
     private var communityInviteWindow: CommunityInviteWindowController?
+    /// The invitation to support OhMyShot on Open Collective after sustained use, shown when idle.
+    private let donationInvite = DonationInvite()
+    private var donationInviteWindow: DonationInviteWindowController?
     var historyWindow: HistoryWindowController?
     /// Combine into Collage's window, while it is open.
     var collageWindow: CollageWindowController?
@@ -357,6 +360,7 @@ final class CompositionRoot {
 
         logStartup()
         communityInvite.launched()
+        donationInvite.launched()
         // What a crash or a forced quit left of a recording is finished and kept.
         recordings.recoverLeftovers()
         permissions.refresh([.screenRecording])
@@ -554,6 +558,7 @@ final class CompositionRoot {
             self?.retention.removeExpired()
             self?.usageTelemetry?.record(.screenshot)
             self?.communityInvite.captureKept()
+            self?.donationInvite.captureKept()
         }
     }
 
@@ -563,6 +568,7 @@ final class CompositionRoot {
             self?.historyWindow?.reload()
             self?.retention.removeExpired()
             self?.communityInvite.captureKept()
+            self?.donationInvite.captureKept()
         }
         recordings.copiedToClipboard = { [weak self] id in self?.retention.recordingCopied(id) }
         // A recording copied from its card, History, or its window goes to the clipboard as a reference to its file too.
@@ -864,6 +870,7 @@ final class CompositionRoot {
         let showedOnboarding = presentOnboardingIfNeeded()
         updates?.showReleaseNotesAfterUpdate(onboardingPending: showedOnboarding || onboardingProgress.shouldPresentAutomatically)
         offerCommunityInvite()
+        offerDonationInvite()
     }
 
     /// Ordinary launches and Finder reopens can resume a guide. URL/file launches call neither: their operation
@@ -1042,13 +1049,53 @@ final class CompositionRoot {
         controller.show()
     }
 
+    /// Offers a gentle Open Collective donation prompt after sustained usage, never stacking with onboarding,
+    /// What's New, the community invitation, or any active capture/editor work.
+    private func offerDonationInvite() {
+        guard donationInvite.mayAppear(busy: isBusyForCommunityInvite) else { return }
+        Log.app.notice("Showing the donation invitation")
+        let controller = DonationInviteWindowController()
+        controller.onDonate = { [weak self] in
+            self?.donationInvite.dismiss()
+        }
+        controller.onDismissPermanently = { [weak self] in
+            self?.donationInvite.dismiss()
+        }
+        controller.onSnooze = { [weak self] in
+            self?.donationInvite.snooze()
+        }
+        controller.onClose = MemoryRelief.releasingOnNextTurn { [weak self, weak controller] in
+            if self?.donationInviteWindow === controller { self?.donationInviteWindow = nil }
+        }
+        donationInviteWindow = controller
+        controller.show()
+    }
+
+    func openDonationPage() {
+        NSWorkspace.shared.open(DonationInvite.openCollective)
+        donationInvite.dismiss()
+    }
+
+    #if DEBUG
+    func showDonationInvitePreview() {
+        donationInviteWindow?.close()
+        let controller = DonationInviteWindowController()
+        controller.onClose = MemoryRelief.releasingOnNextTurn { [weak self, weak controller] in
+            if self?.donationInviteWindow === controller { self?.donationInviteWindow = nil }
+        }
+        donationInviteWindow = controller
+        controller.show()
+    }
+    #endif
+
     /// Whatever the invitation must not come in front of: a capture's overlay or countdown, a recording, a scrolling
     /// capture, an editor (a recording's or Studio's too), onboarding, a window asking for an answer, or a window of the
     /// app's in use.
     private var isBusyForCommunityInvite: Bool {
         overlay.isActive || captures.isSelfTimerRunning || recordings.isRecording || recordings.isCountingDown
             || scrolling.isCapturing || annotations.isEditing || !recordings.openRecordingIDs.isEmpty
-            || onboardingWindow != nil || communityInviteWindow != nil || updates?.isShowingReleaseNotes == true
+            || onboardingWindow != nil || communityInviteWindow != nil || donationInviteWindow != nil
+            || updates?.isShowingReleaseNotes == true
             || NSApp.modalWindow != nil || NSApp.windows.contains { $0.isVisible && $0.attachedSheet != nil }
             || NSApp.keyWindow != nil
     }
@@ -1067,13 +1114,15 @@ final class CompositionRoot {
             await Task.yield()
             self?.updates?.presentReminderIfNeeded()
             self?.packUpdates?.presentIfNeeded()
+            self?.offerDonationInvite()
         }
     }
 
     private var isBusyForUpdateReminder: Bool {
         overlay.isActive || captures.isSelfTimerRunning || recordings.isRecording || recordings.isCountingDown
             || scrolling.isCapturing || annotations.isEditing || !recordings.openRecordingIDs.isEmpty
-            || onboardingWindow != nil || communityInviteWindow != nil || updates?.isShowingReleaseNotes == true
+            || onboardingWindow != nil || communityInviteWindow != nil || donationInviteWindow != nil
+            || updates?.isShowingReleaseNotes == true
             || NSApp.modalWindow != nil || NSApp.windows.contains { $0.isVisible && $0.attachedSheet != nil }
     }
 

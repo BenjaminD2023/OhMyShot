@@ -248,6 +248,7 @@ extension CompositionRoot {
             appEntries: [
                 .init(title: String(localized: "Getting Started…"), systemImage: "questionmark.circle") { [weak self] in self?.replayOnboarding() },
                 .init(title: String(localized: "Join Discord"), systemImage: "bubble.left.and.bubble.right") { NSWorkspace.shared.open(CommunityInvite.discord) },
+                .init(title: String(localized: "Donate"), systemImage: "heart") { [weak self] in self?.openDonationPage() },
                 .init(
                     title: String(localized: "Check for Updates…"),
                     systemImage: "arrow.triangle.2.circlepath",

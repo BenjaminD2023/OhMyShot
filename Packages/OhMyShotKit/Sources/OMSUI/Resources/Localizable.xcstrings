@@ -14394,6 +14394,41 @@
         }
       }
     },
+    "Donate" : {
+      "comment" : "Button / About link: opens MMFoundation Open Collective donation page.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Donar"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Faire un don"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "寄付する"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "捐赠支持"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "捐款支持"
+          }
+        }
+      }
+    },
     "Done" : {
       "localizations" : {
         "es" : {
@@ -14458,6 +14493,41 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "不允許"
+          }
+        }
+      }
+    },
+    "Don’t Ask Again" : {
+      "comment" : "Donation prompt button: permanently dismisses the donation invitation.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No volver a preguntar"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ne plus demander"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "今後表示しない"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不再提示"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不再提示"
           }
         }
       }
@@ -26918,6 +26988,41 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "OhMyShot 在啟動時及大約每六小時透過官網檢查更新，GitHub 作為備用。下載前會徵求你的同意，更新提示會持續顯示，直到安裝新版本。"
+          }
+        }
+      }
+    },
+    "OhMyShot is free, open-source software made by MMFoundation. If it’s been helpful in your daily work, consider making a donation on Open Collective to help keep it going." : {
+      "comment" : "Donation prompt body copy.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OhMyShot es software libre y de código abierto creado por MMFoundation. Si te resulta útil en tu día a día, considera hacer una donación en Open Collective para apoyar su desarrollo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OhMyShot est un logiciel libre et open source développé par MMFoundation. S’il vous est utile au quotidien, envisagez de faire un don sur Open Collective pour soutenir son développement."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OhMyShotはMMFoundationが開発する無料のオープンソースソフトウェアです。日々の作業に役立っているなら、Open Collectiveでの寄付による支援をご検討ください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OhMyShot 是由 MMFoundation 开发的免费开源软件。如果它在你的日常工作中帮到了你，欢迎在 Open Collective 上捐款支持，帮助它持续迭代。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OhMyShot 是由 MMFoundation 開發的免費開源軟體。如果它在你的日常工作中幫到了你，歡迎在 Open Collective 上捐款支持，幫助它持續維護與發展。"
           }
         }
       }
@@ -42413,6 +42518,41 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "子檔案夾"
+          }
+        }
+      }
+    },
+    "Support OhMyShot" : {
+      "comment" : "Donation prompt heading.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apoya a OhMyShot"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Soutenir OhMyShot"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OhMyShotを支援する"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "支持 OhMyShot"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "支持 OhMyShot"
           }
         }
       }

@@ -16,14 +16,19 @@ struct DebugAboutHooks {
 
     private static var settings: SettingsWindowController?
     private static var invite: CommunityInviteWindowController?
+    private static var donationInvite: DonationInviteWindowController?
 
     /// Returns true when `url` was one of these.
     func handle(_ url: URL) -> Bool {
         let hook = url.pathComponents.dropFirst().first ?? ""
-        guard hook == "about-render" || hook == "settings-render" || hook == "community-invite" else { return false }
+        guard hook == "about-render" || hook == "settings-render" || hook == "community-invite" || hook == "donation-invite" else { return false }
         func value(_ name: String) -> String? { DebugHooks.parameter(name, in: url) }
         if hook == "community-invite" {
             showInvite(render: value("render") == "1", dark: value("mode") == "dark", name: value("name"))
+            return true
+        }
+        if hook == "donation-invite" {
+            showDonationInvite(render: value("render") == "1", dark: value("mode") == "dark", name: value("name"))
             return true
         }
         if hook == "settings-render" {
@@ -136,6 +141,29 @@ struct DebugAboutHooks {
             try? await Task.sleep(for: .milliseconds(600))
             guard let window = controller.window else { return }
             await capture(window, name ?? "community-invite-\(dark ? "dark" : "light")")
+        }
+    }
+
+    /// The donation invitation, without spending or snoozing `DonationInvite`.
+    private func showDonationInvite(render: Bool, dark: Bool, name: String?) {
+        Self.donationInvite?.close()
+        let controller = DonationInviteWindowController()
+        Self.donationInvite = controller
+        if render || dark {
+            controller.window?.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        }
+        guard render else { return controller.show() }
+        controller.showBehindWallpaper()
+        Task {
+            defer {
+                if Self.donationInvite === controller {
+                    controller.close()
+                    Self.donationInvite = nil
+                }
+            }
+            try? await Task.sleep(for: .milliseconds(600))
+            guard let window = controller.window else { return }
+            await capture(window, name ?? "donation-invite-\(dark ? "dark" : "light")")
         }
     }
 
