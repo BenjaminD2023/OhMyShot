@@ -126,6 +126,7 @@ public final class CollageWindowController: NSWindowController, NSWindowDelegate
     }
 
     public func windowWillClose(_ notification: Notification) {
+        CollageColorPanelLink.detachIfMatching(model: model)
         window?.animationBehavior = .none
         model.release()
         window?.contentViewController = nil
@@ -514,7 +515,7 @@ struct CollageView: View {
                     }
                 }
                 .padding(.vertical, 4)
-                .padding(.horizontal, 2)
+                .padding(.horizontal, 4)
             }
 
             HStack(spacing: 4) {
@@ -685,21 +686,25 @@ struct CollageView: View {
             }
             Section {
                 LabeledContent {
-                    HStack(spacing: 6) {
+                    HStack(spacing: 4) {
                         ForEach(CollageBackground.presets, id: \.self) { background in
-                            swatch(background)
+                            CollageBackgroundSwatch(
+                                background: background,
+                                isSelected: model.background == background
+                            ) {
+                                model.background = background
+                            }
                         }
                     }
                 } label: {
                     Text("Background", bundle: .module)
                 }
                 LabeledContent {
-                    HStack(spacing: 8) {
-                        swatch(.custom(model.customColor))
-                        ColorPicker(selection: customColorBinding, supportsOpacity: false) {
-                            Text("Custom Color", bundle: .module)
-                        }
-                        .labelsHidden()
+                    CollageCustomColorTile(
+                        color: model.customColor,
+                        isSelected: isCustomBackgroundSelected
+                    ) {
+                        chooseCustomColor()
                     }
                 } label: {
                     Text("Custom Color", bundle: .module)
@@ -742,16 +747,25 @@ struct CollageView: View {
         .background(.background)
     }
 
-    private var customColorBinding: Binding<Color> {
-        Binding(
-            get: { Color(cgColor: model.customColor.cgColor) },
-            set: { newValue in
-                if let parsed = CollageColor(cgColor: NSColor(newValue).cgColor) {
-                    model.customColor = parsed
-                    model.background = .custom(parsed)
-                }
-            }
-        )
+    private var isCustomBackgroundSelected: Bool {
+        if case .custom = model.background { return true }
+        return false
+    }
+
+    private func chooseCustomColor() {
+        model.background = .custom(model.customColor)
+        let panel = NSColorPanel.shared
+        panel.showsAlpha = false
+        panel.color = NSColor(cgColor: model.customColor.cgColor) ?? .white
+        let link = CollageColorPanelLink(model: model) { [weak model] color in
+            guard let model, let parsed = CollageColor(cgColor: color.cgColor) else { return }
+            model.customColor = parsed
+            model.background = .custom(parsed)
+        }
+        CollageColorPanelLink.current = link
+        panel.setTarget(link)
+        panel.setAction(#selector(CollageColorPanelLink.changed(_:)))
+        panel.orderFront(nil)
     }
 
     private var sizeDescription: String {
@@ -765,41 +779,22 @@ struct CollageView: View {
             get: { value.wrappedValue },
             set: { value.wrappedValue = min(max(($0 / step).rounded() * step, range.lowerBound), range.upperBound) }
         )
+        let reading = String(localized: "\(Int(value.wrappedValue)) pt", bundle: .module)
         return LabeledContent {
             HStack(spacing: 8) {
                 Slider(value: stepped, in: range) { label }
                     .labelsHidden()
-                Text(String(localized: "\(Int(value.wrappedValue)) pt", bundle: .module))
+                    .accessibilityLabel(label)
+                    .accessibilityValue(Text(verbatim: reading))
+                Text(verbatim: reading)
                     .monospacedDigit()
                     .foregroundStyle(.secondary)
                     .frame(width: 58, alignment: .trailing)
+                    .accessibilityHidden(true)
             }
         } label: {
             label
         }
-    }
-
-    private func swatch(_ background: CollageBackground) -> some View {
-        let selected = model.background == background
-        return Button {
-            model.background = background
-        } label: {
-            ZStack {
-                if let color = background.color {
-                    Circle().fill(Color(cgColor: color))
-                } else {
-                    Checkerboard().clipShape(Circle())
-                }
-                Circle().strokeBorder(.primary.opacity(0.18), lineWidth: 1)
-            }
-            .frame(width: 22, height: 22)
-            .padding(3)
-            .overlay { Circle().strokeBorder(Color.accentColor, lineWidth: selected ? 2 : 0) }
-        }
-        .buttonStyle(.plain)
-        .help(background.title)
-        .accessibilityLabel(background.title)
-        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     private func title(of arrangement: CollageLayout.Arrangement) -> String {
@@ -873,5 +868,141 @@ private struct Checkerboard: View {
             }
         }
         .accessibilityHidden(true)
+    }
+}
+
+/// Circular preset background swatch following `DESIGN.md` › Shapes: Capsule Swatch Edge (boosted on dark fills in Dark
+/// Mode so Dark/Black never disappear) and a 2 pt `labelColor` selection ring spaced cleanly outside the disc.
+private struct CollageBackgroundSwatch: View {
+    let background: CollageBackground
+    let isSelected: Bool
+    let action: () -> Void
+    @State private var isHovered = false
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    private var isDarkFill: Bool {
+        switch background {
+        case .dark, .black: true
+        case .custom(let color): color.red < 0.22 && color.green < 0.22 && color.blue < 0.22
+        case .white, .light, .clear: false
+        }
+    }
+
+    var body: some View {
+        let dark = colorScheme == .dark
+        let increased = contrast == .increased
+        let edgeColor: Color = if dark {
+            Color.white.opacity(increased ? 0.65 : (isDarkFill ? 0.48 : 0.36))
+        } else {
+            Color.black.opacity(increased ? 0.42 : 0.18)
+        }
+        let edgeWidth: CGFloat = (increased || (dark && isDarkFill)) ? 1 : 0.5
+
+        Button(action: action) {
+            ZStack {
+                if isHovered && !isSelected {
+                    Circle()
+                        .fill(Color.primary.opacity(Theme.ChipFill.hover(dark: dark, contrast: increased)))
+                        .frame(width: 28, height: 28)
+                }
+                ZStack {
+                    if let color = background.color {
+                        Circle().fill(Color(cgColor: color))
+                    } else {
+                        Checkerboard().clipShape(Circle())
+                    }
+                    Circle().strokeBorder(edgeColor, lineWidth: edgeWidth)
+                }
+                .frame(width: 18, height: 18)
+                .overlay(
+                    Circle()
+                        .strokeBorder(Color(nsColor: .labelColor), lineWidth: 2)
+                        .padding(-4)
+                        .opacity(isSelected ? 1 : 0)
+                )
+            }
+            .frame(width: 28, height: 28)
+            .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovered = $0 }
+        .help(background.title)
+        .accessibilityLabel(background.title)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+}
+
+/// Single custom-color tile matching Studio's Plain Color row: fills with the chosen color, rings in `labelColor` when
+/// active (never accent, which merges into blue custom fills), and opens the native Colors panel on click.
+private struct CollageCustomColorTile: View {
+    let color: CollageColor
+    let isSelected: Bool
+    let action: () -> Void
+    @State private var isHovered = false
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        let dark = colorScheme == .dark
+        let increased = contrast == .increased
+        let isDarkFill = color.red < 0.22 && color.green < 0.22 && color.blue < 0.22
+        let edgeColor: Color = if dark {
+            Color.white.opacity(increased ? 0.65 : (isDarkFill ? 0.48 : 0.36))
+        } else {
+            Color.black.opacity(increased ? 0.42 : 0.18)
+        }
+        let tileShape = RoundedRectangle(cornerRadius: 6, style: .continuous)
+        let ringShape = RoundedRectangle(cornerRadius: 9, style: .continuous)
+        Button(action: action) {
+            tileShape
+                .fill(Color(cgColor: color.cgColor))
+                .frame(width: 44, height: 24)
+                .overlay(tileShape.strokeBorder(edgeColor, lineWidth: (increased || (dark && isDarkFill)) ? 1 : 0.5))
+                .overlay(
+                    ringShape
+                        .strokeBorder(Color(nsColor: .labelColor), lineWidth: 2)
+                        .padding(-3.5)
+                        .opacity(isSelected ? 1 : 0)
+                )
+                .padding(4)
+                .background(
+                    ringShape
+                        .fill(Color.primary.opacity(isHovered && !isSelected ? Theme.ChipFill.hover(dark: dark, contrast: increased) : 0))
+                )
+                .contentShape(ringShape)
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovered = $0 }
+        .help(Text("Custom Color", bundle: .module))
+        .accessibilityLabel(Text("Custom Color", bundle: .module))
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+}
+
+/// Keeps `NSColorPanel`'s target/action alive while a Collage window edits its custom background color.
+@MainActor
+private final class CollageColorPanelLink: NSObject {
+    static var current: CollageColorPanelLink?
+    private weak var model: CollageModel?
+    private let apply: (NSColor) -> Void
+
+    init(model: CollageModel, apply: @escaping (NSColor) -> Void) {
+        self.model = model
+        self.apply = apply
+    }
+
+    static func detachIfMatching(model: CollageModel) {
+        guard current?.model === model else { return }
+        if NSColorPanel.sharedColorPanelExists {
+            let panel = NSColorPanel.shared
+            panel.setTarget(nil)
+            panel.setAction(nil)
+        }
+        current = nil
+    }
+
+    @objc func changed(_ sender: NSColorPanel) {
+        apply(sender.color)
     }
 }

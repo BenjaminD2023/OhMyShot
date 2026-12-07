@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import AppKit
 import OMSCore
 import SwiftUI
 
@@ -146,19 +147,12 @@ struct ScreenshotsSettingsView: View {
                                     .fixedSize(horizontal: false, vertical: true)
                             }
 
-                            Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 6) {
+                            Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 8) {
                                 GridRow {
                                     Text("Tone", bundle: .module)
                                         .foregroundStyle(.secondary)
-                                    Picker(selection: $settings.watermarkTone) {
-                                        Text("Dark", bundle: .module).tag(Watermark.Tone.dark)
-                                        Text("Light", bundle: .module).tag(Watermark.Tone.light)
-                                    } label: {
-                                        Text("Tone", bundle: .module)
-                                    }
-                                    .pickerStyle(.segmented)
-                                    .labelsHidden()
-                                    .frame(width: 140)
+                                    WatermarkToneSegmentedControl(selection: $settings.watermarkTone)
+                                        .frame(width: 184, height: 22)
                                 }
                                 GridRow {
                                     Text("Opacity", bundle: .module)
@@ -174,14 +168,14 @@ struct ScreenshotsSettingsView: View {
                                             Text("Opacity", bundle: .module)
                                         }
                                         .labelsHidden()
-                                        .frame(width: 130)
                                         .accessibilityValue(Text(settings.watermarkOpacity, format: .percent.precision(.fractionLength(0))))
                                         Text(settings.watermarkOpacity, format: .percent.precision(.fractionLength(0)))
                                             .monospacedDigit()
                                             .foregroundStyle(.secondary)
-                                            .frame(width: 40, alignment: .trailing)
+                                            .frame(width: 38, alignment: .trailing)
                                             .accessibilityHidden(true)
                                     }
+                                    .frame(width: 184)
                                 }
                                 GridRow {
                                     Text("Size", bundle: .module)
@@ -191,18 +185,20 @@ struct ScreenshotsSettingsView: View {
                                         Text("Small", bundle: .module)
                                             .font(.caption)
                                             .foregroundStyle(.secondary)
+                                            .fixedSize()
                                             .accessibilityHidden(true)
                                         Slider(value: $settings.watermarkSize, in: Watermark.sizeRange) {
                                             Text("Size", bundle: .module)
                                         }
                                         .labelsHidden()
-                                        .frame(width: 110)
                                         .accessibilityValue(Text(watermarkSizeProgress, format: .percent.precision(.fractionLength(0))))
                                         Text("Large", bundle: .module)
                                             .font(.caption)
                                             .foregroundStyle(.secondary)
+                                            .fixedSize()
                                             .accessibilityHidden(true)
                                     }
+                                    .frame(width: 184)
                                 }
                             }
                         }
@@ -238,5 +234,67 @@ extension ScreenshotsSettingsView {
         let span = Watermark.sizeRange.upperBound - Watermark.sizeRange.lowerBound
         guard span > 0 else { return 0 }
         return min(max((settings.watermarkSize - Watermark.sizeRange.lowerBound) / span, 0), 1)
+    }
+}
+
+/// Full-width two-option segmented control for watermark tone so Dark/Light aligns cleanly with the sliders below in every locale.
+private struct WatermarkToneSegmentedControl: NSViewRepresentable {
+    @Binding var selection: Watermark.Tone
+    @Environment(\.locale) private var locale
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(selection: $selection)
+    }
+
+    func makeNSView(context: Context) -> NSSegmentedControl {
+        let control = NSSegmentedControl(
+            labels: [localized("Dark"), localized("Light")],
+            trackingMode: .selectOne,
+            target: context.coordinator,
+            action: #selector(Coordinator.changed(_:))
+        )
+        control.segmentDistribution = .fillEqually
+        control.controlSize = .regular
+        control.setAccessibilityLabel(localized("Tone"))
+        control.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        control.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        sync(control)
+        return control
+    }
+
+    func updateNSView(_ control: NSSegmentedControl, context: Context) {
+        context.coordinator.selection = $selection
+        let titles = [localized("Dark"), localized("Light")]
+        for (index, title) in titles.enumerated() where control.label(forSegment: index) != title {
+            control.setLabel(title, forSegment: index)
+        }
+        control.setAccessibilityLabel(localized("Tone"))
+        sync(control)
+    }
+
+    private func sync(_ control: NSSegmentedControl) {
+        let target = selection == .dark ? 0 : 1
+        if control.selectedSegment != target {
+            control.selectedSegment = target
+        }
+    }
+
+    private func localized(_ key: String.LocalizationValue) -> String {
+        var resource = LocalizedStringResource(key, bundle: .atURL(Bundle.module.bundleURL))
+        resource.locale = locale
+        return String(localized: resource)
+    }
+
+    @MainActor
+    final class Coordinator: NSObject {
+        var selection: Binding<Watermark.Tone>
+
+        init(selection: Binding<Watermark.Tone>) {
+            self.selection = selection
+        }
+
+        @objc func changed(_ sender: NSSegmentedControl) {
+            selection.wrappedValue = sender.selectedSegment == 1 ? .light : .dark
+        }
     }
 }

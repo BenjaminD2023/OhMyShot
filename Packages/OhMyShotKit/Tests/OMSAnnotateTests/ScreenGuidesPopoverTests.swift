@@ -228,7 +228,76 @@ struct ScreenGuidesPopoverTests {
             for preset in LayoutPreset.allCases {
                 try await fixture.apply(preset)
                 try fixture.expectVisibleControls()
+                #expect(fixture.model.activePreset == preset)
             }
         }
+    }
+
+    @Test func activePresetTracksMatchingConfigAndIgnoresColorAndOpacity() {
+        let model = LayoutPopoverModel(config: LayoutPreset.columns12Web1280.apply(preservingColor: .red, opacity: 0.16))
+        #expect(model.activePreset == .columns12Web1280)
+
+        model.update { $0.color = .blue; $0.opacity = 0.42 }
+        #expect(model.activePreset == .columns12Web1280)
+
+        model.update { $0.columnGutter = 12 }
+        #expect(model.activePreset == nil)
+
+        model.apply(.grid8pt)
+        #expect(model.activePreset == .grid8pt)
+
+        model.update { $0.isEnabled = false }
+        #expect(model.activePreset == nil)
+    }
+
+    @Test func modeSegmentedControlSpansFullPopoverWidthAcrossLocales() throws {
+        let visibleFrame = try #require(NSScreen.screens.first).visibleFrame
+        let (anchorWindow, anchor) = LiveLayoutPopoverFixture.makeAnchor(visibleFrame: visibleFrame)
+        defer { anchorWindow.close() }
+
+        for identifier in ["en", "zh-Hans", "fr", "es"] {
+            let model = LayoutPopoverModel(config: LiveLayoutPopoverFixture.configuration(for: .columns))
+            let hosting = NSHostingController(
+                rootView: ScreenGuidesLayoutPopoverView(model: model)
+                    .environment(\.locale, Locale(identifier: identifier))
+            )
+            let popover = NSPopover()
+            popover.behavior = .transient
+            popover.animates = false
+            popover.contentViewController = hosting
+            GuidesLayoutPopoverPlacement.show(popover, relativeTo: anchor, model: model)
+            defer { popover.close() }
+            hosting.view.layoutSubtreeIfNeeded()
+
+            func findSegmented(in view: NSView) -> NSSegmentedControl? {
+                if let control = view as? NSSegmentedControl { return control }
+                return view.subviews.lazy.compactMap(findSegmented(in:)).first
+            }
+            let picker = try #require(findSegmented(in: hosting.view))
+            #expect(picker.segmentDistribution == .fillProportionally)
+            // Content width is 336 - 32 = 304 pt; ensure short locales like zh-Hans still span edge-to-edge.
+            #expect(picker.frame.width >= 296, "Locale \(identifier) segmented width was \(picker.frame.width)")
+        }
+    }
+
+    @Test func layoutOptionsChipHighlightsWhilePopoverIsOpenAndAvailableHeightTracksSpace() throws {
+        let visibleFrame = CGRect(x: 0, y: 0, width: 1440, height: 900)
+        let midAnchor = CGRect(x: 700, y: 440, width: 30, height: 30)
+        #expect(GuidesLayoutPopoverPlacement.availableHeight(anchorFrame: midAnchor, visibleFrame: visibleFrame) == 412)
+
+        let screen = try #require(NSScreen.screens.first)
+        let (anchorWindow, anchor) = LiveLayoutPopoverFixture.makeAnchor(visibleFrame: screen.visibleFrame)
+        defer { anchorWindow.close() }
+        let controller = ScreenGuidesController(defaults: defaults.make())
+        defer { controller.stop() }
+        let toolbar = GuidesToolbar(controller: controller)
+        defer { toolbar.dismissPopover(); toolbar.close() }
+        let bar = try #require(toolbar.contentView as? GuidesToolbarView)
+
+        #expect(!bar.isLayoutPopoverShown)
+        bar.onOpenLayoutPopover?(anchor)
+        #expect(toolbar.isPopoverShown && bar.isLayoutPopoverShown)
+        toolbar.dismissPopover()
+        #expect(!toolbar.isPopoverShown && !bar.isLayoutPopoverShown)
     }
 }

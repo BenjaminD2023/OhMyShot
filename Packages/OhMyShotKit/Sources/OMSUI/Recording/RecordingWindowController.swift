@@ -1036,60 +1036,78 @@ extension RecordingQuality {
 }
 
 /// One-off GIF frame-rate and scale options popover anchored to the recording window's Make GIF toolbar button.
-private struct MakeGIFPopoverView: View {
+struct MakeGIFPopoverView: View {
     @Bindable var model: RecordingWindowModel
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.locale) private var locale
+
+    private static let width: CGFloat = 320
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        let dark = colorScheme == .dark
+        let increased = contrast == .increased
+        let cardShape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        let dimensions = model.gifDimensions(scale: model.gifScale)
+        let scalePercent = Int((model.gifScale * 100).rounded())
+
+        VStack(alignment: .leading, spacing: 12) {
             Text("Make GIF", bundle: .module)
                 .font(.headline)
 
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Frame Rate", bundle: .module)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                Picker(selection: $model.gifFrameRate) {
-                    ForEach(model.gifFrameRateOptions, id: \.self) { fps in
-                        Text("\(fps) fps", bundle: .module)
-                            .monospacedDigit()
-                            .tag(fps)
-                    }
-                } label: {
+            VStack(alignment: .leading, spacing: 0) {
+                VStack(alignment: .leading, spacing: 7) {
                     Text("Frame Rate", bundle: .module)
+                        .font(.callout)
+                    GIFSegmentedControl(
+                        selection: $model.gifFrameRate,
+                        options: model.gifFrameRateOptions.map { fps in
+                            (fps, localized("\(fps) fps"))
+                        },
+                        accessibilityLabel: localized("Frame Rate")
+                    )
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 24)
                 }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .accessibilityLabel(Text("Frame Rate", bundle: .module))
-            }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
 
-            VStack(alignment: .leading, spacing: 6) {
-                HStack {
-                    Text("Scale", bundle: .module)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                    Text(verbatim: model.gifDimensions(scale: model.gifScale))
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .monospacedDigit()
-                        .accessibilityLabel(Text("Output size \(model.gifDimensions(scale: model.gifScale))", bundle: .module))
-                }
-                Picker(selection: $model.gifScale) {
-                    ForEach(RecordingWindowModel.gifScales, id: \.self) { scale in
-                        Text(verbatim: "\(Int((scale * 100).rounded()))%")
-                            .monospacedDigit()
-                            .tag(scale)
+                Rectangle()
+                    .fill(Color(nsColor: .separatorColor).opacity(increased ? 0.9 : 0.55))
+                    .frame(height: increased ? 1 : 0.5)
+                    .padding(.leading, 12)
+
+                VStack(alignment: .leading, spacing: 7) {
+                    HStack(spacing: 8) {
+                        Text("Scale", bundle: .module)
+                            .font(.callout)
+                        Spacer(minLength: 8)
+                        Text(verbatim: dimensions)
+                            .font(.callout.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                            .accessibilityLabel(Text("Output size \(dimensions)", bundle: .module))
                     }
-                } label: {
-                    Text("Scale", bundle: .module)
+                    GIFSegmentedControl(
+                        selection: $model.gifScale,
+                        options: RecordingWindowModel.gifScales.map { scale in
+                            (scale, "\(Int((scale * 100).rounded()))%")
+                        },
+                        accessibilityLabel: localized("Scale"),
+                        accessibilityValue: localized("\(scalePercent) percent, \(dimensions)")
+                    )
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 24)
                 }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .accessibilityLabel(Text("Scale", bundle: .module))
-                .accessibilityValue(
-                    Text("\(Int((model.gifScale * 100).rounded())) percent, \(model.gifDimensions(scale: model.gifScale))", bundle: .module)
-                )
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
             }
+            .background(Color.primary.opacity(dark ? 0.055 : 0.035), in: cardShape)
+            .overlay(
+                cardShape.strokeBorder(
+                    Color.primary.opacity(increased ? (dark ? 0.45 : 0.35) : (dark ? 0.11 : 0.08)),
+                    lineWidth: increased ? 1 : 0.5
+                )
+            )
 
             Text("Applies to this GIF only.", bundle: .module)
                 .font(.caption)
@@ -1113,8 +1131,85 @@ private struct MakeGIFPopoverView: View {
                 .disabled(model.busy != nil)
             }
         }
-        .padding(16)
-        .frame(minWidth: 296)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 15)
+        .frame(width: Self.width)
+        // Opaque under the text: the popover's glass is its rim, never what the recording shows through.
+        .background(Color(nsColor: .windowBackgroundColor))
+    }
+
+    private func localized(_ key: String.LocalizationValue) -> String {
+        var resource = LocalizedStringResource(key, bundle: .atURL(Bundle.module.bundleURL))
+        resource.locale = locale
+        return String(localized: resource)
+    }
+}
+
+/// Full-width native `NSSegmentedControl` with `.fillEqually` distribution so Frame Rate and Scale bars align
+/// edge-to-edge regardless of segment count or locale.
+private struct GIFSegmentedControl<Value: Equatable>: NSViewRepresentable {
+    @Binding var selection: Value
+    let options: [(Value, String)]
+    let accessibilityLabel: String
+    var accessibilityValue: String?
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(selection: $selection, values: options.map(\.0))
+    }
+
+    func makeNSView(context: Context) -> NSSegmentedControl {
+        let control = NSSegmentedControl(
+            labels: options.map(\.1),
+            trackingMode: .selectOne,
+            target: context.coordinator,
+            action: #selector(Coordinator.changed(_:))
+        )
+        control.segmentDistribution = .fillEqually
+        control.controlSize = .regular
+        control.font = NSFont.monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
+        control.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        control.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        sync(control)
+        return control
+    }
+
+    func updateNSView(_ control: NSSegmentedControl, context: Context) {
+        context.coordinator.selection = $selection
+        context.coordinator.values = options.map(\.0)
+        if control.segmentCount != options.count {
+            control.segmentCount = options.count
+        }
+        for (index, (_, title)) in options.enumerated() where control.label(forSegment: index) != title {
+            control.setLabel(title, forSegment: index)
+        }
+        sync(control)
+    }
+
+    private func sync(_ control: NSSegmentedControl) {
+        if let index = options.firstIndex(where: { $0.0 == selection }), control.selectedSegment != index {
+            control.selectedSegment = index
+        }
+        control.setAccessibilityLabel(accessibilityLabel)
+        if let accessibilityValue {
+            control.setAccessibilityValue(accessibilityValue)
+        }
+    }
+
+    @MainActor
+    final class Coordinator: NSObject {
+        var selection: Binding<Value>
+        var values: [Value]
+
+        init(selection: Binding<Value>, values: [Value]) {
+            self.selection = selection
+            self.values = values
+        }
+
+        @objc func changed(_ sender: NSSegmentedControl) {
+            let index = sender.selectedSegment
+            guard values.indices.contains(index) else { return }
+            selection.wrappedValue = values[index]
+        }
     }
 }
 

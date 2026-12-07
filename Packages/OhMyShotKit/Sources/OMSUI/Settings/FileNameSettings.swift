@@ -70,6 +70,7 @@ struct FileNameSettings: View {
                 }
             }
             .controlSize(.small)
+            .fixedSize()
             // The time moves on, so the preview is read again every second while the pane is open. It always takes
             // three lines' room, so the rows under it stay put as the name grows and shrinks.
             TimelineView(.periodic(from: .now, by: 1)) { context in

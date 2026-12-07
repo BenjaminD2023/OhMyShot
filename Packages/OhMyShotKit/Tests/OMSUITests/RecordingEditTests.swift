@@ -1,6 +1,8 @@
+import AppKit
 import CoreMedia
 import Foundation
 import OMSCore
+import SwiftUI
 import Testing
 @testable import OMSUI
 
@@ -192,5 +194,55 @@ struct RecordingEditTests {
             #expect(capturedEdit?.isNone == true)
             #expect(!controller.hasUnkeptEdits)
         }
+    }
+
+    @Test func makeGIFPopoverSegmentedControlsMatchFullCardWidthAndUpdateModel() throws {
+        let model = RecordingWindowModel()
+        model.pixelWidth = 2880
+        model.pixelHeight = 1800
+        model.pixelsPerPoint = 2
+
+        let host = NSHostingController(rootView: MakeGIFPopoverView(model: model))
+        let window = NSWindow(
+            contentRect: CGRect(x: 0, y: 0, width: 320, height: 260),
+            styleMask: [.borderless],
+            backing: .buffered,
+            defer: false
+        )
+        window.isReleasedWhenClosed = false
+        window.contentViewController = host
+        host.view.layoutSubtreeIfNeeded()
+        window.setContentSize(host.view.fittingSize)
+        host.view.layoutSubtreeIfNeeded()
+        defer { window.close() }
+
+        func findSegmented(in view: NSView) -> [NSSegmentedControl] {
+            var found: [NSSegmentedControl] = []
+            if let control = view as? NSSegmentedControl { found.append(control) }
+            for sub in view.subviews { found.append(contentsOf: findSegmented(in: sub)) }
+            return found
+        }
+
+        let controls = findSegmented(in: host.view)
+        try #require(controls.count == 2)
+        for control in controls {
+            #expect(control.segmentDistribution == .fillEqually)
+            // Card inner width is 320 - 32 (outer padding) - 24 (card padding) = 264 pt.
+            #expect(control.frame.width >= 260, "Expected full-width segmented control, got \(control.frame.width)")
+        }
+        #expect(abs(controls[0].frame.width - controls[1].frame.width) <= 1)
+
+        // Triggering the Frame Rate and Scale controls updates the model directly.
+        let fpsControl = controls.first { $0.segmentCount == model.gifFrameRateOptions.count }
+        let scaleControl = controls.first { $0.segmentCount == RecordingWindowModel.gifScales.count }
+        let fps = try #require(fpsControl)
+        fps.selectedSegment = 3 // 30 fps
+        try #require(fps.sendAction(fps.action, to: fps.target))
+        #expect(model.gifFrameRate == 30)
+
+        let scale = try #require(scaleControl)
+        scale.selectedSegment = 2 // 50%
+        try #require(scale.sendAction(scale.action, to: scale.target))
+        #expect(model.gifScale == 0.5)
     }
 }

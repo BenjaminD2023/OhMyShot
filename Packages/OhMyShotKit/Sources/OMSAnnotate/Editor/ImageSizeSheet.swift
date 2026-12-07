@@ -1,4 +1,5 @@
 import AppKit
+import OMSDesign
 import SwiftUI
 
 /// What the Image Size sheet shows and changes: the size asked for, measured against the canvas as it is now.
@@ -164,6 +165,7 @@ struct ImageSizeView: View {
     @Bindable var model: ImageSizeModel
     var resize: () -> Void
     var cancel: () -> Void
+    @Environment(\.locale) private var locale
 
     var body: some View {
         VStack(spacing: 0) {
@@ -171,7 +173,7 @@ struct ImageSizeView: View {
                 Section {
                     LabeledContent {
                         HStack(spacing: 6) {
-                            presetChip(model.isRetina ? String(localized: "50% (1×)", bundle: .module) : "50%", percent: 50)
+                            presetChip(model.isRetina ? localized("50% (1×)") : "50%", percent: 50)
                             presetChip("75%", percent: 75)
                             presetChip("200%", percent: 200)
                         }
@@ -223,29 +225,22 @@ struct ImageSizeView: View {
                 Button(action: resize) {
                     Text("Resize", bundle: .module)
                 }
+                .buttonStyle(.borderedProminent)
                 .keyboardShortcut(.defaultAction)
                 .disabled(!model.canResize)
             }
             .padding([.horizontal, .bottom], 20)
         }
         .background(Color(nsColor: .windowBackgroundColor))
-        .frame(width: 360)
+        .frame(width: 368)
         .fixedSize(horizontal: false, vertical: true)
     }
 
     private func presetChip(_ title: String, percent: Double) -> some View {
         let selected = model.hasValidInput && abs(model.sizing.percent - percent) < 0.01
-        return Button {
+        return ImageSizePresetChip(title: title, isSelected: selected) {
             model.setPercent(percent)
-        } label: {
-            Text(verbatim: title)
-                .monospacedDigit()
-                .fontWeight(selected ? .semibold : .regular)
         }
-        .buttonStyle(.bordered)
-        .buttonBorderShape(.capsule)
-        .controlSize(.small)
-        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     private func field(_ name: Text, unit: Text, text: Binding<String>) -> some View {
@@ -255,14 +250,72 @@ struct ImageSizeView: View {
                     name
                 }
                 .labelsHidden()
+                .textFieldStyle(.roundedBorder)
                 .multilineTextAlignment(.trailing)
                 .monospacedDigit()
-                .frame(width: 86)
+                .frame(width: 90)
                 unit
                     .foregroundStyle(.secondary)
+                    .frame(width: 22, alignment: .leading)
             }
         } label: {
             name
         }
+    }
+
+    private func localized(_ key: String.LocalizationValue) -> String {
+        var resource = LocalizedStringResource(key, bundle: .atURL(Bundle.module.bundleURL))
+        resource.locale = locale
+        return String(localized: resource)
+    }
+}
+
+/// Selectable scale preset pill for Image Size… with an unmistakable active ring in Light, Dark, and Increase Contrast.
+private struct ImageSizePresetChip: View {
+    let title: String
+    let isSelected: Bool
+    let action: () -> Void
+    @State private var isHovered = false
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        let dark = colorScheme == .dark
+        let increased = contrast == .increased
+        let fill: Color = if isSelected {
+            dark ? Color.white.opacity(increased ? 0.24 : 0.16) : Color(nsColor: .controlBackgroundColor)
+        } else if isHovered {
+            Color.primary.opacity(Theme.ChipFill.hover(dark: dark, contrast: increased))
+        } else {
+            Color.primary.opacity(dark ? 0.08 : 0.055)
+        }
+        let borderColor: Color = if isSelected {
+            Color.accentColor.opacity(increased ? 1 : (dark ? 0.85 : 0.70))
+        } else {
+            Color.primary.opacity(increased ? (dark ? 0.45 : 0.35) : (dark ? 0.12 : 0.09))
+        }
+        let labelColor: Color = if isSelected {
+            dark ? Color.primary : Color.accentColor
+        } else {
+            Color.primary
+        }
+        let shape = RoundedRectangle(cornerRadius: 7, style: .continuous)
+        Button(action: action) {
+            Text(verbatim: title)
+                .font(.system(size: 11.5, weight: isSelected ? .semibold : .regular))
+                .monospacedDigit()
+                .foregroundStyle(labelColor)
+                .lineLimit(1)
+                .padding(.horizontal, 10)
+                .frame(height: 24)
+                .background(fill, in: shape)
+                .overlay(shape.strokeBorder(borderColor, lineWidth: isSelected ? 1.25 : (increased ? 1 : 0.5)))
+                .shadow(color: isSelected && !dark ? Color.black.opacity(0.08) : .clear, radius: 1, x: 0, y: 0.5)
+                .contentShape(shape)
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovered = $0 }
+        .accessibilityLabel(Text(verbatim: title))
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
