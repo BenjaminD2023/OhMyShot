@@ -344,8 +344,8 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
     }
 
     private static func shows(_ shortcut: CaptureShortcut, hasDestination: Bool, hasFormulaPack: Bool) -> Bool {
-        (!shortcut.needsUploadDestination || hasDestination || KeyboardShortcuts.getShortcut(for: shortcut.name) != nil)
-            && (!shortcut.needsFormulaPack || hasFormulaPack || KeyboardShortcuts.getShortcut(for: shortcut.name) != nil)
+        (!shortcut.needsUploadDestination || hasDestination || HotkeyCenter.hasShortcut(for: shortcut.name))
+            && (!shortcut.needsFormulaPack || hasFormulaPack || HotkeyCenter.hasShortcut(for: shortcut.name))
     }
 
     private static func makeContent(

@@ -15,7 +15,7 @@ struct CustomCaptureShortcutEditor: View {
     let onSaved: (_ shortcut: CustomCaptureShortcut, _ cleared: [KeyboardShortcuts.Name]) -> Void
     let close: () -> Void
 
-    @State private var recordedKey: KeyboardShortcuts.Shortcut?
+    @State private var recordedShortcut: AssignedShortcut?
     @State private var backgroundPresets: [SettingsDependencies.Backgrounds.Choice] = []
     @State private var automaticBackgroundID: UUID?
 
@@ -39,8 +39,8 @@ struct CustomCaptureShortcutEditor: View {
         self.backgrounds = backgrounds
         self.onSaved = onSaved
         self.close = close
-        let currentKey = KeyboardShortcuts.getShortcut(for: initial.keyboardShortcutName)
-        _recordedKey = State(initialValue: currentKey)
+        let currentShortcut = HotkeyCenter.assignedShortcut(for: initial.keyboardShortcutName)
+        _recordedShortcut = State(initialValue: currentShortcut)
     }
 
     var body: some View {
@@ -99,8 +99,7 @@ struct CustomCaptureShortcutEditor: View {
         }
         EditorRow(Text("Shortcut", bundle: .module), fills: false) {
             VStack(alignment: .leading, spacing: 4) {
-                KeyboardShortcuts.Recorder(shortcut: $recordedKey)
-                    .keyboardShortcutsConflictPolicy(.init(menuItem: .warn))
+                ShortcutRecorder(shortcut: $recordedShortcut)
                     .accessibilityLabel(Text("Shortcut", bundle: .module))
                 if let conflictMessage = pendingConflictMessage {
                     Text(conflictMessage)
@@ -146,10 +145,10 @@ struct CustomCaptureShortcutEditor: View {
     }
 
     private var pendingConflictMessage: String? {
-        guard let recordedKey else { return nil }
+        guard let recordedShortcut else { return nil }
         let ownName = draft.keyboardShortcutName
         let allNames = HotkeyCenter.allShortcutNames(customShortcuts: store.shortcuts)
-        let conflicting = allNames.filter { $0 != ownName && KeyboardShortcuts.getShortcut(for: $0) == recordedKey }
+        let conflicting = allNames.filter { $0 != ownName && HotkeyCenter.assignedShortcut(for: $0) == recordedShortcut }
         let titles = ShortcutsSettingsView.shortcutTitles(for: conflicting, customShortcuts: store.shortcuts)
         guard !titles.isEmpty else { return nil }
         let list = ListFormatter.localizedString(byJoining: titles)
@@ -161,11 +160,11 @@ struct CustomCaptureShortcutEditor: View {
         finalized.name = finalized.name.trimmingCharacters(in: .whitespacesAndNewlines)
         finalized.pruneInapplicableOverrides()
         let cleared = HotkeyCenter.clearOtherAssignments(
-            of: recordedKey,
+            of: recordedShortcut,
             keeping: finalized.keyboardShortcutName,
             among: HotkeyCenter.allShortcutNames(customShortcuts: store.shortcuts)
         )
-        KeyboardShortcuts.setShortcut(recordedKey, for: finalized.keyboardShortcutName)
+        HotkeyCenter.setAssignedShortcut(recordedShortcut, for: finalized.keyboardShortcutName)
         store.save(finalized)
         onSaved(finalized, cleared)
         close()

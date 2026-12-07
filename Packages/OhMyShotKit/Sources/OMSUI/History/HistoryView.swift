@@ -451,8 +451,8 @@ struct HistoryView: View {
         let keep = model.settings.historyRetention == .never
             ? String(localized: "History is off, so captures are removed when their card closes.", bundle: .module)
             : String(localized: "Captures stay here for \(model.settings.historyRetention.duration).", bundle: .module)
-        guard let shortcut = KeyboardShortcuts.getShortcut(for: CaptureShortcut.captureArea.name) else { return keep }
-        return Sentences.joined(keep, String(localized: "Press \(shortcut.description) to capture an area.", bundle: .module))
+        guard let keys = HotkeyCenter.displayKeys(for: CaptureShortcut.captureArea.name) else { return keep }
+        return Sentences.joined(keep, String(localized: "Press \(keys) to capture an area.", bundle: .module))
     }
 
     private var dark: Bool { colorScheme == .dark }

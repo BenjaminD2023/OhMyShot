@@ -104,7 +104,7 @@ struct ShortcutsSettingsView: View {
     var body: some View {
         let hasDestination = destinations.defaultDestination != nil
         let groups = Self.groups(hasDestination: hasDestination, hasFormulaPack: hasFormulaPack()) {
-            KeyboardShortcuts.getShortcut(for: $0.name) != nil
+            HotkeyCenter.hasShortcut(for: $0.name)
         }
         SettingsPane(alignment: .leading, spacing: 8) {
             customShortcutsSection
@@ -238,7 +238,7 @@ struct ShortcutsSettingsView: View {
                     clearedNotice: clearedNotice?.target == shortcut.keyboardShortcutName ? clearedNotice?.message : nil,
                     canMoveUp: index > 0,
                     canMoveDown: index + 1 < items.count,
-                    onRecord: { handleRecordedKeys($0, for: shortcut.keyboardShortcutName) },
+                    onRecord: { handleRecordedShortcut($0, for: shortcut.keyboardShortcutName) },
                     edit: { editing = EditorSession(shortcut: shortcut, isNew: false) },
                     duplicate: {
                         customShortcuts.duplicate(id: shortcut.id)
@@ -278,10 +278,9 @@ struct ShortcutsSettingsView: View {
                 SettingsRow(shortcut.title) {
                     VStack(alignment: .leading, spacing: 4) {
                         HStack(spacing: 8) {
-                            KeyboardShortcuts.Recorder(for: shortcut.name) { keys in
-                                handleRecordedKeys(keys, for: shortcut.name)
+                            ShortcutRecorder(for: shortcut.name) { assigned in
+                                handleRecordedShortcut(assigned, for: shortcut.name)
                             }
-                            .keyboardShortcutsConflictPolicy(.init(menuItem: .warn))
                             // The label beside it isn't tied to it, so VoiceOver would hear only "Record Shortcut".
                             .accessibilityLabel(Text(shortcut.title))
 
@@ -307,6 +306,10 @@ struct ShortcutsSettingsView: View {
     private var footerSection: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text("Keys chosen for one action are taken from any other that had them.", bundle: .module)
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Text("Double-tap ⌘, ⌥, ⌃, or ⇧ while recording to use a modifier key on its own.", bundle: .module)
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -342,9 +345,9 @@ struct ShortcutsSettingsView: View {
 
     // MARK: - Helpers
 
-    private func handleRecordedKeys(_ keys: KeyboardShortcuts.Shortcut?, for target: KeyboardShortcuts.Name) {
+    private func handleRecordedShortcut(_ shortcut: AssignedShortcut?, for target: KeyboardShortcuts.Name) {
         let cleared = HotkeyCenter.clearOtherAssignments(
-            of: keys,
+            of: shortcut,
             keeping: target,
             among: HotkeyCenter.allShortcutNames(customShortcuts: customShortcuts.shortcuts)
         )
@@ -422,7 +425,7 @@ private struct CustomShortcutRow: View {
     let clearedNotice: String?
     let canMoveUp: Bool
     let canMoveDown: Bool
-    let onRecord: (KeyboardShortcuts.Shortcut?) -> Void
+    let onRecord: (AssignedShortcut?) -> Void
     let edit: () -> Void
     let duplicate: () -> Void
     let moveUp: () -> Void
@@ -451,8 +454,7 @@ private struct CustomShortcutRow: View {
 
                 Spacer(minLength: 6)
 
-                KeyboardShortcuts.Recorder(for: shortcut.keyboardShortcutName, onChange: onRecord)
-                    .keyboardShortcutsConflictPolicy(.init(menuItem: .warn))
+                ShortcutRecorder(for: shortcut.keyboardShortcutName, onChange: onRecord)
                     .accessibilityLabel(Text(shortcut.displayTitle))
 
                 if let clashKeys {
