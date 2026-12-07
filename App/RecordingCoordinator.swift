@@ -505,7 +505,12 @@ final class RecordingCoordinator {
                 recordsWindow: window != nil, inputMonitoringAllowed: KeyMonitor.isAllowed, mode: settings.recordingKeystrokeMode
             ),
             targetWindowID: window?.id, targetPID: window.flatMap { target in
-                target.pid ?? source.filter.includedWindows.first { $0.windowID == target.id }?.owningApplication?.processID
+                if let pid = target.pid { return pid }
+                if let pid = source.windowOwnerPID { return pid }
+                if #available(macOS 15.2, *) {
+                    return source.filter.includedWindows.first { $0.windowID == target.id }?.owningApplication?.processID
+                }
+                return nil
             }
         )
     }

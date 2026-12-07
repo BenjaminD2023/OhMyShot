@@ -33,7 +33,7 @@
 
 <p align="center">
   <a href="https://github.com/MMFoundation/OhMyShot/releases/latest"><img src="https://img.shields.io/github/v/release/MMFoundation/OhMyShot?style=flat-square&label=release&color=3D7FEA" alt="Latest release"></a>
-  <img src="https://img.shields.io/badge/macOS_26%2B-Apple_silicon-1D1D1F?style=flat-square&logo=apple&logoColor=white" alt="macOS 26 or later on Apple silicon">
+  <img src="https://img.shields.io/badge/macOS_15%2B-Apple_silicon-1D1D1F?style=flat-square&logo=apple&logoColor=white" alt="macOS 15 or later on Apple silicon">
   <img src="https://img.shields.io/badge/Swift_6-SwiftUI_%2B_AppKit-F05138?style=flat-square&logo=swift&logoColor=white" alt="Swift 6, SwiftUI and AppKit">
   <a href="LICENSE"><img src="https://img.shields.io/github/license/MMFoundation/OhMyShot?style=flat-square&color=37CDBE" alt="License: GPL-3.0"></a>
   <a href="#contributing"><img src="https://img.shields.io/badge/PRs-welcome-37CDBE?style=flat-square" alt="Pull requests welcome"></a>
@@ -219,7 +219,7 @@ Releases are signed with a Developer ID and notarized by Apple, and the app keep
 
 ### Requirements
 
-- macOS 26 or later on Apple silicon
+- macOS 15 Sequoia or later on Apple silicon (Liquid Glass, HDR dual-capture, Vision document table recognition, and direct overlay translation use macOS 26+ APIs; Screen Replay requires macOS 27+)
 - Xcode 27 or later (the app is built with the macOS 27 SDK), with its Metal Toolchain (the VLM pack's MLX kernels
   need it): `xcodebuild -downloadComponent MetalToolchain`
 - [XcodeGen](https://github.com/yonaskolb/XcodeGen): `brew install xcodegen`
@@ -367,3 +367,4 @@ Copyright © 2026 OhMyShot contributors.
   <br>
   <sub>OhMyShot is a project of <a href="https://mmfoundation.dev/">MMFoundation</a>&ensp;·&ensp;<a href="#top">Back to top ↑</a></sub>
 </p>
+

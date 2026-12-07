@@ -66,7 +66,14 @@ extension OverlayController {
             case .record:
                 guard !target.isOnScreenPopup else { return }
                 setUpRecording(on: targetDisplay, target: .window(target))
-            case .scroll, .text, .screenshot:
+            case .markUp:
+                guard let area = visibleArea(of: target.frame, on: targetDisplay) else { return }
+                startAllInOneAnnotation(on: targetDisplay, area: area)
+            case .color:
+                turnToColor()
+            case .selfTimer(let seconds):
+                finishVisibleWindows(.selfTimer(currentSelfTimerDelay ?? seconds), in: target.frame, on: targetDisplay, targets: [target], windowID: target.id)
+            case .scroll, .text, .translate, .screenshot:
                 finishVisibleWindows(mode, in: target.frame, on: targetDisplay, targets: [target], windowID: target.id)
             }
             return
@@ -101,7 +108,14 @@ extension OverlayController {
             let targetDisplay = Self.displayForSetup(targets: targets, in: currentLayout) ?? view.display
             switch mode {
             case .record: recordWindows(in: unionFrame, from: view.display, fallback: targetDisplay)
-            case .scroll, .text, .screenshot:
+            case .markUp:
+                guard let area = visibleArea(of: unionFrame, on: targetDisplay) else { return }
+                startAllInOneAnnotation(on: targetDisplay, area: area)
+            case .color:
+                turnToColor()
+            case .selfTimer(let seconds):
+                finishVisibleWindows(.selfTimer(currentSelfTimerDelay ?? seconds), in: unionFrame, on: targetDisplay, targets: targets)
+            case .scroll, .text, .translate, .screenshot:
                 finishVisibleWindows(mode, in: unionFrame, on: targetDisplay, targets: targets)
             }
             return

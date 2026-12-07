@@ -172,7 +172,7 @@ extension CompositionRoot {
         }
         observations.append(Task { [weak self] in
             guard let self else { return }
-            for await ids in Observations({ self.customShortcuts.shortcuts.map(\.id) }) {
+            for await ids in observeValues({ self.customShortcuts.shortcuts.map(\.id) }) {
                 self.hotkeys.syncCustomShortcuts(ids)
             }
         })

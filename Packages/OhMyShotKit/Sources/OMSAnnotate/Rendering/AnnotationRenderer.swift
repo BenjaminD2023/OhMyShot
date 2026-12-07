@@ -407,8 +407,17 @@ nonisolated extension AnnotationDocument {
     /// when the picture cannot be made, which the marks, lying in its pixels, must not be drawn on the
     /// capture instead of.
     public func picture(from base: CGImage) -> CGImage? {
-        guard let transform, transform.normalized(for: pixelSize) != nil else { return base }
-        return AnnotationRenderer.picture(from: base, orientation: transform.orientation, size: pictureSize)
+        let transformed: CGImage
+        if let transform, transform.normalized(for: pixelSize) != nil {
+            guard let made = AnnotationRenderer.picture(from: base, orientation: transform.orientation, size: pictureSize) else {
+                return nil
+            }
+            transformed = made
+        } else {
+            transformed = base
+        }
+        guard let adjustments, !adjustments.isIdentity else { return transformed }
+        return adjustments.apply(to: transformed) ?? transformed
     }
 
     /// Every spot, which share one dimming.

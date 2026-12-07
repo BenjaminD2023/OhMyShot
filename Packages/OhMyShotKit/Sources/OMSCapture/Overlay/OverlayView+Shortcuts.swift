@@ -23,7 +23,7 @@ extension OverlayView {
         guard selfTimerDelay != nil, !isDraggingSelection,
               event.modifierFlags.intersection([.shift, .command, .control, .option]).isEmpty,
               let character else { return false }
-        if character == "d" {
+        if character == "d", !isAllInOne {
             if !event.isARepeat { chooseSelfTimerDelay(selfTimerBar.cycleNext()) }
             return true
         }

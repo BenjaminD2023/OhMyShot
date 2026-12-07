@@ -14,23 +14,32 @@ final class AllInOneBar: NSView {
         case window
         case fullscreen
         /// All-In-One's other modes: what the next area is for.
+        case markUp
         case text
+        case translate
         case scroll
         case record
+        case selfTimer
+        /// Pick Color: turns the overlay into the color picker at once on the frozen screen.
+        case color
         /// Measure: the overlay turns into Measure at once, on the screen as it is held; it takes no area.
         case measure
         case cancel
 
-        /// The letter that chooses it in All-In-One (Escape cancels). Text, scrolling, and recording keep their
-        /// letters once the area is framed too (`AllInOneSetupView.choice(for:)`), so they are said here once.
+        /// The letter that chooses it in All-In-One (Escape cancels). Mark Up, text, translate, scrolling, recording,
+        /// and timer keep their letters once the area is framed too (`AllInOneSetupView.choice(for:)`).
         var key: String? {
             switch self {
             case .area: "a"
             case .window: "w"
             case .fullscreen: "f"
+            case .markUp: "e"
             case .text: "o"
+            case .translate: "t"
             case .scroll: "s"
             case .record: "r"
+            case .selfTimer: "d"
+            case .color: "i"
             case .measure: "m"
             case .auto, .cancel: nil
             }
@@ -42,24 +51,37 @@ final class AllInOneBar: NSView {
             self = choice
         }
 
-        /// What the next area is for, when this mode says: its text, a scrolling capture, or a recording.
+        /// What the next area is for, when this mode says.
         var purpose: AllInOneChoice? {
             switch self {
+            case .markUp: .markUp
             case .text: .text
+            case .translate: .translate
             case .scroll: .scroll
             case .record: .record
-            case .auto, .area, .window, .fullscreen, .measure, .cancel: nil
+            case .selfTimer: .selfTimer(nil)
+            case .auto, .area, .window, .fullscreen, .color, .measure, .cancel: nil
             }
         }
 
         /// The mode that marks `purpose` on the bar; none for a plain capture.
         init?(purpose: AllInOneChoice) {
             switch purpose {
+            case .markUp: self = .markUp
             case .text: self = .text
+            case .translate: self = .translate
             case .scroll: self = .scroll
             case .record: self = .record
-            case .screenshot: return nil
+            case .selfTimer: self = .selfTimer
+            case .screenshot, .color: return nil
             }
+        }
+
+        /// Tool chips shown in All-In-One's second section (compact icon chips with hover tags).
+        static let modeChoices: [Choice] = [.markUp, .text, .translate, .scroll, .record, .selfTimer, .color, .measure]
+
+        var isIconOnly: Bool {
+            self == .cancel || Self.modeChoices.contains(self)
         }
     }
 
@@ -81,14 +103,7 @@ final class AllInOneBar: NSView {
     private static let buttonHeight: CGFloat = 30
 
     init() {
-        if NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency {
-            let solid = NSView()
-            solid.wantsLayer = true
-            container = solid
-        } else {
-            let glass = NSGlassEffectView()
-            container = glass
-        }
+        container = GlassSurface.makeContainer()
         super.init(frame: .zero)
         wantsLayer = true
         layer?.masksToBounds = false
@@ -113,7 +128,7 @@ final class AllInOneBar: NSView {
         stack.addArrangedSubview(modesDivider)
         stack.setCustomSpacing(8, after: buttons[.fullscreen]!)
         stack.setCustomSpacing(8, after: modesDivider)
-        for choice in [Choice.text, .scroll, .record, .measure] {
+        for choice in Choice.modeChoices {
             stack.addArrangedSubview(makeButton(choice))
         }
         let divider = NSBox()
@@ -126,13 +141,7 @@ final class AllInOneBar: NSView {
         stack.addArrangedSubview(makeButton(.cancel))
         showModes(false)
 
-        if let glass = container as? NSGlassEffectView {
-            backing.wantsLayer = true
-            backing.addSubview(stack)
-            glass.contentView = backing
-        } else {
-            container.addSubview(stack)
-        }
+        GlassSurface.install(content: stack, backing: backing, in: container)
         setAccessibilityElement(true)
         setAccessibilityRole(.toolbar)
         setAccessibilityLabel(String(localized: "Capture modes", bundle: .module))
@@ -163,15 +172,8 @@ final class AllInOneBar: NSView {
         // A full capsule; the buttons inside are capsules too, so the corners stay concentric.
         let radius = bounds.height / 2
         container.frame = bounds
-        if let glass = container as? NSGlassEffectView {
-            glass.cornerRadius = radius
-            backing.frame = glass.bounds
-            backing.layer?.cornerRadius = radius
-            stack.place(in: backing.bounds)
-        } else {
-            container.layer?.cornerRadius = radius
-            stack.place(in: container.bounds)
-        }
+        GlassSurface.layout(container: container, backing: backing, cornerRadius: radius)
+        stack.place(in: GlassSurface.contentBounds(of: container, backing: backing))
         layer?.cornerRadius = radius
         layer?.shadowPath = CGPath(roundedRect: bounds, cornerWidth: radius, cornerHeight: radius, transform: nil)
     }
@@ -192,7 +194,7 @@ final class AllInOneBar: NSView {
     /// tooltips name them.
     func showModes(_ shows: Bool) {
         stack.rearrange(in: stack.frame) {
-            for choice in [Choice.auto, .text, .scroll, .record, .measure] { buttons[choice]?.isHidden = !shows }
+            for choice in [Choice.auto] + Choice.modeChoices { buttons[choice]?.isHidden = !shows }
             modesDivider.isHidden = !shows
         }
         let (area, screen) = switch taking {
@@ -210,7 +212,7 @@ final class AllInOneBar: NSView {
 
     /// Window opens the picker for independent captures and points directly for visible-region tools.
     func usesWindowPreview(_ usesPreview: Bool, allInOne: Bool) {
-        let help = if purpose == .text || purpose == .scroll {
+        let help = if purpose == .text || purpose == .translate || purpose == .scroll || purpose == .markUp {
             String(localized: "Select a window on screen (W)", bundle: .module)
         } else if allInOne {
             String(localized: "Open the window chooser (W)", bundle: .module)
@@ -282,10 +284,12 @@ final class AllInOneBar: NSView {
             button.state = isSelected ? .on : .off
             // The symbol carries the accent; the label stays in the label color so it reads on any tint.
             button.contentTintColor = isSelected ? .controlAccentColor : .labelColor
-            button.attributedTitle = NSAttributedString(string: button.title, attributes: [
-                .font: Theme.Typeface.label(size: 12, weight: isSelected ? .semibold : .medium),
-                .foregroundColor: NSColor.labelColor,
-            ])
+            if !candidate.isIconOnly {
+                button.attributedTitle = NSAttributedString(string: button.title, attributes: [
+                    .font: Theme.Typeface.label(size: 12, weight: isSelected ? .semibold : .medium),
+                    .foregroundColor: NSColor.labelColor,
+                ])
+            }
         }
         applyAppearance()
     }
@@ -299,11 +303,7 @@ final class AllInOneBar: NSView {
     /// it changes.
     private func applyAppearance() {
         effectiveAppearance.performAsCurrentDrawingAppearance {
-            if container is NSGlassEffectView {
-                backing.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
-            } else {
-                container.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
-            }
+            GlassSurface.setBackgroundColor(NSColor.windowBackgroundColor.cgColor, container: container, backing: backing)
             // The hairline keeps the capsule's edge on white pages, where the glass alone fades out; Increase Contrast
             // firms it up and doubles the chip fills, as the other capsule bars do.
             let contrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
@@ -336,7 +336,7 @@ final class AllInOneBar: NSView {
             applyAppearance()
         }
         button.isBordered = false
-        button.imagePosition = choice == .cancel ? .imageOnly : .imageLeading
+        button.imagePosition = choice.isIconOnly ? .imageOnly : .imageLeading
         button.imageHugsTitle = true
         button.font = Theme.Typeface.label(size: 12)
         button.contentTintColor = .labelColor
@@ -351,9 +351,8 @@ final class AllInOneBar: NSView {
         switch choice {
         case .cancel:
             button.widthAnchor.constraint(greaterThanOrEqualToConstant: 30).isActive = true
-        case .text, .scroll, .record, .measure:
-            // As wide as their labels plus the chips' padding, so the gaps on both sides of the separator match.
-            button.widthAnchor.constraint(equalToConstant: ceil(button.intrinsicContentSize.width) + 22).isActive = true
+        case .markUp, .text, .translate, .scroll, .record, .selfTimer, .color, .measure:
+            button.widthAnchor.constraint(equalToConstant: Self.buttonHeight).isActive = true
         case .auto, .area, .window, .fullscreen:
             button.widthAnchor.constraint(greaterThanOrEqualToConstant: 84).isActive = true
         }
@@ -371,12 +370,20 @@ final class AllInOneBar: NSView {
             ("macwindow", String(localized: "Window", bundle: .module), String(localized: "All Windows (W) · Space selects on screen", bundle: .module))
         case .fullscreen:
             ("display", String(localized: "Screen", bundle: .module), String(localized: "Capture this whole screen", bundle: .module))
+        case .markUp:
+            ("pencil.and.scribble", String(localized: "Mark Up", bundle: .module), String(localized: "Drag over an area to mark it up in place (E)", bundle: .module))
         case .text:
             ("text.viewfinder", String(localized: "Text", bundle: .module), String(localized: "Drag over text to copy it (O)", bundle: .module))
+        case .translate:
+            ("translate", String(localized: "Translate", bundle: .module), String(localized: "Drag over text to translate it (T)", bundle: .module))
         case .scroll:
             ("arrow.up.and.down.text.horizontal", String(localized: "Scrolling", bundle: .module), String(localized: "Drag over the part that scrolls to capture all of it (S)", bundle: .module))
         case .record:
             ("record.circle", String(localized: "Record", bundle: .module), String(localized: "Drag over an area to record it (R)", bundle: .module))
+        case .selfTimer:
+            ("timer", String(localized: "Self-Timer", bundle: .module), String(localized: "Capture after a countdown delay (D)", bundle: .module))
+        case .color:
+            ("eyedropper", String(localized: "Pick Color", bundle: .module), String(localized: "Pick a color from the screen (I)", bundle: .module))
         case .measure:
             ("ruler", String(localized: "Measure", bundle: .module), String(localized: "Point at something to measure it (M)", bundle: .module))
         case .cancel:

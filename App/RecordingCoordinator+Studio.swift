@@ -198,6 +198,7 @@ extension RecordingCoordinator {
         let controller = StudioWindowController(
             document: document, title: (entry.fileName as NSString).deletingPathExtension, swatches: swatches,
             movie: hasBeenExported ? history.fileURL(for: entry) : nil,
+            sourcePath: entry.sourcePath, appName: entry.appName,
             actions: studioActions(for: id),
             retainsInHistory: settings.historyRetention != .never
         )
@@ -352,6 +353,7 @@ extension RecordingCoordinator {
             pixelWidth: entry.pixelWidth, pixelHeight: entry.pixelHeight, pixelsPerPoint: entry.pixelsPerPoint,
             hasOriginal: history.hasOriginal(entry),
             defaultGIFFrameRate: settings.recordingGIFFrameRate,
+            sourcePath: entry.sourcePath, appName: entry.appName,
             actions: recordingActions(for: id)
         )
         controller.onSaved = { [weak self] destination, isCurrent in self?.onSaved?(id, destination, isCurrent) }
@@ -421,7 +423,7 @@ extension RecordingCoordinator {
         let gifFrameRate = edit.gifOptions?.framesPerSecond ?? settings.recordingGIFFrameRate
         let gifScale = min(edit.scale, onScreen) * (edit.gifOptions?.scale ?? 1.0)
         let options = GIFMaker.Options(
-            framesPerSecond: gifFrameRate, scale: gifScale, timeRange: edit.timeRange
+            framesPerSecond: gifFrameRate, scale: gifScale, timeRange: edit.timeRange, adjustments: edit.adjustments
         )
         try await keepGIF(of: history.fileURL(for: entry), as: options, madeFrom: entry, progress: progress)
     }
@@ -449,7 +451,10 @@ extension RecordingCoordinator {
     }
 
     private static func edits(_ edit: RecordingEdit) -> RecordingFinisher.Edits {
-        RecordingFinisher.Edits(timeRange: edit.timeRange, keepsAudio: edit.keepsAudio, scale: edit.scale, volume: edit.volume, quality: edit.quality)
+        RecordingFinisher.Edits(
+            timeRange: edit.timeRange, keepsAudio: edit.keepsAudio, scale: edit.scale, volume: edit.volume,
+            quality: edit.quality, adjustments: edit.adjustments
+        )
     }
 
     #if DEBUG

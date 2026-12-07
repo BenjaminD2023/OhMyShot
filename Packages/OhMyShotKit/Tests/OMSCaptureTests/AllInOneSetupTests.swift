@@ -98,14 +98,16 @@ struct AllInOneSetupTests {
         #expect(view.chrome.showsHandles)
     }
 
-    @Test func commandCAndCommandSCopyAndSave() {
+    @Test func commandCCommandSAndCommandECopySaveAndOpenEditor() {
         #expect(run(["cmd-c"]).chose.map(\.0) == [.screenshot(.copy)])
         #expect(run(["cmd-s"]).chose.map(\.0) == [.screenshot(.save)])
+        #expect(run(["cmd-e"]).chose.map(\.0) == [.screenshot(.annotate)])
     }
 
     @Test func lettersTakeTheAreaEveryOtherWay() {
         let expected: [String: AllInOneChoice] = [
-            "e": .screenshot(.annotate), "p": .screenshot(.pin), "u": .screenshot(.upload), "o": .text, "s": .scroll, "r": .record,
+            "e": .markUp, "p": .screenshot(.pin), "u": .screenshot(.upload),
+            "d": .selfTimer(nil), "o": .text, "t": .translate, "c": .color, "s": .scroll, "r": .record,
         ]
         for (letter, choice) in expected {
             let result = run([letter])
@@ -322,14 +324,14 @@ struct AreaSizeControlTests {
         #expect(chose().map(\.0) == [.screenshot(nil)] && chose().first?.1 == Self.area)
     }
 
-    /// The letters and Command-C and -S take an area every other way; here they do nothing but pass on.
+    /// The letters and Command-C, -S, and -E take an area every other way; here they do nothing but pass on.
     @Test func allInOnesOtherKeysAreNotItsOwn() {
         let (view, chose, passedOn) = control()
-        for key in ["e", "p", "u", "o", "s", "r", "f", "cmd-c", "cmd-s"] {
+        for key in ["e", "p", "u", "d", "o", "t", "c", "s", "r", "f", "cmd-c", "cmd-s", "cmd-e"] {
             _ = view.debugAct(key)
         }
         #expect(chose().isEmpty)
-        #expect(passedOn.keys == 7)
+        #expect(passedOn.keys == 10)
         #expect(view.area == Self.area)
     }
 
@@ -591,11 +593,11 @@ struct AllInOneBarTests {
         #expect(bar.onChoices == [.area])
     }
 
-    /// Measure follows Record among All-In-One's modes, which Capture Area's bar leaves out.
+    /// All-In-One's modes appear after the selection modes, which Capture Area's bar leaves out.
     @Test func measureFollowsRecordAmongTheModes() {
         let bar = AllInOneBar()
         bar.showModes(true)
-        #expect(bar.shownChoices == [.auto, .area, .window, .fullscreen, .text, .scroll, .record, .measure, .cancel])
+        #expect(bar.shownChoices == [.auto, .area, .window, .fullscreen, .markUp, .text, .translate, .scroll, .record, .selfTimer, .color, .measure, .cancel])
         bar.showModes(false)
         #expect(bar.shownChoices == [.area, .window, .fullscreen, .cancel])
     }

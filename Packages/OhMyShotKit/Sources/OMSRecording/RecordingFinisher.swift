@@ -186,7 +186,7 @@ public enum RecordingFinisher {
 
     /// Runs the pumps, ends the movie `end` into it, and says what was written at `destination`, the writer's file.
     static func write(
-        video: Pump, audio: Pump?, from reader: AVAssetReader, with writer: AVAssetWriter, endingAt end: CMTime, to destination: URL,
+        video: any MediaPump, audio: (any MediaPump)?, from reader: AVAssetReader, with writer: AVAssetWriter, endingAt end: CMTime, to destination: URL,
         pixelWidth: Int, pixelHeight: Int, progress: (@Sendable (Double) -> Void)? = nil
     ) async throws -> Movie {
         // Both at once: the writer interleaves the tracks and waits for whichever is behind.
@@ -226,8 +226,13 @@ public enum RecordingFinisher {
     }
 }
 
+protocol MediaPump: Sendable {
+    func run() async
+    func cancel()
+}
+
 /// Copies one track's samples from a reader to a writer input whenever the input can take more.
-final class Pump: @unchecked Sendable {
+final class Pump: MediaPump, @unchecked Sendable {
     private let output: AVAssetReaderOutput
     private let input: AVAssetWriterInput
     private let queue: DispatchQueue

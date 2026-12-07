@@ -282,16 +282,27 @@ struct DebugHooks {
                     .replacingOccurrences(of: "/", with: "-")
                 // Two windows with one title (a closing editor and its successor) keep both captures.
                 if !used.insert(name).inserted { name += " \(window.windowID)" }
-                let configuration = SCScreenshotConfiguration()
-                configuration.dynamicRange = .sdr
-                configuration.showsCursor = false
-                // Written with ImageIO rather than SCScreenshotConfiguration.fileURL: on macOS 27.2 beta
-                // ScreenCaptureKit treats that URL as a directory and fails to save.
-                let output = try await SCScreenshotManager.captureScreenshot(
-                    contentFilter: SCContentFilter(desktopIndependentWindow: window),
-                    configuration: configuration
-                )
-                guard let image = output.sdrImage else { continue }
+                let image: CGImage?
+                if #available(macOS 26, *) {
+                    let configuration = SCScreenshotConfiguration()
+                    configuration.dynamicRange = .sdr
+                    configuration.showsCursor = false
+                    // Written with ImageIO rather than SCScreenshotConfiguration.fileURL: on macOS 27.2 beta
+                    // ScreenCaptureKit treats that URL as a directory and fails to save.
+                    image = try await SCScreenshotManager.captureScreenshot(
+                        contentFilter: SCContentFilter(desktopIndependentWindow: window),
+                        configuration: configuration
+                    ).sdrImage
+                } else {
+                    let configuration = SCStreamConfiguration()
+                    configuration.captureDynamicRange = .SDR
+                    configuration.showsCursor = false
+                    image = try await SCScreenshotManager.captureImage(
+                        contentFilter: SCContentFilter(desktopIndependentWindow: window),
+                        configuration: configuration
+                    )
+                }
+                guard let image else { continue }
                 let file = directory.appending(path: "\(name).png")
                 guard
                     let destination = CGImageDestinationCreateWithURL(file as CFURL, UTType.png.identifier as CFString, 1, nil)
@@ -328,7 +339,7 @@ struct DebugHooks {
             // Glass (a sidebar's, say) is drawn by the window server, and the layers above it with it: draw what is on it.
             func drawGlass(in view: NSView) {
                 for subview in view.subviews {
-                    if subview is NSGlassEffectView, let content = (subview as! NSGlassEffectView).contentView, let glassLayer = content.layer {
+                    if #available(macOS 26, *), let glass = subview as? NSGlassEffectView, let content = glass.contentView, let glassLayer = content.layer {
                         let origin = content.convert(CGPoint.zero, to: frame)
                         context.saveGState()
                         context.translateBy(x: origin.x, y: frame.isFlipped ? size.height - origin.y - content.bounds.height : origin.y)
@@ -379,14 +390,25 @@ struct DebugHooks {
                 Log.app.error("debug.hidden-window no window \(window.windowNumber, privacy: .public)")
                 return
             }
-            let configuration = SCScreenshotConfiguration()
-            configuration.dynamicRange = .sdr
-            configuration.showsCursor = false
-            let output = try await SCScreenshotManager.captureScreenshot(
-                contentFilter: SCContentFilter(desktopIndependentWindow: target),
-                configuration: configuration
-            )
-            guard let image = output.sdrImage else {
+            let image: CGImage?
+            if #available(macOS 26, *) {
+                let configuration = SCScreenshotConfiguration()
+                configuration.dynamicRange = .sdr
+                configuration.showsCursor = false
+                image = try await SCScreenshotManager.captureScreenshot(
+                    contentFilter: SCContentFilter(desktopIndependentWindow: target),
+                    configuration: configuration
+                ).sdrImage
+            } else {
+                let configuration = SCStreamConfiguration()
+                configuration.captureDynamicRange = .SDR
+                configuration.showsCursor = false
+                image = try await SCScreenshotManager.captureImage(
+                    contentFilter: SCContentFilter(desktopIndependentWindow: target),
+                    configuration: configuration
+                )
+            }
+            guard let image else {
                 Log.app.error("debug.hidden-window no image")
                 return
             }

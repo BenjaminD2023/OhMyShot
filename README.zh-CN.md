@@ -26,7 +26,7 @@
 
 <p align="center">
   <a href="https://github.com/MMFoundation/OhMyShot/releases/latest"><img src="https://img.shields.io/github/v/release/MMFoundation/OhMyShot?style=flat-square&label=%E7%89%88%E6%9C%AC&color=3D7FEA" alt="最新版本"></a>
-  <img src="https://img.shields.io/badge/macOS_26%2B-Apple_%E8%8A%AF%E7%89%87-1D1D1F?style=flat-square&logo=apple&logoColor=white" alt="macOS 26 或更高版本，Apple 芯片">
+  <img src="https://img.shields.io/badge/macOS_15%2B-Apple_%E8%8A%AF%E7%89%87-1D1D1F?style=flat-square&logo=apple&logoColor=white" alt="macOS 15 或更高版本，Apple 芯片">
   <img src="https://img.shields.io/badge/Swift_6-SwiftUI_%2B_AppKit-F05138?style=flat-square&logo=swift&logoColor=white" alt="Swift 6、SwiftUI 与 AppKit">
   <a href="LICENSE"><img src="https://img.shields.io/github/license/MMFoundation/OhMyShot?style=flat-square&color=37CDBE" alt="许可证：GPL-3.0"></a>
   <a href="#contributing"><img src="https://img.shields.io/badge/PRs-welcome-37CDBE?style=flat-square" alt="欢迎提交 PR"></a>
@@ -193,7 +193,7 @@ OhMyShot 还会出现在其他 App 的分享菜单中（用来标注、贴图或
 
 ### 环境要求
 
-- macOS 26 或更高版本，Apple 芯片
+- macOS 15 Sequoia 或更高版本，Apple 芯片（Liquid Glass、HDR 双路截屏、Vision 文档表格识别与直接覆盖翻译依赖 macOS 26+；屏幕回放需要 macOS 27+）
 - Xcode 27 或更高版本（应用用 macOS 27 SDK 构建），并安装 Metal Toolchain（VLM 模型包使用的 MLX 需要编译 Metal 内核）：
   `xcodebuild -downloadComponent MetalToolchain`
 - [XcodeGen](https://github.com/yonaskolb/XcodeGen)：`brew install xcodegen`

@@ -329,12 +329,23 @@ struct StudioZoomTargetTests {
             telemetry: Self.telemetry(), project: document.project, duration: 8,
             recordingSize: CGSize(width: 3200, height: 2000), background: nil
         )
-        let configuration = AVVideoComposition.Configuration(
-            customVideoCompositorClass: StudioCompositor.self, frameDuration: CMTime(value: 1, timescale: 60),
-            instructions: [], renderSize: renderer.layout.canvas
-        )
+        let videoComposition: AVVideoComposition
+        if #available(macOS 26, *) {
+            let configuration = AVVideoComposition.Configuration(
+                customVideoCompositorClass: StudioCompositor.self, frameDuration: CMTime(value: 1, timescale: 60),
+                instructions: [], renderSize: renderer.layout.canvas
+            )
+            videoComposition = AVVideoComposition(configuration: configuration)
+        } else {
+            let mutable = AVMutableVideoComposition()
+            mutable.customVideoCompositorClass = StudioCompositor.self
+            mutable.frameDuration = CMTime(value: 1, timescale: 60)
+            mutable.instructions = []
+            mutable.renderSize = renderer.layout.canvas
+            videoComposition = mutable
+        }
         let movie = StudioComposition(
-            asset: AVMutableComposition(), videoComposition: AVVideoComposition(configuration: configuration),
+            asset: AVMutableComposition(), videoComposition: videoComposition,
             renderer: renderer, duration: 8, colors: .init(of: nil)
         )
         document.compositionLoader = { _, _ in movie }

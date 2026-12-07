@@ -104,7 +104,11 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate 
     private var finishedClosing = false
 
     /// - Parameter movie: the movie in the history, when it was exported from the project as it is now.
-    public init(document: StudioDocument, title: String, swatches: [Swatch], movie: URL?, actions: Actions, retainsInHistory: Bool = true) {
+    public init(
+        document: StudioDocument, title: String, swatches: [Swatch], movie: URL?,
+        sourcePath: String? = nil, appName: String? = nil,
+        actions: Actions, retainsInHistory: Bool = true
+    ) {
         studio = document
         self.actions = actions
         self.retainsInHistory = retainsInHistory
@@ -126,7 +130,9 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate 
         super.init(window: window)
         model.controller = self
         window.onKeyDown = { [weak self] event in self?.handleKeyDown(event) ?? false }
-        let hosting = NSHostingController(rootView: StudioView(document: studio, model: model, player: playerView, swatches: swatches))
+        let hosting = NSHostingController(rootView: StudioView(
+            document: studio, model: model, player: playerView, swatches: swatches, sourcePath: sourcePath, appName: appName
+        ))
         hosting.sceneBridgingOptions = [.toolbars]
         hosting.sizingOptions = []
         window.contentViewController = hosting
@@ -149,14 +155,14 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate 
         }
         observation = Task { [weak self] in
             guard let studio = self?.studio else { return }
-            for await _ in Observations({ studio.compositionGeneration }) {
+            for await _ in observeValues({ studio.compositionGeneration }) {
                 self?.reloadPlayer()
             }
         }
         // How loud each sound plays is set on the player as it plays: the movie isn't made again for it.
         soundObservation = Task { [weak self] in
             guard let studio = self?.studio else { return }
-            for await audio in Observations({ studio.project.audio }) {
+            for await audio in observeValues({ studio.project.audio }) {
                 self?.player.currentItem?.audioMix = studio.composition?.audioMix(for: audio)
             }
         }

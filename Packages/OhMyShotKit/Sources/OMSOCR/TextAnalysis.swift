@@ -106,6 +106,7 @@ extension VisionPipeline {
     }
 
     func documentTables(in image: CGImage) async throws -> [OCRTable] {
+        guard #available(macOS 26, *) else { return [] }
         var request = RecognizeDocumentsRequest()
         request.textRecognitionOptions.recognitionLanguages = options.primaryLanguages
         request.textRecognitionOptions.useLanguageCorrection = false
@@ -125,6 +126,7 @@ extension VisionPipeline {
     }
 
     /// A region's bounding box in pixels with a top-left origin (Vision's is normalized, bottom-left).
+    @available(macOS 26, *)
     private static func pixelBox(of region: NormalizedRegion, in size: CGSize) -> CGRect {
         let box = region.normalizedPath.boundingBoxOfPath
         return CGRect(x: box.minX * size.width, y: (1 - box.maxY) * size.height, width: box.width * size.width, height: box.height * size.height)

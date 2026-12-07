@@ -48,6 +48,7 @@ struct ScreenCapturerTests {
     }
 
     @Test func displayBoundShadowCaptureOverridesTheScreenshotDefault() {
+        guard #available(macOS 26, *) else { return }
         let shadowed = SCScreenshotConfiguration()
         ScreenCapturer.configureWindowScreenshotShadows(shadowed, shadow: true, isDisplayBound: true)
         #expect(!shadowed.ignoreShadows)

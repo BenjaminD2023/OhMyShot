@@ -249,6 +249,10 @@ final class CaptureCoordinator {
     var allInOneWillMeasureWithOptions: ((Bool, ResolvedCaptureOptions?) -> Void)?
     /// A recording All-In-One set up: what, where, with what, and the app in front.
     var onRecord: ((RecordingTarget, DisplayInfo, RecordingChoices, String?) -> Void)?
+    /// All-In-One asked to translate the text in an area (or composited window frame).
+    var allInOneTranslateWithPolicy: ((CGRect, CapturedFrame?, [WindowTarget], Bool) -> Void)?
+    /// All-In-One asked to translate selected windows directly.
+    var onTranslateWindowsWithPolicy: (([WindowTarget], Bool) -> Void)?
     /// A recording All-In-One set up was cancelled, leaving a camera preview to put away.
     var recordingSetupCancelled: (() -> Void)?
     /// Whether an upload destination is set up, for All-In-One's Upload.
@@ -287,13 +291,21 @@ final class CaptureCoordinator {
         let options = OverlayController.SessionOptions(
             allInOne: .init(
                 offersUpload: canUpload?() ?? false, showsCopy: !effective.copies,
-                windowSnapshots: .init(shadow: effective.windowShadow, showsCursor: effective.showsPointer)
+                windowSnapshots: .init(shadow: effective.windowShadow, showsCursor: effective.showsPointer),
+                selfTimerDelay: effective.selfTimerDelay
             ),
             overrides: sessionOverrides(for: captureOptions)
         )
         let start = area ?? rememberedAllInOneArea(for: captureOptions)
         runWithTemporaryDesktopCover(hidesDesktopIcons: effective.hidesDesktopIcons, followUp: context.followUp) { [weak self] desktopHide in
             guard let self, !overlay.isActive else { desktopHide?.release(); return }
+            overlay.onAnnotate = { [weak self] request in
+                desktopHide?.release()
+                self?.annotateInPlace(
+                    request, appName: context.app, windowTitle: context.title,
+                    copiesToClipboard: copiesToClipboard, options: captureOptions, remembersAllInOneArea: true
+                )
+            }
             configureCaptureOverlay()
             overlay.onWillMeasure = { [weak self] in
                 guard let self else { return }
@@ -383,6 +395,7 @@ final class CaptureCoordinator {
         let windowTitle: String?
         let copiesToClipboard: Bool
         let options: ResolvedCaptureOptions?
+        let remembersAllInOneArea: Bool
 
         func capturedFrame(from result: InPlaceAnnotationView.Result) -> CapturedFrame {
             CapturedFrame(image: result.capture, hdrImage: nil, displayID: display.id, frame: CGRect(
@@ -402,7 +415,7 @@ final class CaptureCoordinator {
 
     private func annotateInPlace(
         _ request: OverlayController.AnnotationRequest, appName: String?, windowTitle: String?,
-        copiesToClipboard: Bool, options: ResolvedCaptureOptions? = nil
+        copiesToClipboard: Bool, options: ResolvedCaptureOptions? = nil, remembersAllInOneArea: Bool = false
     ) {
         let display = request.display
         let host = request.host
@@ -414,7 +427,7 @@ final class CaptureCoordinator {
         let scale = CGFloat(request.frame.image.width) / max(display.frame.width, 1)
         let context = InPlaceContext(
             display: display, appName: appName, windowTitle: windowTitle,
-            copiesToClipboard: copiesToClipboard, options: options
+            copiesToClipboard: copiesToClipboard, options: options, remembersAllInOneArea: remembersAllInOneArea
         )
         let actions = makeInPlaceActions(context: context)
         let view = InPlaceAnnotationView(frame: request.frame.image, scale: scale, size: host.bounds.size, selection: area, actions: actions)
@@ -451,6 +464,7 @@ final class CaptureCoordinator {
         // The overlay goes first, so the screen comes back at once; the result renders after.
         let captured = context.capturedFrame(from: result)
         noteLastArea(captured.frame)
+        if context.remembersAllInOneArea { remember(captured.frame, on: context.display) }
         overlay.finishAnnotation()
         Task {
             switch mode {
@@ -603,7 +617,7 @@ final class CaptureCoordinator {
         VoiceOver.announce(String(localized: "Self-Timer cancelled."))
     }
 
-    private func countDown(
+    func countDown(
         to target: SelfTimerTarget, seconds: Int, copiesToClipboard: Bool, cancelKeys: String? = nil, followUp: CaptureFollowUp
     ) {
         let keys = cancelKeys ?? selfTimerKeys?()

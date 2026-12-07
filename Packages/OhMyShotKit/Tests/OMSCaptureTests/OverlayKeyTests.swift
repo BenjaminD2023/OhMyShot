@@ -207,8 +207,9 @@ struct OverlayKeyTests {
         #expect(Set(letters).count == letters.count)
         #expect(Set(letters).isDisjoint(with: ["l", "c"]))
         #expect(AllInOneBar.Choice(key: "m") == .measure && AllInOneBar.Choice.measure.purpose == nil)
+        #expect(AllInOneBar.Choice(key: "i") == .color && AllInOneBar.Choice.color.purpose == nil)
         #expect(AllInOneSetupView.choice(for: "m") == nil)
-        #expect(["o", "s", "r"].map(AllInOneSetupView.choice(for:)) == [.text, .scroll, .record])
+        #expect(["e", "d", "o", "t", "c", "s", "r"].map(AllInOneSetupView.choice(for:)) == [.markUp, .selfTimer(nil), .text, .translate, .color, .scroll, .record])
     }
 
     /// Once All-In-One turns into Measure, the keys are Measure's: T sets the tolerance and Tab the unit, while M and

@@ -11,7 +11,7 @@ let swiftSettings: [SwiftSetting] = [
 let package = Package(
     name: "OhMyShotKit",
     defaultLocalization: "en",
-    platforms: [.macOS(.v26)],
+    platforms: [.macOS(.v15)],
     products: [
         .library(name: "OMSCore", targets: ["OMSCore"]),
         .library(name: "OMSDesign", targets: ["OMSDesign"]),

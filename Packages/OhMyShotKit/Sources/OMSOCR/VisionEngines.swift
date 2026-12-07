@@ -56,12 +56,21 @@ public struct VisionTextEngine: OCREngine {
         let size = CGSize(width: image.width, height: image.height)
         let lines = observations.compactMap { observation -> OCRLine? in
             guard let candidate = observation.topCandidates(1).first else { return nil }
+            let direction: OCRLine.Direction?
+            let wrapsToNextLine: Bool?
+            if #available(macOS 26, *) {
+                direction = OCRLine.Direction(observation.textDirection)
+                wrapsToNextLine = observation.shouldWrapToNextLine
+            } else {
+                direction = nil
+                wrapsToNextLine = nil
+            }
             return OCRLine(
                 text: candidate.string,
                 box: observation.boundingBox.toImageCoordinates(size, origin: .upperLeft),
                 confidence: candidate.confidence,
-                direction: OCRLine.Direction(observation.textDirection),
-                wrapsToNextLine: observation.shouldWrapToNextLine
+                direction: direction,
+                wrapsToNextLine: wrapsToNextLine
             )
         }
         let ordered = ReadingOrder.sorted(lines)
@@ -86,10 +95,21 @@ public struct VisionDocumentEngine: OCREngine {
 
     /// The languages this request can recognize on this Mac.
     public static var supportedLanguages: [Locale.Language] {
-        RecognizeDocumentsRequest().supportedRecognitionLanguages
+        if #available(macOS 26, *) {
+            return RecognizeDocumentsRequest().supportedRecognitionLanguages
+        }
+        return VisionTextEngine.supportedLanguages
     }
 
     public func recognize(_ image: CGImage) async throws -> OCRResult {
+        guard #available(macOS 26, *) else {
+            let fallback = VisionTextEngine(
+                name: name,
+                configuration: .init(languages: languages, usesLanguageCorrection: usesLanguageCorrection ?? true),
+                timeout: timeout
+            )
+            return try await fallback.recognize(image)
+        }
         var request = RecognizeDocumentsRequest()
         if !languages.isEmpty {
             request.textRecognitionOptions.recognitionLanguages = languages
@@ -122,6 +142,7 @@ public struct VisionDocumentEngine: OCREngine {
     }
 }
 
+@available(macOS 26, *)
 extension OCRLine.Direction {
     init?(_ direction: RecognizedTextObservation.Direction?) {
         switch direction {

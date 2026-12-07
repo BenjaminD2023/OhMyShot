@@ -22,6 +22,9 @@ struct RecordingEditTests {
         #expect(!RecordingEdit(volume: 0.5).isNone)
         #expect(!RecordingEdit(quality: .low).isNone)
         #expect(!RecordingEdit(quality: .high).isNone)
+        #expect(!RecordingEdit(adjustments: MediaColorAdjustments(isColorEnabled: true, brightness: 75)).isNone)
+        #expect(!RecordingEdit(adjustments: MediaColorAdjustments(filter: .noir)).isNone)
+        #expect(RecordingEdit(adjustments: MediaColorAdjustments(isColorEnabled: false, brightness: 75)).isNone)
     }
 
     @Test func aVolumeBroughtBackToFullIsNoEdit() {

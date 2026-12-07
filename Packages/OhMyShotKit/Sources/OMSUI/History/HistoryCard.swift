@@ -61,8 +61,7 @@ struct HistoryCard: View {
             }
             // Dragged out as the file, as from a Quick Access card: copied wherever it lands, never moved out
             // of the history. A card in the selection takes the whole selection with it (the grid's drag container).
-            .draggable(containerItemID: item.id)
-            .dragConfiguration(DragConfiguration(operationsOutsideApp: .init(allowCopy: true, allowMove: false, allowDelete: false)))
+            .modifier(HistoryCardDraggableModifier(itemID: item.id, model: model))
             // Opens the capture in the annotation editor, a recording in the recording window, as in CleanShot;
             // Return and the hover button restore it to Quick Access.
             .onTapGesture(count: 2) {
@@ -237,7 +236,7 @@ struct HistoryCard: View {
                         .foregroundStyle(item.isFavorite ? Color.yellow : Color.primary)
                         .frame(width: 16, height: 16)
                 }
-                .buttonStyle(.glass)
+                .subtleGlassButtonStyle()
                 .help(favoriteTitle)
                 .accessibilityLabel(favoriteTitle)
             } else {
@@ -329,7 +328,7 @@ struct HistoryCard: View {
                 }
                 .font(.callout.weight(.semibold))
             }
-            .buttonStyle(.glassProminent)
+            .prominentGlassButtonStyle()
             .controlSize(.large)
             // Where it goes: the word alone reads as Undo, or as back from the Trash.
             .help(Text("Show as a Quick Access card again (Return)", bundle: .module))
@@ -359,7 +358,7 @@ struct HistoryCard: View {
                     .frame(width: 16, height: 16)
             }
         }
-        .buttonStyle(.glass)
+        .subtleGlassButtonStyle()
         .help(label)
         .accessibilityLabel(label)
     }
@@ -489,5 +488,23 @@ struct HistoryCard: View {
                 : Text(verbatim: deletion.action), deletion.symbol)
         }
         .keyboardShortcut(.delete)
+    }
+}
+
+private struct HistoryCardDraggableModifier: ViewModifier {
+    let itemID: UUID
+    let model: HistoryModel
+
+    func body(content: Content) -> some View {
+        if #available(macOS 26, *) {
+            content
+                .draggable(containerItemID: itemID)
+                .dragConfiguration(DragConfiguration(operationsOutsideApp: .init(allowCopy: true, allowMove: false, allowDelete: false)))
+        } else {
+            content.onDrag {
+                guard let url = model.filesToHandOver(from: itemID).first?.url else { return NSItemProvider() }
+                return NSItemProvider(object: url as NSURL)
+            }
+        }
     }
 }

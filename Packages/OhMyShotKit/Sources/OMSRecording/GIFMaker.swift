@@ -1,6 +1,7 @@
 import Accelerate
 import AVFoundation
 import CoreGraphics
+import CoreImage
 import CoreMedia
 import CoreVideo
 import Foundation
@@ -27,12 +28,18 @@ public enum GIFMaker {
         public var maxPixelSide: Int
         /// The part of the recording to make into a GIF; nil for all of it.
         public var timeRange: CMTimeRange?
+        /// Color adjustments and image filter applied to each frame before GIF quantization.
+        public var adjustments: MediaColorAdjustments
 
-        public init(framesPerSecond: Int = 15, scale: Double = 1, maxPixelSide: Int = 1920, timeRange: CMTimeRange? = nil) {
+        public init(
+            framesPerSecond: Int = 15, scale: Double = 1, maxPixelSide: Int = 1920, timeRange: CMTimeRange? = nil,
+            adjustments: MediaColorAdjustments = .identity
+        ) {
             self.framesPerSecond = framesPerSecond
             self.scale = scale
             self.maxPixelSide = maxPixelSide
             self.timeRange = timeRange
+            self.adjustments = adjustments
         }
     }
 
@@ -84,7 +91,10 @@ public enum GIFMaker {
 
         let writer = try GIFFileWriter(url: destination, width: size.width, height: size.height)
         let timeline = Timeline(framesPerSecond: options.framesPerSecond, length: range.duration.seconds)
-        let assembler = try Assembler(writer: writer, width: size.width, height: size.height, timeline: timeline, orientation: orientation)
+        let assembler = try Assembler(
+            writer: writer, width: size.width, height: size.height, timeline: timeline, orientation: orientation,
+            adjustments: options.adjustments
+        )
         do {
             // The newest frame read and its number: what shows from its time until the next one's.
             var shown: (pixels: CVPixelBuffer, number: Int)?
@@ -197,7 +207,9 @@ private final class Assembler {
     private let height: Int
     private let timeline: Timeline
     private let orientation: Orientation
+    private let adjustments: MediaColorAdjustments
     private let colorSpace = CGColorSpace(name: CGColorSpace.sRGB)!
+    private var filteredBuffer: CVPixelBuffer?
     /// The picture the GIF shows now, and the one being made, as BGRA pixels at the GIF's size; and room for
     /// the part of it a frame holds. Pages of their own, given back when the GIF is made: freed heap blocks
     /// this size stayed in the app's footprint.
@@ -215,12 +227,16 @@ private final class Assembler {
     /// The newest GIF frame, held until the next one says how long it shows.
     private var pending: (frame: GIFFileWriter.Frame, tick: Int)?
 
-    init(writer: GIFFileWriter, width: Int, height: Int, timeline: Timeline, orientation: Orientation) throws {
+    init(
+        writer: GIFFileWriter, width: Int, height: Int, timeline: Timeline, orientation: Orientation,
+        adjustments: MediaColorAdjustments = .identity
+    ) throws {
         self.writer = writer
         self.width = width
         self.height = height
         self.timeline = timeline
         self.orientation = orientation
+        self.adjustments = adjustments
         guard let previous = PageBuffer(byteCount: width * height * 4), let current = PageBuffer(byteCount: width * height * 4),
               let part = PageBuffer(byteCount: width * height * 4) else { throw GIFMaker.GIFError.encodingFailed }
         self.previous = previous
@@ -256,11 +272,12 @@ private final class Assembler {
     }
 
     private func scale(_ pixels: CVPixelBuffer) {
-        CVPixelBufferLockBaseAddress(pixels, .readOnly)
-        defer { CVPixelBufferUnlockBaseAddress(pixels, .readOnly) }
+        let activePixels = applyAdjustmentsIfNeeded(to: pixels)
+        CVPixelBufferLockBaseAddress(activePixels, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(activePixels, .readOnly) }
         var source = vImage_Buffer(
-            data: CVPixelBufferGetBaseAddress(pixels), height: vImagePixelCount(CVPixelBufferGetHeight(pixels)),
-            width: vImagePixelCount(CVPixelBufferGetWidth(pixels)), rowBytes: CVPixelBufferGetBytesPerRow(pixels)
+            data: CVPixelBufferGetBaseAddress(activePixels), height: vImagePixelCount(CVPixelBufferGetHeight(activePixels)),
+            width: vImagePixelCount(CVPixelBufferGetWidth(activePixels)), rowBytes: CVPixelBufferGetBytesPerRow(activePixels)
         )
         if orientation != .upright, let shown = orient(source) { source = shown }
         var target = vImage_Buffer(data: current.baseAddress, height: vImagePixelCount(height), width: vImagePixelCount(width), rowBytes: width * 4)
@@ -275,6 +292,31 @@ private final class Assembler {
             scaling = size > 0 ? PageBuffer(byteCount: size) : nil
         }
         vImageScale_ARGB8888(&source, &target, scaling?.baseAddress, flags)
+    }
+
+    private func applyAdjustmentsIfNeeded(to pixels: CVPixelBuffer) -> CVPixelBuffer {
+        guard !adjustments.isIdentity else { return pixels }
+        let srcWidth = CVPixelBufferGetWidth(pixels)
+        let srcHeight = CVPixelBufferGetHeight(pixels)
+        if let existing = filteredBuffer,
+           CVPixelBufferGetWidth(existing) == srcWidth,
+           CVPixelBufferGetHeight(existing) == srcHeight {
+            let input = CIImage(cvPixelBuffer: pixels)
+            let output = adjustments.apply(to: input)
+            MediaColorAdjustments.sharedContext.render(output, to: existing, bounds: input.extent, colorSpace: colorSpace)
+            return existing
+        }
+        var created: CVPixelBuffer?
+        CVPixelBufferCreate(
+            kCFAllocatorDefault, srcWidth, srcHeight, kCVPixelFormatType_32BGRA,
+            [kCVPixelBufferIOSurfacePropertiesKey as String: [:]] as CFDictionary, &created
+        )
+        guard let buffer = created else { return pixels }
+        filteredBuffer = buffer
+        let input = CIImage(cvPixelBuffer: pixels)
+        let output = adjustments.apply(to: input)
+        MediaColorAdjustments.sharedContext.render(output, to: buffer, bounds: input.extent, colorSpace: colorSpace)
+        return buffer
     }
 
     /// `source` as the movie shows it, mirrored and turned into rooms of its own; nil when there is no room for them.

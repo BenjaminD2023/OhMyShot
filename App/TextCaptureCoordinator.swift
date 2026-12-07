@@ -120,7 +120,7 @@ final class TextCaptureCoordinator {
         self.capturer = capturer
         self.overlay = overlay
         resultSetting = Task { [weak hud = selection.resultCard] in
-            for await shows in Observations({ settings.showTextResult }) where !shows {
+            for await shows in observeValues({ settings.showTextResult }) where !shows {
                 hud?.setPanelAction(nil, showsResult: false)
             }
         }
@@ -676,7 +676,7 @@ final class TextCaptureCoordinator {
         }
     }
 
-    private func translate(windows targets: [WindowTarget], inPanel: Bool, allowsCloud: Bool, requestID: UUID) async {
+    func translate(windows targets: [WindowTarget], inPanel: Bool = false, allowsCloud: Bool = false, requestID: UUID? = nil) async {
         guard let area = targets.combinedFrame else { return }
         await runReading(continuing: requestID) { [self] in
             do {

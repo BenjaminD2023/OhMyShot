@@ -426,12 +426,21 @@ public struct VisionPipeline: OCREngine {
                     text = Spacing.restored(kept, ink: ink, em: em) { glyphs($0)?.maxX }
                 }
             }
+            let direction: OCRLine.Direction?
+            let wrapsToNextLine: Bool?
+            if #available(macOS 26, *) {
+                direction = OCRLine.Direction(observation.textDirection)
+                wrapsToNextLine = observation.shouldWrapToNextLine
+            } else {
+                direction = nil
+                wrapsToNextLine = nil
+            }
             return OCRLine(
                 text: text,
                 box: box,
                 confidence: candidate.confidence,
-                direction: OCRLine.Direction(observation.textDirection),
-                wrapsToNextLine: observation.shouldWrapToNextLine,
+                direction: direction,
+                wrapsToNextLine: wrapsToNextLine,
                 corners: corners
             )
         }

@@ -76,6 +76,9 @@ public struct HistoryItem: Codable, Identifiable, Equatable, Sendable {
     /// the capture is restored from Capture History. Nil for windows, whole displays, recordings, pictures brought in,
     /// and captures from before it was kept.
     public let area: RememberedArea?
+    /// Original file path on disk when the capture was opened or imported from an external file; nil for captures
+    /// created directly by OhMyShot or records saved before this field existed.
+    public let sourcePath: String?
 
     /// Whether the capture is in Favorites.
     public var isFavorite: Bool { favorite == true }
@@ -95,7 +98,8 @@ public struct HistoryItem: Codable, Identifiable, Equatable, Sendable {
         favorite: Bool? = nil,
         output: ScreenshotOutput? = nil,
         clipboardFormat: ClipboardFormat? = nil,
-        area: RememberedArea? = nil
+        area: RememberedArea? = nil,
+        sourcePath: String? = nil
     ) {
         self.id = id
         self.kind = kind
@@ -112,6 +116,7 @@ public struct HistoryItem: Codable, Identifiable, Equatable, Sendable {
         self.output = output
         self.clipboardFormat = clipboardFormat
         self.area = area
+        self.sourcePath = sourcePath
     }
 
     /// The record added to Favorites, or taken out of them.
@@ -119,7 +124,7 @@ public struct HistoryItem: Codable, Identifiable, Equatable, Sendable {
         HistoryItem(
             id: id, kind: kind, createdAt: createdAt, pixelWidth: pixelWidth, pixelHeight: pixelHeight, appName: appName, fileName: fileName,
             duration: duration, pixelsPerPoint: pixelsPerPoint, windowTitle: windowTitle, isTemplateNamed: isTemplateNamed,
-            favorite: favorite ? true : nil, output: output, clipboardFormat: clipboardFormat, area: area
+            favorite: favorite ? true : nil, output: output, clipboardFormat: clipboardFormat, area: area, sourcePath: sourcePath
         )
     }
 
@@ -128,7 +133,7 @@ public struct HistoryItem: Codable, Identifiable, Equatable, Sendable {
         HistoryItem(
             id: id, kind: kind, createdAt: createdAt, pixelWidth: pixelWidth, pixelHeight: pixelHeight, appName: appName, fileName: fileName,
             duration: duration, pixelsPerPoint: pixelsPerPoint, windowTitle: windowTitle, isTemplateNamed: isTemplateNamed,
-            favorite: favorite, output: output, clipboardFormat: clipboardFormat, area: area
+            favorite: favorite, output: output, clipboardFormat: clipboardFormat, area: area, sourcePath: sourcePath
         )
     }
 }
@@ -342,7 +347,8 @@ public final class HistoryStore: Sendable {
             favorite: current.map(\.favorite) ?? item.favorite,
             output: current?.output ?? item.output,
             clipboardFormat: current?.clipboardFormat ?? item.clipboardFormat,
-            area: item.area
+            area: item.area,
+            sourcePath: item.sourcePath
         )
         if updated != item { try writeRecord(updated) }
         return updated
@@ -446,7 +452,8 @@ public final class HistoryStore: Sendable {
         }
         return try add(
             name: source.deletingPathExtension().lastPathComponent, fileExtension: source.pathExtension.lowercased(), kind: kind,
-            pixelWidth: size.width, pixelHeight: size.height, appName: nil, duration: duration, date: date
+            pixelWidth: size.width, pixelHeight: size.height, appName: nil, duration: duration,
+            sourcePath: source.path(percentEncoded: false), date: date
         ) { try FileManager.default.copyItem(at: source, to: $0) }
     }
 
@@ -502,7 +509,7 @@ public final class HistoryStore: Sendable {
     private func add(
         name: String, fileExtension: String, kind: HistoryItem.Kind, pixelWidth: Int, pixelHeight: Int, appName: String?,
         duration: TimeInterval?, pixelsPerPoint: Double? = nil, windowTitle: String? = nil, isTemplateNamed: Bool? = nil,
-        area: RememberedArea? = nil, date: Date, writeFile: (URL) throws -> Void, undoWrite: (URL) throws -> Void = { try FileManager.default.removeItem(at: $0) }
+        area: RememberedArea? = nil, sourcePath: String? = nil, date: Date, writeFile: (URL) throws -> Void, undoWrite: (URL) throws -> Void = { try FileManager.default.removeItem(at: $0) }
     ) throws -> HistoryItem {
         beginWrite()
         defer { endWrite() }
@@ -526,7 +533,7 @@ public final class HistoryStore: Sendable {
             let item = HistoryItem(
                 kind: kind, createdAt: date, pixelWidth: pixelWidth, pixelHeight: pixelHeight, appName: appName, fileName: fileName,
                 duration: duration, pixelsPerPoint: pixelsPerPoint, windowTitle: windowTitle, isTemplateNamed: isTemplateNamed,
-                area: area
+                area: area, sourcePath: sourcePath
             )
             do {
                 try writeFile(url)

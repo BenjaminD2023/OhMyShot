@@ -32,6 +32,9 @@ nonisolated public struct AnnotationDocument: Codable, Sendable, Equatable {
     public var transform: CaptureTransform?
     /// Text tiled faintly across the canvas, over every mark; nil for none. Left out of the file while nil.
     public var watermark: Watermark?
+    /// Non-destructive color adjustments and image filter applied to the capture; nil when neutral. Left out of the
+    /// file while nil, so documents without color edits keep earlier project versions.
+    public var adjustments: MediaColorAdjustments?
 
     public init(pixelSize: CGSize, scale: CGFloat, items: [Annotation] = [], backdrop: Backdrop? = nil) {
         self.pixelSize = pixelSize
@@ -44,8 +47,11 @@ nonisolated public struct AnnotationDocument: Codable, Sendable, Equatable {
     /// The picture the marks lie on: the capture, turned and resized if it was, in its own pixels.
     public var imageBounds: CGRect { CGRect(origin: .zero, size: pictureSize) }
 
-    /// Nothing drawn, cropped, turned, or set behind the capture: it is what was taken.
-    public var isEmpty: Bool { items.isEmpty && canvas == imageBounds && backdrop == nil && transform == nil && watermark == nil }
+    /// Nothing drawn, cropped, turned, adjusted, or set behind the capture: it is what was taken.
+    public var isEmpty: Bool {
+        items.isEmpty && canvas == imageBounds && backdrop == nil && transform == nil && watermark == nil
+            && (adjustments?.isIdentity ?? true)
+    }
 
     public func index(of id: Annotation.ID) -> Int? {
         items.firstIndex { $0.id == id }

@@ -1,6 +1,7 @@
 import CoreImage
 import Foundation
 import ImageIO
+import OMSCore
 import Testing
 import UniformTypeIdentifiers
 @testable import OMSStudio
@@ -20,6 +21,7 @@ struct StudioStyleTests {
         #expect(project.camera.layout == .pictureInPicture && project.camera.isShown)
         #expect(project.camera.side == .right)
         #expect(project.camera.shape == .roundedSquare && project.camera.size == 260 && project.camera.corner == .topRight && !project.camera.mirrored)
+        #expect(project.colorAdjustments == .identity)
     }
 
     @Test func aHiddenCameraStaysHiddenAsScreenOnly() throws {
@@ -53,9 +55,11 @@ struct StudioStyleTests {
         project.cursor.showsClicks = false
         project.camera.layout = .sideBySide
         project.camera.side = .left
+        project.colorAdjustments = MediaColorAdjustments(isColorEnabled: true, brightness: 65, contrast: 55, filter: .warm, filterStrength: 80)
         let data = try JSONEncoder().encode(project)
         let again = try JSONDecoder().decode(StudioProject.self, from: data)
         #expect(again == project)
+        #expect(again.colorAdjustments.brightness == 65 && again.colorAdjustments.filter == .warm)
         #expect(again.cursor.style == .highlight && again.cursor.clickEffect == .ripple && again.cursor.clickColor == .purple)
         #expect(!again.cursor.showsClicks && again.camera.layout == .sideBySide && again.camera.side == .left)
         // And a different value of each, so a field missing from what is saved can't pass by being the default.

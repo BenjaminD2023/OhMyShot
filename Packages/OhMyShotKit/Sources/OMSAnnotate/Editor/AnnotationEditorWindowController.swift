@@ -90,6 +90,7 @@ public final class AnnotationEditorWindowController: NSWindowController, NSWindo
     /// Background render task keeping `DragOutHandle`'s preview thumbnail in sync with edits.
     private(set) var thumbnailTask: Task<Void, Never>?
     private var thumbnailRevision: UInt64?
+    let colorAdjustments: ColorAdjustmentsModel
 
     /// - Parameters:
     ///   - image: the capture as it was taken.
@@ -102,6 +103,7 @@ public final class AnnotationEditorWindowController: NSWindowController, NSWindo
         session = AnnotationSession(image: image, scale: scale, document: document, isKept: fileURL != nil)
         content = EditorContentView(session: session)
         model = EditorModel()
+        colorAdjustments = ColorAdjustmentsModel(session: session)
         self.actions = actions
         self.fileURL = fileURL
         let size = Self.preferredSize(for: session.document.pictureSize, scale: session.document.scale)
@@ -121,8 +123,9 @@ public final class AnnotationEditorWindowController: NSWindowController, NSWindo
         model.thumbnail = session.document.isEmpty ? session.picture : nil
         model.locksCanvas = session.locksCanvas
         model.canRevertToOriginal = session.canRevertToOriginal
+        model.hasColorAdjustments = !(session.document.adjustments?.isIdentity ?? true)
         model.hasSelection = !session.selection.isEmpty
-        let hosting = NSHostingController(rootView: EditorView(model: model, content: content))
+        let hosting = NSHostingController(rootView: EditorView(model: model, content: content, colorAdjustments: colorAdjustments))
         hosting.sceneBridgingOptions = [.toolbars]
         hosting.sizingOptions = []
         window.contentViewController = hosting
@@ -147,6 +150,8 @@ public final class AnnotationEditorWindowController: NSWindowController, NSWindo
             if event == .document {
                 updateWindowSubtitle()
                 model.canRevertToOriginal = session.canRevertToOriginal
+                model.hasColorAdjustments = !(session.document.adjustments?.isIdentity ?? true)
+                colorAdjustments.refresh()
             }
             if event == .selection || event == .document {
                 model.hasSelection = !session.selection.isEmpty
@@ -472,6 +477,9 @@ public final class AnnotationEditorWindowController: NSWindowController, NSWindo
 
     public func windowWillClose(_ notification: Notification) {
         didClose = true
+        model.showsAdjustmentsPopover = false
+        colorAdjustments.finish()
+        colorAdjustments.cancelTasks()
         thumbnailTask?.cancel()
         thumbnailTask = nil
         content.releaseColorPanel()
@@ -915,6 +923,10 @@ public final class AnnotationEditorWindowController: NSWindowController, NSWindo
         share()
     }
 
+    @objc public func showColorAdjustments(_ sender: Any?) {
+        model.showsAdjustmentsPopover.toggle()
+    }
+
     /// Forward menu actions to the canvas even when focus sits on the window or a toolbar/capsule button,
     /// while leaving inline text editors free to handle their own standard Edit commands.
     public override func supplementalTarget(forAction action: Selector, sender: Any?) -> Any? {
@@ -949,6 +961,10 @@ final class EditorModel {
     var locksCanvas = false
     /// Whether the document has edits that can be reverted back to the original capture.
     var canRevertToOriginal = false
+    /// Whether the document has active color adjustments or an image filter.
+    var hasColorAdjustments = false
+    /// Whether the Color Adjustments & Image Filters popover is shown.
+    var showsAdjustmentsPopover = false
     /// Whether any marks are selected, for the Arrange menu items.
     var hasSelection = false
     /// What Save Options offers for uploading.
@@ -990,6 +1006,7 @@ final class EditorModel {
 struct EditorView: View {
     @Bindable var model: EditorModel
     let content: EditorContentView
+    let colorAdjustments: ColorAdjustmentsModel
 
     static var copyActionTitle: String { String(localized: "Copy & Close", bundle: .module) }
     static var copyActionHelp: String {
@@ -1024,8 +1041,26 @@ struct EditorView: View {
             .help(Text("Redo (⇧⌘Z)", bundle: .module))
         }
         ToolbarItem(placement: .primaryAction) {
+            Button {
+                model.showsAdjustmentsPopover.toggle()
+            } label: {
+                Label {
+                    Text("Adjust", bundle: .module)
+                } icon: {
+                    Image(systemName: "slider.horizontal.3")
+                        .foregroundStyle(model.hasColorAdjustments ? Color.accentColor : Color.primary)
+                }
+            }
+            .help(Text("Color adjustments and image filters", bundle: .module))
+            .accessibilityValue(model.hasColorAdjustments ? Text("Adjusted", bundle: .module) : Text("Default", bundle: .module))
+            .popover(isPresented: $model.showsAdjustmentsPopover, arrowEdge: .bottom) {
+                ColorAdjustmentsPopoverView(model: colorAdjustments)
+            }
+        }
+        ToolbarItem(placement: .primaryAction) {
             Menu {
                 Button { canvas.showImageSize(nil) } label: { Text("Image Size… (⌥⌘I)", bundle: .module) }
+                Button { model.showsAdjustmentsPopover = true } label: { Text("Color & Filters…", bundle: .module) }
                 Button { model.controller?.showWatermark() } label: { Text("Watermark…", bundle: .module) }
                 Divider()
                 Button { canvas.rotateLeft(nil) } label: { Text("Rotate Left (⌘L)", bundle: .module) }
@@ -1178,7 +1213,9 @@ struct EditorView: View {
             .menuIndicator(.hidden)
             .help(Text("More Actions", bundle: .module))
         }
-        ToolbarSpacer(.fixed, placement: .primaryAction)
+        if #available(macOS 26, *) {
+            ToolbarSpacer(.fixed, placement: .primaryAction)
+        }
         ToolbarItem(placement: .primaryAction) {
             Button {
                 model.controller?.copy(thenClose: true)
@@ -1190,7 +1227,7 @@ struct EditorView: View {
                 }
                 .labelStyle(.titleAndIcon)
             }
-            .buttonStyle(.glassProminent)
+            .prominentGlassButtonStyle()
             .help(Text(verbatim: Self.copyActionHelp))
         }
     }

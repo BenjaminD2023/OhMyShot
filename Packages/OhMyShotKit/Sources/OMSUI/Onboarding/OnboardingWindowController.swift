@@ -526,7 +526,7 @@ private struct OnboardingView: View {
             Button(action: primaryAction) {
                 Text(primaryTitle, bundle: .module).padding(.horizontal, 8)
             }
-            .buttonStyle(.glassProminent)
+            .prominentGlassButtonStyle()
             .controlSize(.large)
             .keyboardShortcut(.defaultAction)
             .disabled(model.isRequesting)

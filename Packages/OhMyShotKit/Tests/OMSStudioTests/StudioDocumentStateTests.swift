@@ -197,12 +197,23 @@ struct StudioDocumentStateTests {
             telemetry: StudioTelemetry(width: 160, height: 100, pixelsPerPoint: 2), project: project,
             duration: 4, recordingSize: CGSize(width: 320, height: 200), background: nil
         )
-        let configuration = AVVideoComposition.Configuration(
-            customVideoCompositorClass: StudioCompositor.self, frameDuration: CMTime(value: 1, timescale: 60),
-            instructions: [], renderSize: renderer.layout.canvas
-        )
+        let videoComposition: AVVideoComposition
+        if #available(macOS 26, *) {
+            let configuration = AVVideoComposition.Configuration(
+                customVideoCompositorClass: StudioCompositor.self, frameDuration: CMTime(value: 1, timescale: 60),
+                instructions: [], renderSize: renderer.layout.canvas
+            )
+            videoComposition = AVVideoComposition(configuration: configuration)
+        } else {
+            let mutable = AVMutableVideoComposition()
+            mutable.customVideoCompositorClass = StudioCompositor.self
+            mutable.frameDuration = CMTime(value: 1, timescale: 60)
+            mutable.instructions = []
+            mutable.renderSize = renderer.layout.canvas
+            videoComposition = mutable
+        }
         return StudioComposition(
-            asset: AVMutableComposition(), videoComposition: AVVideoComposition(configuration: configuration),
+            asset: AVMutableComposition(), videoComposition: videoComposition,
             renderer: renderer, duration: 4, colors: .init(of: nil)
         )
     }

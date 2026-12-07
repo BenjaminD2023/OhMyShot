@@ -679,7 +679,7 @@ public final class QuickAccessController {
         // The panel is in the hand: it is laid out again where it is put down.
         guard moveStart == nil else { return }
         let screens = NSScreen.screens
-        guard let screen = screens.first(where: { $0.cgDirectDisplayID == displayID }) ?? NSScreen.main else { return }
+        guard let screen = screens.first(where: { $0.displayID == displayID }) ?? NSScreen.main else { return }
         let visible = screen.visibleFrame
         let preferences = actions.preferences()
         let margin = CardStackView.margin
@@ -723,7 +723,7 @@ public final class QuickAccessController {
         stack.select(selectedID)
         stack.updatePointerHover()
         // The display actually used, so a stack moved off a removed display stays where it now is.
-        self.displayID = screen.cgDirectDisplayID ?? displayID
+        self.displayID = screen.displayID ?? displayID
         updateFirstCaptureHint()
     }
 
@@ -769,7 +769,7 @@ public final class QuickAccessController {
             let middle = CGPoint(x: cards.midX, y: cards.midY)
             let screen = NSScreen.screens.first { $0.frame.contains(middle) }
                 ?? NSScreen.screens.min { Self.distance(from: middle, to: $0.frame) < Self.distance(from: middle, to: $1.frame) }
-            guard let screen, let id = screen.cgDirectDisplayID else { return }
+            guard let screen, let id = screen.displayID else { return }
             let placement = QuickAccessPlacement.placement(ofCards: cards, in: screen.visibleFrame)
             displayID = id
             actions.placeCards(placement.corner, placement.offset)
@@ -814,7 +814,7 @@ public final class QuickAccessController {
     /// The display the pointer is on.
     private static func pointerDisplayID() -> CGDirectDisplayID? {
         let pointer = NSEvent.mouseLocation
-        return NSScreen.screens.first { NSMouseInRect(pointer, $0.frame, false) }?.cgDirectDisplayID
+        return NSScreen.screens.first { NSMouseInRect(pointer, $0.frame, false) }?.displayID
     }
 
     private func makeStack() -> CardStackView {

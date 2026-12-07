@@ -1,10 +1,12 @@
 import AppKit
 import AVFoundation
 import AVKit
+import CoreImage
 import OMSDesign
 import Observation
 import OMSCore
 import SwiftUI
+import Synchronization
 import UniformTypeIdentifiers
 
 /// One-off GIF export overrides chosen from the recording window's Make GIF popover.
@@ -31,25 +33,28 @@ public struct RecordingEdit: Equatable, Sendable {
     public var volume: Double
     /// How closely the picture is encoded when it is encoded again.
     public var quality: RecordingQuality
+    /// Non-destructive color adjustments and image filters to bake into the kept movie or GIF.
+    public var adjustments: MediaColorAdjustments
     /// One-off GIF export overrides chosen from the recording window's Make GIF popover.
     public var gifOptions: GIFExportOptions?
 
     public init(
         timeRange: CMTimeRange? = nil, keepsAudio: Bool = true, scale: Double = 1, volume: Double = 1,
-        quality: RecordingQuality = .medium, gifOptions: GIFExportOptions? = nil
+        quality: RecordingQuality = .medium, adjustments: MediaColorAdjustments = .identity, gifOptions: GIFExportOptions? = nil
     ) {
         self.timeRange = timeRange
         self.keepsAudio = keepsAudio
         self.scale = scale
         self.volume = volume
         self.quality = quality
+        self.adjustments = adjustments
         self.gifOptions = gifOptions
     }
 
-    /// Whether the recording is left as it was made: nothing trimmed, silenced, quieted, made smaller, or
-    /// given another quality.
+    /// Whether the recording is left as it was made: nothing trimmed, silenced, quieted, made smaller,
+    /// given another quality, or color-adjusted.
     public var isNone: Bool {
-        timeRange == nil && keepsAudio && scale >= 1 && RecordingVolume.isFull(volume) && quality == .medium
+        timeRange == nil && keepsAudio && scale >= 1 && RecordingVolume.isFull(volume) && quality == .medium && adjustments.isIdentity
     }
 }
 
@@ -60,7 +65,7 @@ public struct RecordingEdit: Equatable, Sendable {
 /// Edits are kept in the recording itself when it leaves the window (copied, saved) and when the window
 /// closes, as the annotation editor keeps marks; the recording as it was made stays beside it, and Revert to
 /// Original in Save's menu brings it back.
-public final class RecordingWindowController: NSWindowController, NSWindowDelegate {
+public final class RecordingWindowController: NSWindowController, NSWindowDelegate, NSMenuItemValidation {
     public struct Actions {
         /// Makes the recording with `edit` and keeps it in place of the recording, the recording as it was made
         /// kept beside it; returns the file that now holds it. Reports progress (0…1) when available.
@@ -141,6 +146,24 @@ public final class RecordingWindowController: NSWindowController, NSWindowDelega
     private var contentRevision = 0
     /// The audio tracks of the movie being played, which the volume is previewed on.
     private var audioTracks: [AVAssetTrack] = []
+    private let sourcePath: String?
+    private let appName: String?
+    private nonisolated final class LiveAdjustmentsBox: Sendable {
+        private let state = Mutex<MediaColorAdjustments>(.identity)
+        var current: MediaColorAdjustments {
+            get { state.withLock { $0 } }
+            set { state.withLock { $0 = newValue } }
+        }
+    }
+
+    private var inspectorLoadTask: Task<Void, Never>?
+    private var filterThumbnailsTask: Task<Void, Never>?
+    private var previewCompositionTask: Task<Void, Never>?
+    private var hasAttachedColorComposition = false
+    private let liveAdjustments = LiveAdjustmentsBox()
+    private var playbackTimeObserver: Any?
+    private var playbackRateObservation: NSKeyValueObservation?
+    static let inspectorWidth: CGFloat = 290
 
     /// - Parameters:
     ///   - fileURL: the recording's file in the history: a movie, or a GIF.
@@ -148,11 +171,15 @@ public final class RecordingWindowController: NSWindowController, NSWindowDelega
     ///     screen; nil for a Retina display's.
     ///   - hasOriginal: whether it was edited before, so Revert to Original has something to bring back.
     ///   - defaultGIFFrameRate: initial frame rate preselected in the Make GIF popover (defaults to 15 fps).
+    ///   - sourcePath: original file path on disk when opened from an external file.
+    ///   - appName: frontmost app recorded when created by OhMyShot.
     public init(
         fileURL: URL, title: String, pixelWidth: Int, pixelHeight: Int, pixelsPerPoint: Double?, hasOriginal: Bool,
-        defaultGIFFrameRate: Int = 15, actions: Actions
+        defaultGIFFrameRate: Int = 15, sourcePath: String? = nil, appName: String? = nil, actions: Actions
     ) {
         self.fileURL = fileURL
+        self.sourcePath = sourcePath
+        self.appName = appName
         self.actions = actions
         let isGIF = CaptureMedia(recordingAt: fileURL) == .gif
         // A GIF is made as large as things were on screen already.
@@ -179,6 +206,7 @@ public final class RecordingWindowController: NSWindowController, NSWindowDelega
         model.defaultGIFFrameRate = clampedFPS
         model.gifFrameRate = clampedFPS
         model.canRevert = hasOriginal
+        model.playback.displaySizeText = model.dimensions(1)
 
         let content: NSView
         if isGIF {
@@ -313,6 +341,13 @@ public final class RecordingWindowController: NSWindowController, NSWindowDelega
         guard !didClose else { return }
         didClose = true
         model.showsGIFPopover = false
+        stopPlaybackObservation()
+        inspectorLoadTask?.cancel()
+        inspectorLoadTask = nil
+        filterThumbnailsTask?.cancel()
+        filterThumbnailsTask = nil
+        previewCompositionTask?.cancel()
+        previewCompositionTask = nil
         playerView.player?.pause()
         playerView.player?.replaceCurrentItem(with: nil)
         playerView.player = nil
@@ -321,6 +356,202 @@ public final class RecordingWindowController: NSWindowController, NSWindowDelega
         windowLease = nil
         onClose?()
         completeClose(true)
+    }
+
+    // MARK: Movie Inspector
+
+    public func toggleInspector() {
+        toggleInspectorTab(.info)
+    }
+
+    public func toggleColorAdjustments() {
+        guard !model.isGIF else { return }
+        toggleInspectorTab(.adjust)
+    }
+
+    func toggleInspectorTab(_ tab: RecordingWindowModel.InspectorTab) {
+        if model.showsInspector, model.inspectorTab == tab {
+            setInspectorVisible(false)
+            return
+        }
+        model.inspectorTab = tab
+        if !model.showsInspector {
+            setInspectorVisible(true)
+        } else {
+            activateCurrentInspectorTab()
+        }
+    }
+
+    func selectInspectorTab(_ tab: RecordingWindowModel.InspectorTab) {
+        guard model.inspectorTab != tab else { return }
+        model.inspectorTab = tab
+        if model.showsInspector {
+            activateCurrentInspectorTab()
+        }
+    }
+
+    public func setInspectorVisible(_ visible: Bool) {
+        guard model.showsInspector != visible else { return }
+        model.showsInspector = visible
+        updateWindowWidthForInspector(visible: visible)
+        if visible {
+            activateCurrentInspectorTab()
+            announce(String(localized: "Movie Inspector shown", bundle: .module))
+        } else {
+            stopPlaybackObservation()
+            announce(String(localized: "Movie Inspector hidden", bundle: .module))
+        }
+    }
+
+    private func activateCurrentInspectorTab() {
+        if model.isGIF || model.inspectorTab == .info {
+            if model.inspectorInfo == nil { loadInspectorInfo() }
+            if !model.isGIF { startPlaybackObservation() }
+        } else {
+            stopPlaybackObservation()
+            loadFilterThumbnailsIfNeeded()
+        }
+    }
+
+    private func loadFilterThumbnailsIfNeeded() {
+        guard !model.isGIF, model.filterThumbnails.isEmpty, filterThumbnailsTask == nil else { return }
+        let url = fileURL
+        filterThumbnailsTask = Task { [weak self] in
+            let thumbnails = await Task.detached(priority: .userInitiated) { () -> [MediaImageFilter: CGImage] in
+                let asset = AVURLAsset(url: url)
+                let generator = AVAssetImageGenerator(asset: asset)
+                generator.appliesPreferredTrackTransform = true
+                generator.maximumSize = CGSize(width: 180, height: 180)
+                guard let frame = try? await generator.image(at: .zero).image else { return [:] }
+                return MediaColorAdjustments.filterThumbnails(from: frame, maxSide: 120)
+            }.value
+            guard let self, !Task.isCancelled, self.fileURL == url else { return }
+            self.model.filterThumbnails = thumbnails
+            self.filterThumbnailsTask = nil
+        }
+    }
+
+    func setAdjustments(_ adjustments: MediaColorAdjustments) {
+        guard !model.isGIF else { return }
+        model.adjustments = adjustments
+        liveAdjustments.current = adjustments
+        applyLiveVideoAdjustments()
+    }
+
+    private func applyLiveVideoAdjustments() {
+        guard !model.isGIF, let player = playerView.player, let item = player.currentItem else { return }
+        if model.adjustments.isIdentity {
+            previewCompositionTask?.cancel()
+            previewCompositionTask = nil
+            hasAttachedColorComposition = false
+            item.videoComposition = nil
+            return
+        }
+        if hasAttachedColorComposition {
+            if abs(player.rate) < 0.001 {
+                player.seek(to: player.currentTime(), toleranceBefore: .zero, toleranceAfter: .zero)
+            }
+            return
+        }
+        guard previewCompositionTask == nil else { return }
+        let asset = item.asset
+        let adjustmentsBox = liveAdjustments
+        previewCompositionTask = Task { [weak self, weak item] in
+            let composition = try? await AVVideoComposition.videoComposition(with: asset) { request in
+                let output = adjustmentsBox.current.apply(to: request.sourceImage)
+                request.finish(with: output, context: MediaColorAdjustments.sharedContext)
+            }
+            guard let self, !Task.isCancelled, let item, self.playerView.player?.currentItem === item else { return }
+            self.previewCompositionTask = nil
+            guard !self.model.adjustments.isIdentity, let composition else { return }
+            item.videoComposition = composition
+            self.hasAttachedColorComposition = true
+            if let player = self.playerView.player, abs(player.rate) < 0.001 {
+                _ = await player.seek(to: player.currentTime(), toleranceBefore: .zero, toleranceAfter: .zero)
+            }
+        }
+    }
+
+    private func updateWindowWidthForInspector(visible: Bool) {
+        guard let window else { return }
+        let baseMinWidth = Self.minimumWidth(isGIF: model.isGIF)
+        let delta = Self.inspectorWidth
+        let targetMinWidth = baseMinWidth + (visible ? delta : 0)
+        window.minSize = CGSize(width: targetMinWidth, height: 360)
+
+        var frame = window.frame
+        let screenFrame = (window.screen ?? NSScreen.main)?.visibleFrame
+        if visible {
+            let expanded = frame.width + delta
+            if let screenFrame {
+                frame.size.width = min(max(expanded, targetMinWidth), screenFrame.width)
+                if frame.maxX > screenFrame.maxX {
+                    frame.origin.x = max(screenFrame.minX, screenFrame.maxX - frame.size.width)
+                }
+            } else {
+                frame.size.width = max(expanded, targetMinWidth)
+            }
+        } else {
+            frame.size.width = max(frame.width - delta, baseMinWidth)
+        }
+        window.setFrame(frame, display: true, animate: false)
+    }
+
+    private func loadInspectorInfo() {
+        inspectorLoadTask?.cancel()
+        let url = fileURL
+        let sourcePath = sourcePath
+        let appName = appName
+        model.isLoadingInspector = true
+        inspectorLoadTask = Task { [weak self] in
+            let info = await VideoInspectorInfo.load(from: url, sourcePath: sourcePath, appName: appName)
+            guard let self, !Task.isCancelled, self.fileURL == url else { return }
+            self.model.inspectorInfo = info
+            self.model.isLoadingInspector = false
+            if info.duration > 0 {
+                self.model.playback.duration = info.duration
+            }
+        }
+    }
+
+    private func startPlaybackObservation() {
+        stopPlaybackObservation()
+        guard let player = playerView.player else { return }
+        refreshPlaybackSnapshot()
+        let interval = CMTime(seconds: 0.25, preferredTimescale: 600)
+        playbackTimeObserver = player.addPeriodicTimeObserver(forInterval: interval, queue: .main) { [weak self] _ in
+            Task { @MainActor in
+                self?.refreshPlaybackSnapshot()
+            }
+        }
+        playbackRateObservation = player.observe(\.rate, options: [.new]) { [weak self] _, _ in
+            Task { @MainActor in
+                self?.refreshPlaybackSnapshot()
+            }
+        }
+    }
+
+    private func stopPlaybackObservation() {
+        if let observer = playbackTimeObserver {
+            playerView.player?.removeTimeObserver(observer)
+            playbackTimeObserver = nil
+        }
+        playbackRateObservation?.invalidate()
+        playbackRateObservation = nil
+    }
+
+    private func refreshPlaybackSnapshot() {
+        guard let player = playerView.player else { return }
+        let currentSeconds = player.currentTime().seconds
+        let itemDuration = player.currentItem?.duration.seconds ?? 0
+        model.playback.currentTime = currentSeconds.isFinite ? max(currentSeconds, 0) : 0
+        if itemDuration.isFinite, itemDuration > 0 {
+            model.playback.duration = itemDuration
+        } else if let infoDuration = model.inspectorInfo?.duration, infoDuration > 0 {
+            model.playback.duration = infoDuration
+        }
+        model.playback.rate = player.rate
+        model.playback.displaySizeText = model.dimensions(model.scale)
     }
 
     // MARK: Edits
@@ -362,6 +593,7 @@ public final class RecordingWindowController: NSWindowController, NSWindowDelega
 
     func setScale(_ scale: Double) {
         model.scale = scale
+        model.playback.displaySizeText = model.dimensions(scale)
     }
 
     func setQuality(_ quality: RecordingQuality) {
@@ -440,6 +672,14 @@ public final class RecordingWindowController: NSWindowController, NSWindowDelega
         model.scale = 1
         model.volume = 1
         model.quality = .medium
+        model.adjustments = .identity
+        liveAdjustments.current = .identity
+        hasAttachedColorComposition = false
+        previewCompositionTask?.cancel()
+        previewCompositionTask = nil
+        filterThumbnailsTask?.cancel()
+        filterThumbnailsTask = nil
+        model.filterThumbnails = [:]
         model.isTrimmed = false
         playerView.player?.isMuted = false
         playerView.player?.replaceCurrentItem(with: AVPlayerItem(url: url))
@@ -451,9 +691,18 @@ public final class RecordingWindowController: NSWindowController, NSWindowDelega
                 let shown = CGRect(origin: .zero, size: loaded.0).applying(loaded.1)
                 self?.model.pixelWidth = Int(abs(shown.width).rounded())
                 self?.model.pixelHeight = Int(abs(shown.height).rounded())
+                if let self {
+                    self.model.playback.displaySizeText = self.model.dimensions(self.model.scale)
+                }
             }
         }
         loadAudio()
+        inspectorLoadTask?.cancel()
+        model.inspectorInfo = nil
+        if model.showsInspector {
+            activateCurrentInspectorTab()
+            if model.inspectorTab == .info { refreshPlaybackSnapshot() }
+        }
     }
 
     func contentChanged(to url: URL) {
@@ -581,7 +830,7 @@ public final class RecordingWindowController: NSWindowController, NSWindowDelega
         let alert = NSAlert()
         alert.alertStyle = .warning
         alert.messageText = String(localized: "Revert to the original recording?", bundle: .module)
-        alert.informativeText = String(localized: "Any trimming, sound, size, or quality edits will be lost.", bundle: .module)
+        alert.informativeText = String(localized: "Any trimming, sound, size, quality, or color edits will be lost.", bundle: .module)
         // Cancel first, so Return keeps the edits, as every other confirmation here puts the safe choice first.
         alert.addButton(withTitle: String(localized: "Cancel", bundle: .module))
         let revertButton = alert.addButton(withTitle: String(localized: "Revert to Original", bundle: .module))
@@ -637,6 +886,27 @@ public final class RecordingWindowController: NSWindowController, NSWindowDelega
 
     @objc func save(_ sender: Any?) {
         saveRecording()
+    }
+
+    @objc func toggleInspector(_ sender: Any?) {
+        toggleInspector()
+    }
+
+    @objc func showColorAdjustments(_ sender: Any?) {
+        toggleColorAdjustments()
+    }
+
+    @objc public func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        if menuItem.action == #selector(toggleInspector(_:)) {
+            menuItem.title = model.showsInspector && (model.isGIF || model.inspectorTab == .info)
+                ? String(localized: "Hide Movie Inspector", bundle: .module)
+                : String(localized: "Show Movie Inspector", bundle: .module)
+            return true
+        }
+        if menuItem.action == #selector(showColorAdjustments(_:)) {
+            return !model.isGIF
+        }
+        return true
     }
 
     // MARK: Private
@@ -702,6 +972,9 @@ public final class RecordingWindowController: NSWindowController, NSWindowDelega
         model.scale = 1
         model.volume = 1
         model.quality = .medium
+        model.adjustments = .identity
+        liveAdjustments.current = .identity
+        hasAttachedColorComposition = false
         if let item = playerView.player?.currentItem {
             item.reversePlaybackEndTime = .invalid
             item.forwardPlaybackEndTime = .invalid
@@ -726,6 +999,11 @@ public final class RecordingWindowController: NSWindowController, NSWindowDelega
 @MainActor
 @Observable
 final class RecordingWindowModel {
+    enum InspectorTab: Hashable {
+        case info
+        case adjust
+    }
+
     weak var controller: RecordingWindowController?
     var isGIF = false
     var hasAudio = false
@@ -734,6 +1012,9 @@ final class RecordingWindowModel {
     /// How loud the sound that stays is, from 0 to 1.
     var volume = 1.0
     var quality = RecordingQuality.medium
+    var adjustments = MediaColorAdjustments.identity
+    var filterThumbnails: [MediaImageFilter: CGImage] = [:]
+    var inspectorTab: InspectorTab = .info
     var pixelWidth = 0
     var pixelHeight = 0
     var pixelsPerPoint = 2.0
@@ -750,6 +1031,10 @@ final class RecordingWindowModel {
     /// Whether the active busy task supports cancellation.
     var canCancelBusy = false
     var canRevert = false
+    var showsInspector = false
+    var inspectorInfo: VideoInspectorInfo?
+    var isLoadingInspector = false
+    var playback = RecordingPlaybackSnapshot()
     var copied = false
     var saved = false
     @ObservationIgnored private var copiedReset: Task<Void, Never>?
@@ -809,7 +1094,7 @@ final class RecordingWindowModel {
     }
 
     var isEdited: Bool {
-        isTrimmed || !keepsAudio || scale < 1 || !RecordingVolume.isFull(volume) || quality != .medium
+        isTrimmed || !keepsAudio || scale < 1 || !RecordingVolume.isFull(volume) || quality != .medium || !adjustments.isIdentity
     }
 
     /// Sets the volume in whole percents between 0 and 100, so the slider's far end is exactly full.
@@ -820,7 +1105,10 @@ final class RecordingWindowModel {
     /// The edits made so far, keeping the part `timeRange` says. A recording without sound has no sound to
     /// keep or quiet.
     func edit(timeRange: CMTimeRange?) -> RecordingEdit {
-        RecordingEdit(timeRange: timeRange, keepsAudio: !hasAudio || keepsAudio, scale: scale, volume: hasAudio ? volume : 1, quality: quality)
+        RecordingEdit(
+            timeRange: timeRange, keepsAudio: !hasAudio || keepsAudio, scale: scale, volume: hasAudio ? volume : 1,
+            quality: quality, adjustments: adjustments
+        )
     }
 
     func flashCopied() {
@@ -849,48 +1137,56 @@ struct RecordingWindowView: View {
     let content: NSView
 
     var body: some View {
-        PlayerArea(view: content)
-            .disabled(model.busy != nil)
-            .overlay {
-                if let busy = model.busy {
-                    VStack(spacing: 10) {
-                        if let progress = model.progress {
-                            let percent = Int((min(max(progress, 0), 1) * 100).rounded())
-                            ProgressView(value: progress)
-                                .frame(width: 180)
-                            HStack(spacing: 6) {
-                                Text(busy)
-                                Text(verbatim: "\(percent)%")
-                                    .monospacedDigit()
-                            }
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
-                        } else {
-                            ProgressView()
-                                .controlSize(.regular)
-                            Text(busy)
+        HStack(spacing: 0) {
+            PlayerArea(view: content)
+                .disabled(model.busy != nil)
+                .overlay {
+                    if let busy = model.busy {
+                        VStack(spacing: 10) {
+                            if let progress = model.progress {
+                                let percent = Int((min(max(progress, 0), 1) * 100).rounded())
+                                ProgressView(value: progress)
+                                    .frame(width: 180)
+                                HStack(spacing: 6) {
+                                    Text(busy)
+                                    Text(verbatim: "\(percent)%")
+                                        .monospacedDigit()
+                                }
                                 .font(.callout)
                                 .foregroundStyle(.secondary)
-                        }
-                        if model.canCancelBusy {
-                            Button(role: .cancel) {
-                                model.controller?.cancelBusy()
-                            } label: {
-                                Text("Cancel", bundle: .module)
+                            } else {
+                                ProgressView()
+                                    .controlSize(.regular)
+                                Text(busy)
+                                    .font(.callout)
+                                    .foregroundStyle(.secondary)
                             }
-                            .keyboardShortcut(.cancelAction)
-                            .controlSize(.small)
+                            if model.canCancelBusy {
+                                Button(role: .cancel) {
+                                    model.controller?.cancelBusy()
+                                } label: {
+                                    Text("Cancel", bundle: .module)
+                                }
+                                .keyboardShortcut(.cancelAction)
+                                .controlSize(.small)
+                            }
                         }
+                        .padding(.horizontal, 22)
+                        .padding(.vertical, 16)
+                        // Opaque behind its text, over whatever frame the movie shows.
+                        .windowNoticeCard()
+                        .accessibilityElement(children: .contain)
                     }
-                    .padding(.horizontal, 22)
-                    .padding(.vertical, 16)
-                    // Opaque behind its text, over whatever frame the movie shows.
-                    .windowNoticeCard()
-                    .accessibilityElement(children: .contain)
                 }
+                .background(.black)
+
+            if model.showsInspector {
+                Divider()
+                RecordingInspectorPanel(model: model)
+                    .frame(width: RecordingWindowController.inspectorWidth)
             }
-            .background(.black)
-            .toolbar { toolbar }
+        }
+        .toolbar { toolbar }
     }
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
@@ -969,6 +1265,34 @@ struct RecordingWindowView: View {
                     MakeGIFPopoverView(model: model)
                 }
             }
+            ToolbarItem(placement: .primaryAction) {
+                Button {
+                    model.controller?.toggleColorAdjustments()
+                } label: {
+                    Label {
+                        Text("Adjust", bundle: .module)
+                    } icon: {
+                        Image(systemName: "slider.horizontal.3")
+                            .foregroundStyle(!model.adjustments.isIdentity || (model.showsInspector && model.inspectorTab == .adjust) ? Color.accentColor : Color.primary)
+                    }
+                }
+                .disabled(model.busy != nil)
+                .help(Text("Color adjustments and image filters", bundle: .module))
+                .accessibilityValue(!model.adjustments.isIdentity ? Text("Adjusted", bundle: .module) : Text("Default", bundle: .module))
+            }
+        }
+        ToolbarItem(placement: .primaryAction) {
+            Button {
+                model.controller?.toggleInspector()
+            } label: {
+                Label {
+                    Text("Inspector", bundle: .module)
+                } icon: {
+                    Image(systemName: model.showsInspector && (model.isGIF || model.inspectorTab == .info) ? "info.circle.fill" : "info.circle")
+                }
+            }
+            .help(Text("Show Movie Inspector (⌘I)", bundle: .module))
+            .accessibilityValue(model.showsInspector ? Text("On", bundle: .module) : Text("Off", bundle: .module))
         }
         ToolbarItem(placement: .primaryAction) {
             Menu {
@@ -996,7 +1320,9 @@ struct RecordingWindowView: View {
             .disabled(model.busy != nil)
             .help(Text("Save a Copy (⌘S)", bundle: .module))
         }
-        ToolbarSpacer(.fixed, placement: .primaryAction)
+        if #available(macOS 26, *) {
+            ToolbarSpacer(.fixed, placement: .primaryAction)
+        }
         ToolbarItem(placement: .primaryAction) {
             Button {
                 model.controller?.copyRecording()
@@ -1008,7 +1334,7 @@ struct RecordingWindowView: View {
                 }
                 .labelStyle(.titleAndIcon)
             }
-            .buttonStyle(.glassProminent)
+            .prominentGlassButtonStyle()
             .disabled(model.busy != nil)
             .help(Text("Copy the recording (⌘C)", bundle: .module))
         }

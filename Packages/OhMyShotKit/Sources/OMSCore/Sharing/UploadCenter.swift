@@ -95,11 +95,11 @@ public final class UploadCenter {
         job.start()
         entries[captureID]?.observer = Task { [weak self] in
             // Ends with the job: the observation finishes once the state is final.
-            let progress = Observations.untilFinished { () -> Observations<UploadStatus, Never>.Iteration in
+            let progress = observeValuesUntilNil { () -> UploadStatus? in
                 switch job.state {
-                case .waiting: .next(.uploading(fraction: 0))
-                case .uploading(let fraction): .next(.uploading(fraction: fraction))
-                case .finished, .failed, .cancelled: .finish
+                case .waiting: .uploading(fraction: 0)
+                case .uploading(let fraction): .uploading(fraction: fraction)
+                case .finished, .failed, .cancelled: nil
                 }
             }
             for await status in progress {

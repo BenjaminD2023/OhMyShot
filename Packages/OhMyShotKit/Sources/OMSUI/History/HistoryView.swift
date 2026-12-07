@@ -139,7 +139,7 @@ struct HistoryView: View {
                         }
                         // A card dragged out takes every selected capture when it is one of them, as in Finder, else
                         // itself alone; nothing when one of their copies can't be made.
-                        .dragContainer(for: HandedOverFile.self) { (dragged: UUID) in model.filesToHandOver(from: dragged) }
+                        .modifier(HistoryDragContainerModifier(model: model))
                         .padding(.horizontal, Self.inset)
                         .padding(.vertical, 20)
                     }
@@ -699,5 +699,19 @@ private struct SelectionBarButton: View {
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
+    }
+}
+
+private struct HistoryDragContainerModifier: ViewModifier {
+    let model: HistoryModel
+
+    func body(content: Content) -> some View {
+        if #available(macOS 26, *) {
+            content.dragContainer(for: HandedOverFile.self) { (dragged: UUID) in
+                model.filesToHandOver(from: dragged)
+            }
+        } else {
+            content
+        }
     }
 }

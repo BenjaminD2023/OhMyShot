@@ -226,7 +226,7 @@ struct EraseRedactionTests {
         #expect(mark.shape == .redaction(Redaction(rect: CGRect(x: 2, y: 2, width: 4, height: 2), method: .erase)))
         var document = AnnotationDocument(pixelSize: CGSize(width: 8, height: 4), scale: 1, items: [mark])
         #expect(AnnotationProject.version(for: document) == 4)
-        #expect(AnnotationProject.version == 4)
+        #expect(AnnotationProject.version >= 4)
         document.items = [ToolSettings.defaults(for: .redact).applied(to: mark)]
         #expect(AnnotationProject.version(for: document) == 1)
     }

@@ -415,13 +415,13 @@ final class CompositionRoot {
 
     private func observeOverlaySettings(_ settings: SettingsStore) {
         observations.append(Task {
-            for await languages in Observations({ settings.ocrLanguages }) {
+            for await languages in observeValues({ settings.ocrLanguages }) {
                 TextRecognition.setDefaultLanguages(languages)
             }
         })
         observations.append(Task {
             var initial = true
-            for await _ in Observations({ settings.disabledModelPacks }) {
+            for await _ in observeValues({ settings.disabledModelPacks }) {
                 if initial {
                     initial = false
                     continue
@@ -436,28 +436,28 @@ final class CompositionRoot {
             }
         })
         observations.append(Task { [weak self] in
-            for await format in Observations({ settings.colorFormat }) {
+            for await format in observeValues({ settings.colorFormat }) {
                 // Every overlay's magnifier reads in it, not only Pick Color's: C copies it while capturing.
                 self?.overlay.colorFormat = format
             }
         })
         observations.append(Task { [weak self] in
-            for await size in Observations({ settings.captureLoupeSize }) {
+            for await size in observeValues({ settings.captureLoupeSize }) {
                 self?.overlay.captureLoupeSize = size
             }
         })
         observations.append(Task { [weak self] in
-            for await style in Observations({ settings.captureLoupeStyle }) {
+            for await style in observeValues({ settings.captureLoupeStyle }) {
                 self?.overlay.captureLoupeStyle = style
             }
         })
         observations.append(Task { [weak self] in
-            for await shows in Observations({ settings.screenshotShowsCursor }) {
+            for await shows in observeValues({ settings.screenshotShowsCursor }) {
                 self?.overlay.showsPointer = shows
             }
         })
         observations.append(Task { [weak self] in
-            for await shape in Observations({ settings.areaShape }) {
+            for await shape in observeValues({ settings.areaShape }) {
                 self?.overlay.keptShape = AspectRatio(label: shape)
             }
         })
@@ -468,12 +468,12 @@ final class CompositionRoot {
 
     private func observeInterfaceSettings(_ settings: SettingsStore, statusItem: StatusItemController) {
         observations.append(Task { [weak self] in
-            for await _ in Observations({ settings.quickAccessPreferences }) {
+            for await _ in observeValues({ settings.quickAccessPreferences }) {
                 self?.quickAccess.preferencesChanged()
             }
         })
         observations.append(Task { [weak statusItem] in
-            for await visible in Observations({ settings.showMenuBarIcon }) {
+            for await visible in observeValues({ settings.showMenuBarIcon }) {
                 statusItem?.setVisible(visible)
             }
         })
@@ -489,7 +489,7 @@ final class CompositionRoot {
         // Also runs once now, which is the launch-time cleanup.
         observations.append(Task { [weak self] in
             var previous: HistoryRetention?
-            for await retention in Observations({ settings.historyRetention }) {
+            for await retention in observeValues({ settings.historyRetention }) {
                 if retention == .never { self?.textReader.cancelPendingAndIncrementGeneration() }
                 self?.retention.removeExpired()
                 if previous == .never, retention != .never {
@@ -517,12 +517,12 @@ final class CompositionRoot {
 
     private func observePinAndGuideSettings(_ settings: SettingsStore) {
         observations.append(Task { [weak self] in
-            for await _ in Observations({ "\(settings.pinCornerRadius) \(settings.pinShadow) \(settings.pinBorder)" }) {
+            for await _ in observeValues({ "\(settings.pinCornerRadius) \(settings.pinShadow) \(settings.pinBorder)" }) {
                 self?.pins.appearanceChanged()
             }
         })
         observations.append(Task { [weak self] in
-            for await unit in Observations({ settings.measureUnit }) {
+            for await unit in observeValues({ settings.measureUnit }) {
                 self?.guidesStorage?.unit = unit
             }
         })
@@ -654,6 +654,12 @@ final class CompositionRoot {
         captures.onCaptureWindowsTextWithPolicy = { [weak self] windows, copiesToClipboard, allowsCloud in
             Task { await self?.textCapture.recognize(windows: windows, copiesToClipboard: copiesToClipboard, allowsCloud: allowsCloud) }
         }
+        captures.allInOneTranslateWithPolicy = { [weak self] area, frozen, _, allowsCloud in
+            Task { await self?.textCapture.translate(region: area, frozen: frozen, allowsCloud: allowsCloud) }
+        }
+        captures.onTranslateWindowsWithPolicy = { [weak self] windows, allowsCloud in
+            Task { await self?.textCapture.translate(windows: windows, allowsCloud: allowsCloud) }
+        }
         captures.allInOneScrollWithOptions = { [weak self] area, windowID, options, copiesToClipboard in
             self?.scrolling.begin(area: area, starts: true, windowID: windowID, options: options, copiesToClipboard: copiesToClipboard)
         }
@@ -706,7 +712,7 @@ final class CompositionRoot {
         // The pins open when the app last quit, once captures can take them in.
         pins.restore()
         observations.append(Task { [weak self] in
-            for await _ in Observations({ settings.pinsComeBack }) {
+            for await _ in observeValues({ settings.pinsComeBack }) {
                 self?.pins.keepingChanged()
             }
         })
@@ -1077,7 +1083,7 @@ final class CompositionRoot {
             return !self.isBusyForUpdateReminder
         }
         observations.append(Task { [weak self, weak updates] in
-            for await version in Observations({ updates?.status.waiting }) {
+            for await version in observeValues({ updates?.status.waiting }) {
                 self?.statusItem?.setUpdateVersion(version)
             }
         })
@@ -1120,7 +1126,7 @@ final class CompositionRoot {
     /// Schedules the updater's daily look while Settings › General says so; runs once now.
     private func observeUpdateSetting() {
         observations.append(Task { [weak self, settings] in
-            for await on in Observations({ settings.checksForUpdates }) {
+            for await on in observeValues({ settings.checksForUpdates }) {
                 self?.updates?.setChecksAutomatically(on)
             }
         })

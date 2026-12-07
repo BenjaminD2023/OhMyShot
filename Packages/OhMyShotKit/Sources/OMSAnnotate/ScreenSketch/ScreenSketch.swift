@@ -1218,11 +1218,7 @@ final class SketchToolbarView: NSView {
         let capsule = capsuleRect
         let radius = capsule.height / 2
         container.frame = capsule
-        if let glass = container as? NSGlassEffectView {
-            glass.cornerRadius = radius
-        } else {
-            container.layer?.cornerRadius = radius
-        }
+        GlassSurface.layout(container: container, cornerRadius: radius)
         backing.frame = container.bounds
         backing.layer?.cornerRadius = radius
         stack.frame = backing.bounds
@@ -1248,20 +1244,12 @@ final class SketchToolbarView: NSView {
     /// Glass, or a solid capsule with Reduce Transparency; swapped when the setting changes while drawing.
     private func installContainer() {
         let wantsSolid = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
-        let isSolid = !(container is NSGlassEffectView) && container.superview != nil
+        let isSolid = !GlassSurface.isGlass(container) && container.superview != nil
         guard container.superview == nil || wantsSolid != isSolid else { return }
         container.removeFromSuperview()
         backing.removeFromSuperview()
-        if wantsSolid {
-            let solid = NSView()
-            solid.wantsLayer = true
-            solid.addSubview(backing)
-            container = solid
-        } else {
-            let glass = NSGlassEffectView()
-            glass.contentView = backing
-            container = glass
-        }
+        container = GlassSurface.makeContainer(reduceTransparency: wantsSolid)
+        GlassSurface.attach(backing: backing, to: container)
         addSubview(container, positioned: .below, relativeTo: nil)
         needsLayout = true
     }

@@ -96,13 +96,7 @@ final class RecordingBar: NSView {
         self.recordsWindow = recordsWindow
         self.compact = compact
         self.deviceName = deviceName
-        if NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency {
-            let solid = NSView()
-            solid.wantsLayer = true
-            container = solid
-        } else {
-            container = NSGlassEffectView()
-        }
+        container = GlassSurface.makeContainer()
         recordButton = BarButton(title: String(localized: "Record", bundle: .module), image: NSImage(), target: nil, action: nil)
         cancelButton = BarButton(title: String(localized: "Cancel", bundle: .module), image: NSImage(), target: nil, action: nil)
         super.init(frame: .zero)
@@ -147,13 +141,7 @@ final class RecordingBar: NSView {
         stack.addArrangedSubview(cancelButton)
         stack.setCustomSpacing(4, after: recordButton)
 
-        if let glass = container as? NSGlassEffectView {
-            backing.wantsLayer = true
-            backing.addSubview(stack)
-            glass.contentView = backing
-        } else {
-            container.addSubview(stack)
-        }
+        GlassSurface.install(content: stack, backing: backing, in: container)
         update(choices)
         setAccessibilityElement(true)
         setAccessibilityRole(.toolbar)
@@ -202,15 +190,8 @@ final class RecordingBar: NSView {
         super.layout()
         let radius = bounds.height / 2
         container.frame = bounds
-        if let glass = container as? NSGlassEffectView {
-            glass.cornerRadius = radius
-            backing.frame = glass.bounds
-            backing.layer?.cornerRadius = radius
-            stack.place(in: backing.bounds)
-        } else {
-            container.layer?.cornerRadius = radius
-            stack.place(in: container.bounds)
-        }
+        GlassSurface.layout(container: container, backing: backing, cornerRadius: radius)
+        stack.place(in: GlassSurface.contentBounds(of: container, backing: backing))
         layer?.cornerRadius = radius
         layer?.shadowPath = CGPath(roundedRect: bounds, cornerWidth: radius, cornerHeight: radius, transform: nil)
     }
@@ -315,11 +296,7 @@ final class RecordingBar: NSView {
     private func applyAppearance() {
         let contrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
         effectiveAppearance.performAsCurrentDrawingAppearance {
-            if container is NSGlassEffectView {
-                backing.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
-            } else {
-                container.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
-            }
+            GlassSurface.setBackgroundColor(NSColor.windowBackgroundColor.cgColor, container: container, backing: backing)
             let dark = effectiveAppearance.isDark
             layer?.borderWidth = contrast ? 1 : 0.5
             layer?.borderColor = contrast

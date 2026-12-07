@@ -587,6 +587,97 @@ struct OverlayAllInOneSetupFlowTests: OverlayControllerTestSupport {
         }
     }
 
+    @Test func allInOneSetupMarkUpStartsInPlaceAnnotation() async throws {
+        let controller = try makeController()
+        defer { controller.cancel() }
+        let frame = try Self.solidFrame(on: Self.displayA, red: 0.2, green: 0.4, blue: 0.8)
+        let initialArea = CGRect(x: 100_100, y: 120, width: 320, height: 200)
+        var annotated: [(CGRect, DisplayInfo)] = []
+        var outcomes: [OverlayController.Outcome] = []
+        controller.onAnnotate = { request in
+            annotated.append((request.area, request.display))
+        }
+        controller.begin(mode: .area, purpose: .screenshot, options: .init(allInOne: .init()), choosing: initialArea) { outcomes.append($0) }
+        let viewA = try #require(controller.overlayView(for: Self.displayA.id))
+        viewA.show(frame, frozen: true)
+        let setup = try #require(controller.allInOneSetup)
+
+        _ = setup.debugAct("e")
+        #expect(controller.allInOneSetup == nil)
+        #expect(outcomes.isEmpty)
+        #expect(annotated.count == 1)
+        #expect(annotated.first?.0 == initialArea)
+        #expect(annotated.first?.1 == Self.displayA)
+    }
+
+    @Test func allInOneSetupColorTurnsOverlayToColorPicker() throws {
+        let controller = try makeController()
+        defer { controller.cancel() }
+        let frame = try Self.solidFrame(on: Self.displayA, red: 1, green: 0, blue: 0)
+        let initialArea = CGRect(x: 100_100, y: 120, width: 320, height: 200)
+        var outcomes: [OverlayController.Outcome] = []
+        controller.begin(mode: .area, purpose: .screenshot, options: .init(allInOne: .init()), choosing: initialArea) { outcomes.append($0) }
+        let viewA = try #require(controller.overlayView(for: Self.displayA.id))
+        viewA.show(frame, frozen: true)
+        let setup = try #require(controller.allInOneSetup)
+
+        _ = setup.debugAct("c")
+        #expect(controller.isActive)
+        #expect(outcomes.isEmpty)
+        #expect(controller.allInOneSetup == nil)
+        #expect(viewA.isFrozen && !viewA.isAllInOne)
+        #expect(viewA.accessibilityHelp()?.hasPrefix("Click or press Return to copy the color") == true)
+    }
+
+    @Test func allInOneSetupSelfTimerAndTranslateDeliverChoices() throws {
+        let initialArea = CGRect(x: 100_100, y: 120, width: 320, height: 200)
+        for (action, expected): (String, AllInOneChoice) in [("d", .selfTimer(nil)), ("t", .translate)] {
+            let controller = try makeController()
+            defer { controller.cancel() }
+            var outcomes: [OverlayController.Outcome] = []
+            controller.freezesScreen = false
+            controller.begin(
+                mode: .area, purpose: .screenshot, options: .init(allInOne: .init(selfTimerDelay: 5)), choosing: initialArea
+            ) { outcomes.append($0) }
+            let setup = try #require(controller.allInOneSetup)
+            _ = setup.debugAct(action)
+            #expect(!controller.isActive, "\(action)")
+            guard case .allInOne(let choice, let area, let display, _) = outcomes.first else {
+                Issue.record("Expected .allInOne outcome for \(action), got \(String(describing: outcomes.first))")
+                continue
+            }
+            #expect(choice == expected, "\(action)")
+            #expect(area == initialArea, "\(action)")
+            #expect(display == Self.displayA, "\(action)")
+        }
+    }
+
+    @Test func allInOnePreSelectionSelfTimerModeShowsDelayBarAndDeliversSelectedDelay() throws {
+        let controller = try makeController()
+        defer { controller.cancel() }
+        var outcomes: [OverlayController.Outcome] = []
+        controller.freezesScreen = false
+        controller.begin(
+            mode: .area, purpose: .screenshot, options: .init(allInOne: .init(selfTimerDelay: 5))
+        ) { outcomes.append($0) }
+        let viewA = try #require(controller.overlayView(for: Self.displayA.id))
+
+        controller.overlayView(viewA, didChooseMode: .selfTimer(nil))
+        #expect(viewA.debugSelfTimerDelay == 5)
+        controller.overlayView(viewA, didChangeSelfTimerDelay: 10)
+        #expect(viewA.debugSelfTimerDelay == 10)
+
+        let area = CGRect(x: 100_100, y: 120, width: 320, height: 200)
+        controller.simulateSelection(area)
+        #expect(!controller.isActive)
+        guard case .allInOne(let choice, let selectedArea, _, _) = outcomes.first else {
+            Issue.record("Expected .allInOne(.selfTimer(10), ...), got \(String(describing: outcomes.first))")
+            return
+        }
+        #expect(choice == .selfTimer(10))
+        #expect(selectedArea == area)
+    }
+
 }
 
 private func samplePixel(_ image: CGImage, x: Int, y: Int) -> [UInt8]? {

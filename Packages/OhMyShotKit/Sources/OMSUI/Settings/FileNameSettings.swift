@@ -88,9 +88,7 @@ struct FileNameSettings: View {
             }
         }
         // A drag that ends anywhere, dropped or not, puts the lifted brick down again.
-        .onDragSessionUpdated { session in
-            if case .ended = session.phase { endDrag() }
-        }
+        .modifier(DragSessionEndedModifier(onEnd: endDrag))
     }
 
     // MARK: The tray
@@ -706,6 +704,20 @@ extension FilenameTemplate.Piece {
         case .separator("_"): String(localized: "Underscore", bundle: .module)
         case .separator("."): String(localized: "Period", bundle: .module)
         case .separator(let character): String(character)
+        }
+    }
+}
+
+private struct DragSessionEndedModifier: ViewModifier {
+    let onEnd: () -> Void
+
+    func body(content: Content) -> some View {
+        if #available(macOS 26, *) {
+            content.onDragSessionUpdated { session in
+                if case .ended = session.phase { onEnd() }
+            }
+        } else {
+            content
         }
     }
 }
