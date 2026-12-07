@@ -2,6 +2,25 @@
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-08
+
+### Prise en charge de macOS 15 Sequoia et outils enrichis
+
+- **Compatible avec macOS 15 Sequoia.** OhMyShot fonctionne désormais dès macOS 15 avec des solutions natives adaptées pour Liquid Glass, la capture, l’OCR, la traduction et la vidéo.
+- **Plus d’outils dans Tout-en-un.** Annoter, Retardateur, Traduire et Pipette sont désormais intégrés directement aux barres de Tout-en-un, tout en conservant `⌘E` pour ouvrir l’éditeur complet.
+- **Raccourcis par double appui sur une touche modificatrice.** Associez n’importe quel raccourci à un double appui rapide sur Commande (`⌘⌘`), Option (`⌥⌥`), Contrôle (`⌃⌃`) ou Majuscule (`⇧⇧`).
+
+### Lecture vidéo, Inspecteur et filtres de couleur
+
+- **Inspecteur vidéo et filtres de couleur non destructifs.** Appuyez sur `⌘I` dans la fenêtre d’enregistrement ou dans Studio pour afficher un inspecteur façon QuickTime (lecture en direct, formats, débit, IPS et pistes). Ajustez luminosité, contraste, saturation, teinte et 14 filtres GPU sur vos captures, enregistrements, GIF et projets Studio.
+- **Lecteur vidéo épuré pour les fichiers externes.** L’ouverture d’une vidéo externe depuis le Finder utilise désormais un mode lecteur dédié, sans outils de montage ni alerte d’enregistrement à la fermeture.
+- **Masquage automatique d’Accès rapide sur le bord.** Repliez les cartes contre le bord de l’écran et faites-les réapparaître au survol.
+
+### Capture par défilement horizontal fiabilisée et finitions
+
+- **Défilement horizontal précis.** Correction des chevauchements, de la compression du texte, des décrochages et des lignes effacées lors de défilements horizontaux complexes : texte sous-pixel, défilement lent au trackpad, barres fixes haut/bas, panneaux latéraux figés, tableaux quadrillés et vues Kanban répétitives.
+- **Finitions d’interface et soutien Open Collective.** Amélioration des panneaux Repères et grille, Créer un GIF, Taille de l’image, Collage et filigrane, et ajout d’une invitation discrète à soutenir le projet sur Open Collective après une utilisation régulière, ainsi que des liens permanents dans la barre des menus et Réglages › À propos.
+
 ## [0.7.1] - 2026-12-07
 
 ### Des packs de modèles à jour

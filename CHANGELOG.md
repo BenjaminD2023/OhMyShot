@@ -9,6 +9,39 @@ Each entry links its implementation commits or merged pull request and credits v
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-08
+
+### macOS 15 Sequoia & richer capture tools
+
+- **Now runs on macOS 15 Sequoia.** OhMyShot supports macOS 15 and newer with native fallbacks for Liquid Glass, capture, OCR, translation, and video APIs.
+- **More tools inside All-In-One.** Mark Up, Self-Timer, Translate, and Pick Color are now built directly into All-In-One's pre-selection and post-selection bars, while `⌘E` continues to open the full annotation editor.
+- **Double-tap modifier shortcuts.** Bind any shortcut to a quick double-tap of Command (`⌘⌘`), Option (`⌥⌥`), Control (`⌃⌃`), or Shift (`⇧⇧`).
+
+### Video playback, Movie Inspector & color filters
+
+- **Movie Inspector & non-destructive color filters.** Press `⌘I` in the recording window or Studio for a QuickTime-style Movie Inspector showing live playback details, formats, data rate, FPS, and tracks. Fine-tune brightness, contrast, saturation, hue shift, and 14 GPU image filters across screenshots, recordings, GIFs, and Studio.
+- **Clean external video player.** Opening an external video file from Finder now opens a focused video player without recording-trim controls or save prompts when closing.
+- **Quick Access edge auto-hide.** Tuck Quick Access cards flush against the screen edge and slide them back out on hover.
+
+### Steadier horizontal scrolling capture & polish
+
+- **Accurate horizontal scrolling capture.** Fixed overlapping columns, text compression, lost tracking, and erased sparse rows during complex left/right scrolling across subpixel-antialiased text, slow trackpad gestures, fixed top/bottom toolbars, dual frozen sidebars, spreadsheets with gridlines, and repeating Kanban/card layouts.
+- **UI polish & Open Collective support.** Refined Layout & Grid, Make GIF, Image Size, Collage, and watermark panels, and added a gentle Open Collective donation prompt after sustained use alongside Donate links in the menu bar and Settings › About.
+
+### Added
+
+- **macOS 15 Sequoia support ([#97], [244ea7f]).** Lowered the deployment target to macOS 15.0 with graceful fallbacks for macOS 26+ Liquid Glass, Observation sequences, ScreenCaptureKit, Vision document recognition, Translation, and `AVVideoComposition` APIs.
+- **Unified All-In-One capture tools ([#98], [244ea7f]).** Integrated in-place Mark Up, Self-Timer, Translate, and Pick Color directly into All-In-One's pre-selection and post-selection bars while preserving `⌘E` for the full editor.
+- **Movie Inspector (`⌘I`) and GPU color filters ([#99], [244ea7f]).** Added a QuickTime-style Movie Inspector in the recording window and Studio, plus non-destructive color adjustments (brightness, contrast, saturation, hue shift) and 14 GPU filters with strength control across screenshots, recordings, GIF export, and Studio.
+- **Double-tap modifier shortcuts ([037b9c6]).** Added support for binding global shortcuts to double-tapping `⌘⌘`, `⌥⌥`, `⌃⌃`, or `⇧⇧`.
+- **Quick Access edge auto-hide and standalone video player ([200bc91]).** Added an option to auto-hide Quick Access cards against the screen edge on idle and reveal them on hover; external videos opened from Finder now play in a dedicated player mode without trim/quality chrome or unsaved-changes prompts.
+- **Open Collective donation prompt and links ([c9afb32]).** Added a polite, snoozable donation invitation to `https://opencollective.com/mmfoundation` after sustained usage, plus Donate entries in the menu bar and Settings › About.
+
+### Fixed
+
+- **Horizontal scrolling capture stitching ([acc4fe2]).** Added quarter-pixel perceptual matching, subpixel drift coalescing, finer horizontal banding, deferred vertical `.same` axis locking, and canvas/edge retention fixes to eliminate overlapping columns, text squashing, false periodic badge locks, and erased sparse rows in complex left/right scrolling captures.
+- **Panel and popover polish ([c3aa7f9]).** Polished Layout & Grid, Make GIF, Image Size, Collage, and watermark settings panels.
+
 ## [0.7.1] - 2026-12-07
 
 ### Model packs that keep up
@@ -756,6 +789,15 @@ Each entry links its implementation commits or merged pull request and credits v
 [92d4d16]: https://github.com/MMFoundation/OhMyShot/commit/92d4d16dbd037169d195edbdb287699d4885075d
 [d36acc8]: https://github.com/MMFoundation/OhMyShot/commit/d36acc8068499535f56bcb34db07a615b8ca891e
 [e7bdb59]: https://github.com/MMFoundation/OhMyShot/commit/e7bdb59d4aabd9529e21c91a5f4bfd1cc3c6d41d
+[c3aa7f9]: https://github.com/MMFoundation/OhMyShot/commit/c3aa7f9396acb842093cf771c6fbb472c34f9ca5
+[037b9c6]: https://github.com/MMFoundation/OhMyShot/commit/037b9c6a96c9dcd68381a1339896f004e8be049e
+[244ea7f]: https://github.com/MMFoundation/OhMyShot/commit/244ea7f453d91cb8bbfc9dae6a775254f416ddb8
+[200bc91]: https://github.com/MMFoundation/OhMyShot/commit/200bc9145aa38dd20b640951856ae56291b4b9ef
+[acc4fe2]: https://github.com/MMFoundation/OhMyShot/commit/acc4fe21082c77a31c7bbbaba073621b17df8a90
+[c9afb32]: https://github.com/MMFoundation/OhMyShot/commit/c9afb32b1aed47db7aa6fd11dfa972b194cdf195
+[#97]: https://github.com/MMFoundation/OhMyShot/issues/97
+[#98]: https://github.com/MMFoundation/OhMyShot/issues/98
+[#99]: https://github.com/MMFoundation/OhMyShot/issues/99
 [#88]: https://github.com/MMFoundation/OhMyShot/pull/88
 [#89]: https://github.com/MMFoundation/OhMyShot/pull/89
 [#95]: https://github.com/MMFoundation/OhMyShot/pull/95

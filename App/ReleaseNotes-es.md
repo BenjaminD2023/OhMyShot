@@ -2,6 +2,25 @@
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-08
+
+### Compatibilidad con macOS 15 Sequoia y más herramientas
+
+- **Compatible con macOS 15 Sequoia.** OhMyShot ahora funciona en macOS 15 y posteriores con alternativas nativas para Liquid Glass, captura, OCR, traducción y vídeo.
+- **Más herramientas en Todo en uno.** Marcar, Temporizador, Traducir y Selector de color ahora forman parte de las barras de Todo en uno, manteniendo `⌘E` para abrir el editor completo.
+- **Atajos de doble pulsación de modificador.** Asigna cualquier atajo a una doble pulsación rápida de Comando (`⌘⌘`), Opción (`⌥⌥`), Control (`⌃⌃`) o Mayúsculas (`⇧⇧`).
+
+### Reproducción de vídeo, Inspector y filtros de color
+
+- **Inspector de vídeo y filtros de color no destructivos.** Pulsa `⌘I` en la ventana de grabación o en Studio para abrir un Inspector estilo QuickTime con información en vivo, formatos, tasa de bits, FPS y pistas. Ajusta brillo, contraste, saturación, matiz y 14 filtros GPU en capturas, grabaciones, GIF y Studio.
+- **Reproductor limpio para vídeos externos.** Abrir un vídeo externo desde el Finder ahora usa un modo de reproducción sin controles de recorte ni avisos al cerrar.
+- **Ocultación automática en el borde para Acceso rápido.** Esconde las tarjetas contra el borde de la pantalla y muéstralas al acercar el puntero.
+
+### Captura de desplazamiento horizontal más precisa y mejoras
+
+- **Desplazamiento horizontal fiable.** Se corrigieron solapamientos, compresión de texto, pérdida de seguimiento y filas borradas en desplazamientos complejos de izquierda a derecha con texto subpíxel, gestos lentos en el trackpad, barras fijas superiores/inferiores, paneles laterales fijos, tablas con cuadrícula y tableros repetitivos.
+- **Pulido visual y apoyo en Open Collective.** Se refinaron los paneles de Guías y diseño, Crear GIF, Tamaño de imagen, Collage y marca de agua, y se añadió una invitación discreta para donar en Open Collective tras un uso continuado, junto con enlaces permanentes en la barra de menús y Ajustes › Acerca de.
+
 ## [0.7.1] - 2026-12-07
 
 ### Paquetes de modelos al día
