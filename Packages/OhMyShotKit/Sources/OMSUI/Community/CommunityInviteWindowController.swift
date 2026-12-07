@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import OMSCore
+import OMSDesign
 import SwiftUI
 
 /// The invitation to star OhMyShot on GitHub or join MMFoundation's Discord, shown once ever (`CommunityInvite` decides
@@ -123,7 +124,7 @@ struct CommunityInviteView: View {
                     Text("Star on GitHub", bundle: .module)
                         .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.glassProminent)
+                .prominentGlassButtonStyle()
                 .keyboardShortcut(.defaultAction)
                 .help(Text(verbatim: CommunityInvite.github.absoluteString))
             }

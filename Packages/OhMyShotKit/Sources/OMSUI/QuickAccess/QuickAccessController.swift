@@ -144,6 +144,7 @@ public final class QuickAccessController {
     /// Only the practice capture gets this hint. It holds that card's countdown without changing preferences.
     public func showFirstCaptureHint(for id: UUID, isCopied: Bool) {
         dismissFirstCaptureHint()
+        untuckFromEdge(animated: false)
         guard let item = item(id), let frame = screenFrame(ofCard: id), !isTrashing(id) else { return }
         let hint = FirstCaptureHintController(captureID: id, isCopied: isCopied, isSaved: item.savedURL != nil) { [weak self] in
             self?.dismissFirstCaptureHint()
@@ -158,6 +159,7 @@ public final class QuickAccessController {
         firstCaptureHint = nil
         hint.dismiss()
         hold(.onboarding, for: hint.captureID, if: false)
+        scheduleEdgeTuckIfEligible(delay: edgeHideLeaveDelay)
     }
 
     private func updateFirstCaptureHint() {
@@ -298,6 +300,19 @@ public final class QuickAccessController {
     private(set) var hoveredID: UUID?
     private let hoverPreviewShortcut = HoverPreviewShortcut()
     private var quickLookFocusReturn: StackQuickLookReturn?
+    /// Whether Quick Access is currently auto-hidden against the screen edge.
+    public private(set) var isTuckedAtEdge = false
+    private var isPointerInStack = false
+    private var restingPanelFrame: CGRect?
+    private var restingScreenFrame: CGRect?
+    private var edgeHideTask: Task<Void, Never>?
+    private var edgeAnimationTask: Task<Void, Never>?
+    private var edgeAnimationGeneration = 0
+    /// Delay before newly arrived cards tuck to the screen edge when Auto-hide is enabled.
+    var edgeHideInitialDelay: Duration = .milliseconds(2500)
+    /// Delay after the pointer leaves the stack before tucking back to the screen edge.
+    var edgeHideLeaveDelay: Duration = .milliseconds(450)
+    var edgeSlideDuration: TimeInterval = Theme.Motion.slide
 
     public init(actions: Actions, history: HistoryStore? = nil) {
         self.actions = actions
@@ -374,6 +389,7 @@ public final class QuickAccessController {
             stack?.setTrashing(false, for: item.id)
         }
         insertIntoStack(item)
+        if isTuckedAtEdge { untuckFromEdge(animated: false) }
         let preferences = actions.preferences()
         let target = QuickAccessPlacement.display(forCaptureOn: item.displayID, pointerOn: Self.pointerDisplayID(), followsPointer: preferences.onPointerDisplay)
         present(entering: item.id, on: target)
@@ -388,6 +404,7 @@ public final class QuickAccessController {
         if let upload = actions.sharing.current(item) { hold(.upload, for: item.id, if: upload.holdsCard) }
         if actions.isBeingEdited(item) { hold(.editor, for: item.id, if: true) }
         updateCountdowns()
+        scheduleEdgeTuckIfEligible(delay: edgeHideInitialDelay)
     }
 
     func insertIntoStack(_ item: QuickAccessItem) {
@@ -484,7 +501,10 @@ public final class QuickAccessController {
     /// The stack of cards as it stands on screen, shadow room left out, while it shows: what the text card keeps clear of.
     public var cardsFrame: CGRect? {
         guard let panel, panel.isVisible else { return nil }
-        return panel.frame.insetBy(dx: CardStackView.margin, dy: CardStackView.margin)
+        if isTuckedAtEdge, let layout = currentEdgeTuckLayout() {
+            return layout.visiblePeekFrame
+        }
+        return (restingPanelFrame ?? panel.frame).insetBy(dx: CardStackView.margin, dy: CardStackView.margin)
     }
 
     /// Copies the newest card's capture: the keyboard path to Quick Access.
@@ -564,6 +584,7 @@ public final class QuickAccessController {
         if panel?.isKeyWindow == true, selectedID == nil { select(pending.id) }
         stack?.updateOverflow(overflowItems)
         updateCountdowns()
+        scheduleEdgeTuckIfEligible(delay: edgeHideLeaveDelay)
         return true
     }
 
@@ -631,6 +652,11 @@ public final class QuickAccessController {
             target = displayID ?? items[items.count - 1].displayID
         }
         present(entering: nil, on: target)
+        if !preferences.autoHidesAtEdge {
+            untuckFromEdge(animated: true)
+        } else if !isTuckedAtEdge {
+            scheduleEdgeTuckIfEligible(delay: edgeHideInitialDelay)
+        }
     }
 
     private func combineAllIntoCollage() {
@@ -687,7 +713,7 @@ public final class QuickAccessController {
         // The panel is in the hand: it is laid out again where it is put down.
         guard moveStart == nil else { return }
         let screens = NSScreen.screens
-        guard let screen = screens.first(where: { $0.cgDirectDisplayID == displayID }) ?? NSScreen.main else { return }
+        guard let screen = screens.first(where: { $0.displayID == displayID }) ?? NSScreen.main else { return }
         let visible = screen.visibleFrame
         let preferences = actions.preferences()
         let margin = CardStackView.margin
@@ -706,6 +732,24 @@ public final class QuickAccessController {
         let frame = QuickAccessPlacement.keepingPanelOnDisplay(
             cornerFrame, display: screen.frame, neighboringDisplays: screens.filter { $0.frame != screen.frame }.map(\.frame)
         )
+        restingPanelFrame = frame
+        restingScreenFrame = screen.frame
+        if isTuckedAtEdge && (entering != nil || !preferences.autoHidesAtEdge) {
+            edgeAnimationGeneration += 1
+            edgeAnimationTask?.cancel()
+            edgeAnimationTask = nil
+            isTuckedAtEdge = false
+            stack.isTuckedAtEdge = false
+            stack.setEdgeTuckOffset(0, clipped: false, animated: false)
+        }
+        if isTuckedAtEdge, let tuck = currentEdgeTuckLayout() {
+            panel.setFrame(tuck.tuckedPanelFrame, display: true)
+            stack.setEdgeTuckOffset(tuck.tuckedStackOriginXInTuckedPanel, clipped: true, animated: false)
+            stack.show(visibleItems, overflow: overflowItems, entering: nil)
+            stack.select(selectedID)
+            self.displayID = screen.displayID ?? displayID
+            return
+        }
         let oldFrame = panel.frame
         let sameEdge = abs(oldFrame.minX - frame.minX) < 0.5
             && abs(oldFrame.width - frame.width) < 0.5
@@ -721,8 +765,8 @@ public final class QuickAccessController {
             stack.show(visibleItems, overflow: overflowItems, entering: entering)
         } else {
             let isTop = preferences.corner.isTop
-            stack.show(visibleItems, overflow: overflowItems, entering: entering) { [weak panel, weak stack] in
-                guard let panel, let stack else { return }
+            stack.show(visibleItems, overflow: overflowItems, entering: entering) { [weak self, weak panel, weak stack] in
+                guard let self, let panel, let stack, !self.isTuckedAtEdge else { return }
                 let deltaY = isTop ? panel.frame.origin.y - frame.origin.y : 0
                 panel.setFrame(frame, display: true)
                 if deltaY != 0 { stack.shiftCards(byY: deltaY) }
@@ -731,7 +775,7 @@ public final class QuickAccessController {
         stack.select(selectedID)
         stack.updatePointerHover()
         // The display actually used, so a stack moved off a removed display stays where it now is.
-        self.displayID = screen.cgDirectDisplayID ?? displayID
+        self.displayID = screen.displayID ?? displayID
         updateFirstCaptureHint()
     }
 
@@ -741,6 +785,8 @@ public final class QuickAccessController {
         let preferences = actions.preferences()
         switch phase {
         case .began(let pointer):
+            cancelEdgeTuck()
+            untuckFromEdge(animated: false)
             resizeStart = ((liveSize ?? preferences.size).cardWidth, pointer.x)
             stack?.animatesLayout = false
         case .changed(let pointer):
@@ -754,9 +800,13 @@ public final class QuickAccessController {
             guard resizeStart != nil else { return }
             resizeStart = nil
             stack?.animatesLayout = true
-            guard let size = liveSize else { return }
+            guard let size = liveSize else {
+                scheduleEdgeTuckIfEligible(delay: edgeHideLeaveDelay)
+                return
+            }
             actions.resizeCards(size)
             liveSize = nil
+            scheduleEdgeTuckIfEligible(delay: edgeHideLeaveDelay)
         }
     }
 
@@ -766,6 +816,8 @@ public final class QuickAccessController {
         guard let panel else { return }
         switch phase {
         case .began(let pointer):
+            cancelEdgeTuck()
+            untuckFromEdge(animated: false)
             moveStart = (panel.frame.origin, pointer)
         case .changed(let pointer):
             guard let start = moveStart else { return }
@@ -777,11 +829,12 @@ public final class QuickAccessController {
             let middle = CGPoint(x: cards.midX, y: cards.midY)
             let screen = NSScreen.screens.first { $0.frame.contains(middle) }
                 ?? NSScreen.screens.min { Self.distance(from: middle, to: $0.frame) < Self.distance(from: middle, to: $1.frame) }
-            guard let screen, let id = screen.cgDirectDisplayID else { return }
+            guard let screen, let id = screen.displayID else { return }
             let placement = QuickAccessPlacement.placement(ofCards: cards, in: screen.visibleFrame)
             displayID = id
             actions.placeCards(placement.corner, placement.offset)
             present(entering: nil, on: id)
+            scheduleEdgeTuckIfEligible(delay: edgeHideLeaveDelay)
         }
     }
 
@@ -803,6 +856,13 @@ public final class QuickAccessController {
         guard items.isEmpty else { return }
         quickLookFocusReturn = nil
         dismissFirstCaptureHint()
+        cancelEdgeTuck()
+        edgeAnimationTask?.cancel()
+        edgeAnimationTask = nil
+        isTuckedAtEdge = false
+        isPointerInStack = false
+        restingPanelFrame = nil
+        restingScreenFrame = nil
         closer?.cancel()
         closer = nil
         schedule.removeAll()
@@ -824,7 +884,7 @@ public final class QuickAccessController {
     /// The display the pointer is on.
     private static func pointerDisplayID() -> CGDirectDisplayID? {
         let pointer = NSEvent.mouseLocation
-        return NSScreen.screens.first { NSMouseInRect(pointer, $0.frame, false) }?.cgDirectDisplayID
+        return NSScreen.screens.first { NSMouseInRect(pointer, $0.frame, false) }?.displayID
     }
 
     private func makeStack() -> CardStackView {
@@ -862,6 +922,8 @@ public final class QuickAccessController {
         stack.onKey = { [weak self] command in self?.performKeyed(command) ?? false }
         stack.onResizeCards = { [weak self] phase in self?.resizeCards(phase) }
         stack.onMoveStack = { [weak self] phase in self?.moveStack(phase) }
+        stack.onEdgeHoverChange = { [weak self] hovering in self?.handleEdgeHoverChange(hovering) }
+        stack.onEdgeRevealClick = { [weak self] in self?.handleEdgeRevealClick() }
         stack.quickLook.onMove = { [weak self] offset in self?.move(by: offset)?.fileURL }
         stack.quickLook.onClose = { [weak self] in self?.previewClosed() }
         stack.quickLook.onOwnershipLost = { [weak self] in self?.endKeyboard() }
@@ -935,6 +997,8 @@ public final class QuickAccessController {
             showTrashFailure(String(localized: "Close the capture’s editor first.", bundle: .module))
             return
         }
+        cancelEdgeTuck()
+        if isTuckedAtEdge { untuckFromEdge(animated: true) }
         actions.sharing.cancel(item)
         completing[item.id] = nil
         let next = visibleNeighbor(of: item.id)
@@ -966,6 +1030,9 @@ public final class QuickAccessController {
         guard isTrashing(id), let index = items.firstIndex(where: { $0.id == id }) else { return }
         sendToTrash(items[index])
         refresh()
+        if !items.isEmpty, !isTuckedAtEdge {
+            scheduleEdgeTuckIfEligible(delay: edgeHideLeaveDelay)
+        }
     }
 
     /// Moves a capture to the Trash after Undo expires. A failure keeps its card available for retry.
@@ -1011,6 +1078,147 @@ public final class QuickAccessController {
         }
         if hold == .pointer || hold == .editor || hold == .menu || hold == .drag { updateHoverPreviewShortcut() }
         if schedule.isCounting(id) { scheduleCloser() }
+        if Self.blocksEdgeTuck(hold) {
+            if on {
+                cancelEdgeTuck()
+                if isTuckedAtEdge { untuckFromEdge(animated: true) }
+            } else {
+                scheduleEdgeTuckIfEligible(delay: edgeHideLeaveDelay)
+            }
+        }
+    }
+
+    // MARK: Screen-Edge Auto-Hide
+
+    private static func blocksEdgeTuck(_ hold: CardCountdown.Hold) -> Bool {
+        switch hold {
+        case .pointer, .menu, .overflowPicker, .drag, .action, .sharing, .reading, .preview, .keyboard, .onboarding, .failure:
+            true
+        case .editor, .upload:
+            false
+        }
+    }
+
+    private var canTuckAtEdge: Bool {
+        guard actions.preferences().autoHidesAtEdge,
+              !items.isEmpty,
+              panel?.isVisible == true,
+              !isPointerInStack,
+              selectedID == nil,
+              moveStart == nil,
+              resizeStart == nil,
+              firstCaptureHint == nil,
+              trashing.isEmpty,
+              stack?.isOverflowPickerPresented != true,
+              stack?.quickLook.isShowing != true else {
+            return false
+        }
+        return !liveItems.contains { item in
+            schedule.holds(on: item.id).contains(where: Self.blocksEdgeTuck)
+        }
+    }
+
+    private func currentEdgeTuckLayout() -> QuickAccessPlacement.EdgeTuckLayout? {
+        guard let resting = restingPanelFrame, let screen = restingScreenFrame else { return nil }
+        return QuickAccessPlacement.edgeTuckLayout(
+            resting: resting,
+            corner: actions.preferences().corner,
+            screen: screen,
+            margin: CardStackView.margin
+        )
+    }
+
+    private func cancelEdgeTuck() {
+        edgeHideTask?.cancel()
+        edgeHideTask = nil
+    }
+
+    private func scheduleEdgeTuckIfEligible(delay: Duration) {
+        cancelEdgeTuck()
+        guard canTuckAtEdge else { return }
+        edgeHideTask = Task { [weak self] in
+            try? await Task.sleep(for: delay)
+            guard !Task.isCancelled, let self, self.canTuckAtEdge else { return }
+            self.tuckToEdge(animated: true)
+        }
+    }
+
+    func handleEdgeHoverChange(_ hovering: Bool) {
+        isPointerInStack = hovering
+        if hovering {
+            cancelEdgeTuck()
+            if isTuckedAtEdge { untuckFromEdge(animated: true) }
+        } else {
+            scheduleEdgeTuckIfEligible(delay: edgeHideLeaveDelay)
+        }
+    }
+
+    private func handleEdgeRevealClick() {
+        isPointerInStack = true
+        cancelEdgeTuck()
+        untuckFromEdge(animated: true)
+    }
+
+    func tuckToEdge(animated: Bool) {
+        cancelEdgeTuck()
+        guard !isTuckedAtEdge, canTuckAtEdge,
+              let panel, let stack, let layout = currentEdgeTuckLayout() else { return }
+        isTuckedAtEdge = true
+        stack.isTuckedAtEdge = true
+        edgeAnimationGeneration += 1
+        let generation = edgeAnimationGeneration
+        edgeAnimationTask?.cancel()
+        edgeAnimationTask = nil
+        let duration = (animated && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion) ? edgeSlideDuration : 0
+        if duration > 0 {
+            panel.setFrame(layout.animatedPanelFrame, display: true)
+            stack.setEdgeTuckOffset(layout.restingStackOffsetX, clipped: true, animated: false)
+            stack.setEdgeTuckOffset(layout.tuckedStackOffsetX, clipped: true, animated: true, duration: duration)
+            edgeAnimationTask = Task { [weak self, weak panel, weak stack] in
+                try? await Task.sleep(for: .seconds(duration))
+                guard !Task.isCancelled, let self, let panel, let stack,
+                      self.edgeAnimationGeneration == generation, self.isTuckedAtEdge else { return }
+                panel.setFrame(layout.tuckedPanelFrame, display: true)
+                stack.setEdgeTuckOffset(layout.tuckedStackOriginXInTuckedPanel, clipped: true, animated: false)
+            }
+        } else {
+            panel.setFrame(layout.tuckedPanelFrame, display: true)
+            stack.setEdgeTuckOffset(layout.tuckedStackOriginXInTuckedPanel, clipped: true, animated: false)
+        }
+    }
+
+    func untuckFromEdge(animated: Bool) {
+        cancelEdgeTuck()
+        guard isTuckedAtEdge else { return }
+        isTuckedAtEdge = false
+        edgeAnimationGeneration += 1
+        let generation = edgeAnimationGeneration
+        edgeAnimationTask?.cancel()
+        edgeAnimationTask = nil
+        guard let panel, let stack else { return }
+        stack.isTuckedAtEdge = false
+        guard let resting = restingPanelFrame, let layout = currentEdgeTuckLayout() else {
+            stack.setEdgeTuckOffset(0, clipped: false, animated: false)
+            return
+        }
+        let duration = (animated && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion) ? edgeSlideDuration : 0
+        if duration > 0 {
+            panel.setFrame(layout.animatedPanelFrame, display: true)
+            stack.setEdgeTuckOffset(layout.tuckedStackOffsetX, clipped: true, animated: false)
+            stack.setEdgeTuckOffset(layout.restingStackOffsetX, clipped: true, animated: true, duration: duration)
+            edgeAnimationTask = Task { [weak self, weak panel, weak stack] in
+                try? await Task.sleep(for: .seconds(duration))
+                guard !Task.isCancelled, let self, let panel, let stack,
+                      self.edgeAnimationGeneration == generation, !self.isTuckedAtEdge else { return }
+                panel.setFrame(resting, display: true)
+                stack.setEdgeTuckOffset(0, clipped: false, animated: false)
+                stack.updatePointerHover()
+            }
+        } else {
+            panel.setFrame(resting, display: true)
+            stack.setEdgeTuckOffset(0, clipped: false, animated: false)
+            stack.updatePointerHover()
+        }
     }
 
     private func updateHoverPreviewShortcut() {
@@ -1180,6 +1388,7 @@ public final class QuickAccessController {
     /// app coming forward, so the app in front stays in front and is typed in again once the keys go back.
     private func focus(on id: UUID?) {
         guard let id, items.contains(where: { $0.id == id }) else { return }
+        if isTuckedAtEdge { untuckFromEdge(animated: true) }
         if !visibleItems.contains(where: { $0.id == id }) { _ = selectOverflowItem(id) }
         guard let panel, let stack else { return }
         panel.allowsKey = true
@@ -1232,6 +1441,7 @@ public final class QuickAccessController {
             panel.orderOut(nil)
             panel.orderFrontRegardless()
         }
+        scheduleEdgeTuckIfEligible(delay: edgeHideLeaveDelay)
     }
 
     /// The keyboard moves to the newest card when the card that had it is gone.
@@ -1245,7 +1455,10 @@ public final class QuickAccessController {
     }
 
     private func previewClosed() {
-        guard let token = quickLookFocusReturn?.token else { return }
+        guard let token = quickLookFocusReturn?.token else {
+            scheduleEdgeTuckIfEligible(delay: edgeHideLeaveDelay)
+            return
+        }
         RunLoop.main.perform { [weak self] in
             MainActor.assumeIsolated {
                 guard let self, let session = self.quickLookFocusReturn, session.token == token else { return }
@@ -1255,7 +1468,11 @@ public final class QuickAccessController {
                 }
                 let target = self.quickLookFocusReturnTarget(for: session)
                 self.quickLookFocusReturn = nil
-                if let target { self.focus(on: target) }
+                if let target {
+                    self.focus(on: target)
+                } else {
+                    self.scheduleEdgeTuckIfEligible(delay: self.edgeHideLeaveDelay)
+                }
             }
         }
         updateHoverPreviewShortcut()

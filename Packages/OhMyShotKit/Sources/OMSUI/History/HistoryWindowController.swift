@@ -203,7 +203,7 @@ public final class HistoryWindowController: NSWindowController, NSWindowDelegate
         guard readingShown == nil, let textReader else { return }
         readingShown = Task { [weak self] in
             var wasReading = false
-            for await count in Observations({ textReader.reading }) {
+            for await count in observeValues({ textReader.reading }) {
                 guard let self else { break }
                 self.model.reading = count
                 if count > 0 {

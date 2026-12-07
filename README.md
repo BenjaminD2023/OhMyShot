@@ -28,7 +28,7 @@
 
 <p align="center">
   <a href="https://github.com/BenjaminD2023/OhMyShot/releases"><img src="https://img.shields.io/github/v/release/BenjaminD2023/OhMyShot" alt="Latest fork release"></a>
-  <img src="https://img.shields.io/badge/macOS_26%2B-Apple_silicon-111111?logo=apple&logoColor=white" alt="macOS 26 or later on Apple silicon">
+  <img src="https://img.shields.io/badge/macOS_15%2B-Apple_silicon-111111?logo=apple&logoColor=white" alt="macOS 15 or later on Apple silicon">
   <a href="LICENSE"><img src="https://img.shields.io/github/license/BenjaminD2023/OhMyShot?color=blue" alt="License: GPL-3.0"></a>
 </p>
 
@@ -201,9 +201,9 @@ Updates use this fork’s signed feed (Settings › General › Updates); see [t
 
 ### Requirements
 
-- macOS 26 or later on Apple silicon
-- Xcode 27 or later (the app uses the macOS 27 SDK), with its Metal Toolchain (used by the optional VLM pack):
-  `xcodebuild -downloadComponent MetalToolchain`
+- macOS 15 Sequoia or later on Apple silicon (Liquid Glass, HDR dual-capture, Vision document table recognition, and direct overlay translation use macOS 26+ APIs; Screen Replay requires macOS 27+)
+- Xcode 27 or later (the app is built with the macOS 27 SDK), with its Metal Toolchain (the VLM pack's MLX kernels
+  need it): `xcodebuild -downloadComponent MetalToolchain`
 - [XcodeGen](https://github.com/yonaskolb/XcodeGen): `brew install xcodegen`
 
 ### Build and run

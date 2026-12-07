@@ -39,15 +39,18 @@ public final class AnnotationSession {
     /// way or an edit undone or redone; if memory then fails it, the capture stands in.
     public var picture: CGImage {
         let transform = document.transform
-        if let pictureCache, pictureCache.transform == transform { return pictureCache.image }
+        let adjustments = document.adjustments?.normalized
+        if let pictureCache, pictureCache.transform == transform, pictureCache.adjustments == adjustments {
+            return pictureCache.image
+        }
         let image = document.picture(from: base) ?? base
-        keepPicture(image, for: transform)
+        keepPicture(image, for: transform, adjustments: adjustments)
         return image
     }
 
-    /// Remembers the picture `transform` makes, and lets go of what was read from the one before it.
-    private func keepPicture(_ image: CGImage, for transform: CaptureTransform?) {
-        pictureCache = (transform, image)
+    /// Remembers the picture `transform` and `adjustments` make, and lets go of what was read from the one before it.
+    private func keepPicture(_ image: CGImage, for transform: CaptureTransform?, adjustments: MediaColorAdjustments?) {
+        pictureCache = (transform, adjustments, image)
         edgeCache = nil
         blurCache = nil
         redactionCache = nil
@@ -159,7 +162,7 @@ public final class AnnotationSession {
     /// The background last set, which the next one starts from.
     @ObservationIgnored public private(set) var lastBackdrop: Backdrop
     @ObservationIgnored private let defaults: UserDefaults
-    @ObservationIgnored private var pictureCache: (transform: CaptureTransform?, image: CGImage)?
+    @ObservationIgnored private var pictureCache: (transform: CaptureTransform?, adjustments: MediaColorAdjustments?, image: CGImage)?
     @ObservationIgnored private var edgeCache: (canvas: CGRect, picture: CGImage, edges: EdgeAnalysis)?
     @ObservationIgnored private var blurCache: (canvas: CGRect, picture: CGImage, marks: [Annotation], image: CGImage?)?
     @ObservationIgnored private var redactionCache: (images: [Annotation], picture: CGImage, source: Redactor.Source?)?
@@ -509,6 +512,17 @@ public final class AnnotationSession {
         var document = self.document
         document.watermark = watermark
         if let watermark, let data = try? JSONEncoder().encode(watermark) { defaults.set(data, forKey: Self.watermarkKey) }
+        if isInLiveChange { updateLive(document) } else { commit(document, actionName: actionName) }
+    }
+
+    /// Changes non-destructive color adjustments and image filters as one undoable step (or a live drag step).
+    public func changeAdjustments(_ actionName: String, _ change: (inout MediaColorAdjustments) -> Void) {
+        var adjustments = document.adjustments ?? .identity
+        change(&adjustments)
+        let normalized = adjustments.normalized
+        guard normalized != document.adjustments?.normalized else { return }
+        var document = self.document
+        document.adjustments = normalized
         if isInLiveChange { updateLive(document) } else { commit(document, actionName: actionName) }
     }
 
@@ -1021,7 +1035,7 @@ public final class AnnotationSession {
         let original = AnnotationDocument(pixelSize: document.pixelSize, scale: originalScale)
         guard document != original else { return }
         nextCounterOverrides.removeAll()
-        keepPicture(base, for: nil)
+        keepPicture(base, for: nil, adjustments: nil)
         commit(original, selecting: [], actionName: String(localized: "Revert to Original", bundle: .module))
     }
 
@@ -1126,7 +1140,7 @@ public final class AnnotationSession {
             NSSound.beep()
             return
         }
-        keepPicture(image, for: updated.transform)
+        keepPicture(image, for: updated.transform, adjustments: updated.adjustments?.normalized)
         commit(updated, actionName: Self.actionName(for: operation))
     }
 

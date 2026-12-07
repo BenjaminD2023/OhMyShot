@@ -110,22 +110,13 @@ final class ToolRail: NSView {
     /// Glass, or a solid capsule with Reduce Transparency; swapped when the setting changes.
     private func installContainer() {
         let wantsSolid = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
-        let isSolid = !(container is NSGlassEffectView) && container.superview != nil
+        let isSolid = !GlassSurface.isGlass(container) && container.superview != nil
         guard container.superview == nil || wantsSolid != isSolid else { return }
         container.removeFromSuperview()
         stack.removeFromSuperview()
         backing.removeFromSuperview()
-        if wantsSolid {
-            let solid = NSView()
-            solid.wantsLayer = true
-            solid.addSubview(stack)
-            container = solid
-        } else {
-            let glass = NSGlassEffectView()
-            backing.addSubview(stack)
-            glass.contentView = backing
-            container = glass
-        }
+        container = GlassSurface.makeContainer(reduceTransparency: wantsSolid)
+        GlassSurface.install(content: stack, backing: backing, in: container)
         addSubview(container, positioned: .below, relativeTo: nil)
         needsLayout = true
     }
@@ -162,15 +153,8 @@ final class ToolRail: NSView {
         super.layout()
         let radius = bounds.width / 2
         container.frame = bounds
-        if let glass = container as? NSGlassEffectView {
-            glass.cornerRadius = radius
-            backing.frame = glass.bounds
-            backing.layer?.cornerRadius = radius
-            stack.frame = backing.bounds
-        } else {
-            container.layer?.cornerRadius = radius
-            stack.frame = container.bounds
-        }
+        GlassSurface.layout(container: container, backing: backing, cornerRadius: radius)
+        stack.frame = GlassSurface.contentBounds(of: container, backing: backing)
         layer?.cornerRadius = radius
         layer?.shadowPath = CGPath(roundedRect: bounds, cornerWidth: radius, cornerHeight: radius, transform: nil)
     }
@@ -207,11 +191,7 @@ final class ToolRail: NSView {
     private func applyAppearance() {
         let contrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
         effectiveAppearance.performAsCurrentDrawingAppearance {
-            if container is NSGlassEffectView {
-                backing.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
-            } else {
-                container.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
-            }
+            GlassSurface.setBackgroundColor(NSColor.windowBackgroundColor.cgColor, container: container, backing: backing)
             let dark = effectiveAppearance.isDark
             layer?.borderWidth = contrast ? 1 : 0.5
             layer?.borderColor = contrast ? (dark ? CGColor(gray: 1, alpha: 0.5) : CGColor(gray: 0, alpha: 0.35)) : NSColor.separatorColor.cgColor

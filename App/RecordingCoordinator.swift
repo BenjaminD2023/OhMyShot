@@ -505,7 +505,12 @@ final class RecordingCoordinator {
                 recordsWindow: window != nil, inputMonitoringAllowed: KeyMonitor.isAllowed, mode: settings.recordingKeystrokeMode
             ),
             targetWindowID: window?.id, targetPID: window.flatMap { target in
-                target.pid ?? source.filter.includedWindows.first { $0.windowID == target.id }?.owningApplication?.processID
+                if let pid = target.pid { return pid }
+                if let pid = source.windowOwnerPID { return pid }
+                if #available(macOS 15.2, *) {
+                    return source.filter.includedWindows.first { $0.windowID == target.id }?.owningApplication?.processID
+                }
+                return nil
             }
         )
     }
@@ -761,6 +766,8 @@ final class RecordingCoordinator {
 
     /// Open recording windows, by the recording's place in the history.
     var windows: [UUID: RecordingWindowController] = [:]
+    /// Open standalone video player windows for external files opened directly from disk (never copied to history).
+    var playerWindows: [URL: RecordingWindowController] = [:]
     /// The recordings with a window open (a recording window, or a Studio window that is open or still exporting
     /// after it closed): they hold their files, which the windows keep edits in.
     var openCaptureIDs: Set<UUID> {

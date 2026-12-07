@@ -198,7 +198,9 @@ struct TextRecognitionView: View {
                 }
             }
         }
-        ToolbarSpacer(.fixed, placement: .primaryAction)
+        if #available(macOS 26, *) {
+            ToolbarSpacer(.fixed, placement: .primaryAction)
+        }
         ToolbarItem(placement: .primaryAction) {
             copyControl
                 .keyboardShortcut("c", modifiers: [.command, .shift])
@@ -232,7 +234,7 @@ struct TextRecognitionView: View {
         } label: {
             copyLabel
         }
-        .buttonStyle(.glassProminent)
+        .prominentGlassButtonStyle()
         .help(copyHelp)
     }
 

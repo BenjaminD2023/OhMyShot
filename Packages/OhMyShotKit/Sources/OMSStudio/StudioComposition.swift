@@ -330,20 +330,34 @@ nonisolated public struct StudioComposition: @unchecked Sendable {
             timeRange: CMTimeRange(start: .zero, end: composition.duration), trackID: video.trackID, cameraTrackID: cameraTrackID,
             renderer: renderer, segments: segments, reusesFrames: reusesFrames
         )
-        var configuration = AVVideoComposition.Configuration(
-            customVideoCompositorClass: StudioCompositor.self, frameDuration: CMTime(value: 1, timescale: CMTimeScale(fps)),
-            instructions: [instruction], renderSize: renderer.layout.canvas
-        )
         // The recording's colors, kept: its frames come in as they are, the movie's frames are tagged alike,
         // and the compositor draws in that color space. Untagged, the movie came out lighter than the
         // recording (a gray of 111 played as 121).
         let colors = Colors(of: try await sourceVideo.load(.formatDescriptions).first)
-        configuration.colorPrimaries = colors.primaries
-        configuration.colorTransferFunction = colors.transferFunction
-        configuration.colorYCbCrMatrix = colors.matrix
+        let videoComposition: AVVideoComposition
+        if #available(macOS 26, *) {
+            var configuration = AVVideoComposition.Configuration(
+                customVideoCompositorClass: StudioCompositor.self, frameDuration: CMTime(value: 1, timescale: CMTimeScale(fps)),
+                instructions: [instruction], renderSize: renderer.layout.canvas
+            )
+            configuration.colorPrimaries = colors.primaries
+            configuration.colorTransferFunction = colors.transferFunction
+            configuration.colorYCbCrMatrix = colors.matrix
+            videoComposition = AVVideoComposition(configuration: configuration)
+        } else {
+            let mutable = AVMutableVideoComposition()
+            mutable.customVideoCompositorClass = StudioCompositor.self
+            mutable.frameDuration = CMTime(value: 1, timescale: CMTimeScale(fps))
+            mutable.instructions = [instruction]
+            mutable.renderSize = renderer.layout.canvas
+            mutable.colorPrimaries = colors.primaries
+            mutable.colorTransferFunction = colors.transferFunction
+            mutable.colorYCbCrMatrix = colors.matrix
+            videoComposition = mutable
+        }
         try Task.checkCancellation()
         return StudioComposition(
-            asset: composition.copy() as? AVComposition ?? composition, videoComposition: AVVideoComposition(configuration: configuration),
+            asset: composition.copy() as? AVComposition ?? composition, videoComposition: videoComposition,
             renderer: renderer, duration: duration, colors: colors,
             audioTracks: audioTracks, segments: segments
         )

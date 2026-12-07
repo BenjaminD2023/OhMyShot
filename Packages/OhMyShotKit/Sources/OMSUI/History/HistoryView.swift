@@ -139,7 +139,7 @@ struct HistoryView: View {
                         }
                         // A card dragged out takes every selected capture when it is one of them, as in Finder, else
                         // itself alone; nothing when one of their copies can't be made.
-                        .dragContainer(for: HandedOverFile.self) { (dragged: UUID) in model.filesToHandOver(from: dragged) }
+                        .modifier(HistoryDragContainerModifier(model: model))
                         .padding(.horizontal, Self.inset)
                         .padding(.vertical, 20)
                     }
@@ -451,8 +451,8 @@ struct HistoryView: View {
         let keep = model.settings.historyRetention == .never
             ? String(localized: "History is off, so captures are removed when their card closes.", bundle: .module)
             : String(localized: "Captures stay here for \(model.settings.historyRetention.duration).", bundle: .module)
-        guard let shortcut = KeyboardShortcuts.getShortcut(for: CaptureShortcut.captureArea.name) else { return keep }
-        return Sentences.joined(keep, String(localized: "Press \(shortcut.description) to capture an area.", bundle: .module))
+        guard let keys = HotkeyCenter.displayKeys(for: CaptureShortcut.captureArea.name) else { return keep }
+        return Sentences.joined(keep, String(localized: "Press \(keys) to capture an area.", bundle: .module))
     }
 
     private var dark: Bool { colorScheme == .dark }
@@ -699,5 +699,19 @@ private struct SelectionBarButton: View {
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
+    }
+}
+
+private struct HistoryDragContainerModifier: ViewModifier {
+    let model: HistoryModel
+
+    func body(content: Content) -> some View {
+        if #available(macOS 26, *) {
+            content.dragContainer(for: HandedOverFile.self) { (dragged: UUID) in
+                model.filesToHandOver(from: dragged)
+            }
+        } else {
+            content
+        }
     }
 }

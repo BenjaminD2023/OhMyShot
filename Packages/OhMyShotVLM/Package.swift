@@ -13,7 +13,7 @@ let swiftSettings: [SwiftSetting] = [
 // compiled only by xcodebuild (SwiftPM can't), so `swift build` here checks the code but can't run it on the GPU.
 let package = Package(
     name: "OhMyShotVLM",
-    platforms: [.macOS(.v26)],
+    platforms: [.macOS(.v15)],
     products: [
         .library(name: "OMSVLM", targets: ["OMSVLM"]),
     ],

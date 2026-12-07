@@ -69,6 +69,69 @@ public enum QuickAccessPlacement {
     /// How close to the corner's place cards put down count as in the corner.
     public static let snap: CGFloat = 12
 
+    /// How many points of the cards stay peeking out from the screen edge while auto-hidden.
+    public static let edgePeek: CGFloat = 18
+
+    /// Frames and stack offsets for smoothly tucking Quick Access cards against the display edge without
+    /// spilling onto neighboring monitors or blocking clicks outside the peeking tab.
+    public struct EdgeTuckLayout: Equatable, Sendable {
+        /// Resting panel frame when tucked, flush against the screen edge (`width == peek + margin`).
+        public let tuckedPanelFrame: CGRect
+        /// Expanded clipping panel frame used during the slide animation, strictly inside `screen.frame`.
+        public let animatedPanelFrame: CGRect
+        /// Stack origin X inside `animatedPanelFrame` when revealed (aligns pixel-for-pixel with `resting`).
+        public let restingStackOffsetX: CGFloat
+        /// Stack origin X inside `animatedPanelFrame` when tucked.
+        public let tuckedStackOffsetX: CGFloat
+        /// Stack origin X inside `tuckedPanelFrame` when tucked at rest.
+        public let tuckedStackOriginXInTuckedPanel: CGFloat
+        /// On-screen bounds of the peeking card sliver while tucked.
+        public let visiblePeekFrame: CGRect
+    }
+
+    public static func edgeTuckLayout(
+        resting: CGRect,
+        corner: QuickAccessCorner,
+        screen: CGRect,
+        margin: CGFloat,
+        peek: CGFloat = edgePeek
+    ) -> EdgeTuckLayout {
+        let clampedPeek = max(4, min(peek, resting.width - margin * 2))
+        let tuckedWidth = min(clampedPeek + margin, screen.width)
+        let cardHeight = max(0, resting.height - margin * 2)
+        if corner.slidesFromLeft {
+            let animMinX = screen.minX
+            let animMaxX = max(resting.maxX, animMinX + tuckedWidth)
+            let animatedPanel = CGRect(x: animMinX, y: resting.minY, width: animMaxX - animMinX, height: resting.height)
+            let tuckedPanel = CGRect(x: animMinX, y: resting.minY, width: tuckedWidth, height: resting.height)
+            let tuckedStackScreenX = screen.minX + clampedPeek - (resting.width - margin)
+            let visiblePeek = CGRect(x: screen.minX, y: resting.minY + margin, width: clampedPeek, height: cardHeight)
+            return EdgeTuckLayout(
+                tuckedPanelFrame: tuckedPanel,
+                animatedPanelFrame: animatedPanel,
+                restingStackOffsetX: resting.minX - animMinX,
+                tuckedStackOffsetX: tuckedStackScreenX - animMinX,
+                tuckedStackOriginXInTuckedPanel: tuckedStackScreenX - tuckedPanel.minX,
+                visiblePeekFrame: visiblePeek
+            )
+        } else {
+            let animMaxX = screen.maxX
+            let animMinX = min(resting.minX, animMaxX - tuckedWidth)
+            let animatedPanel = CGRect(x: animMinX, y: resting.minY, width: animMaxX - animMinX, height: resting.height)
+            let tuckedPanel = CGRect(x: animMaxX - tuckedWidth, y: resting.minY, width: tuckedWidth, height: resting.height)
+            let tuckedStackScreenX = screen.maxX - clampedPeek - margin
+            let visiblePeek = CGRect(x: screen.maxX - clampedPeek, y: resting.minY + margin, width: clampedPeek, height: cardHeight)
+            return EdgeTuckLayout(
+                tuckedPanelFrame: tuckedPanel,
+                animatedPanelFrame: animatedPanel,
+                restingStackOffsetX: resting.minX - animMinX,
+                tuckedStackOffsetX: tuckedStackScreenX - animMinX,
+                tuckedStackOriginXInTuckedPanel: tuckedStackScreenX - tuckedPanel.minX,
+                visiblePeekFrame: visiblePeek
+            )
+        }
+    }
+
     /// The display the stack goes to for a capture taken on `capture`: the one with the pointer when that is
     /// asked for and known.
     public static func display(forCaptureOn capture: CGDirectDisplayID, pointerOn pointer: CGDirectDisplayID?, followsPointer: Bool) -> CGDirectDisplayID {

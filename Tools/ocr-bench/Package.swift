@@ -5,7 +5,7 @@ import PackageDescription
 // them. Run it with `swift run -c release --package-path Tools/ocr-bench ocr-bench`.
 let package = Package(
     name: "ocr-bench",
-    platforms: [.macOS(.v26)],
+    platforms: [.macOS(.v15)],
     dependencies: [
         .package(path: "../../Packages/OhMyShotKit"),
     ],

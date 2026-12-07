@@ -85,7 +85,7 @@ private struct ReleaseNotesView: View {
             HStack {
                 Spacer()
                 Button(action: done) { Text("Let’s Go", bundle: .module).padding(.horizontal, 8) }
-                    .buttonStyle(.glassProminent).controlSize(.large).keyboardShortcut(.defaultAction)
+                    .prominentGlassButtonStyle().controlSize(.large).keyboardShortcut(.defaultAction)
             }.padding(.horizontal, 28).padding(.vertical, 18)
         }.background(Color(nsColor: .windowBackgroundColor))
     }

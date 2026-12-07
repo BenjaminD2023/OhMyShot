@@ -107,7 +107,7 @@ struct DebugOnboardingHooks {
         ))
         let file = URL(filePath: "/tmp/ohmyshot-onboarding-preview.png")
         let item = QuickAccessItem(id: UUID(), fileURL: file, thumbnail: cg, pixelWidth: 640, pixelHeight: 400,
-                                   displayID: NSScreen.main?.cgDirectDisplayID ?? 0, savedURL: saved ? file : nil)
+                                   displayID: NSScreen.main?.displayID ?? 0, savedURL: saved ? file : nil)
         cards.add(item)
         cards.showFirstCaptureHint(for: item.id, isCopied: copies)
         Self.cards = cards

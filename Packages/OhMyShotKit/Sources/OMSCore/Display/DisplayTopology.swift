@@ -41,7 +41,7 @@ public final class DisplayTopology {
 extension DisplayInfo {
     @MainActor
     init?(screen: NSScreen) {
-        guard let id = screen.cgDirectDisplayID else { return nil }
+        guard let id = screen.displayID else { return nil }
         let pixelSize: CGSize
         if let mode = CGDisplayCopyDisplayMode(id) {
             pixelSize = CGSize(width: mode.pixelWidth, height: mode.pixelHeight)

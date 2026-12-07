@@ -340,7 +340,8 @@ nonisolated public final class StudioRenderer: @unchecked Sendable {
             movie = bubble(look, picture: picture, cutout: cutout, opacity: bubbleOpacity, over: movie)
         }
         if let caption = caption(at: time) { movie = caption.composited(over: movie) }
-        return movie.cropped(to: CGRect(origin: .zero, size: layout.canvas))
+        let output = movie.cropped(to: CGRect(origin: .zero, size: layout.canvas))
+        return project.colorAdjustments.apply(to: output)
     }
 
     private func drawingClicks(

@@ -89,6 +89,7 @@ extension CompositionRoot {
             .init(title: String(localized: "Log Displays")) { hooks.logDisplays() },
             .init(title: String(localized: "Log Active Resources")) { hooks.logResources() },
             .init(title: String(localized: "Show Onboarding")) { [weak self] in self?.replayOnboarding() },
+            .init(title: String(localized: "Show Donation Invite")) { [weak self] in self?.showDonationInvitePreview() },
             .init(title: String(localized: "Relaunch")) { Relauncher.relaunch() },
         ]
         #else

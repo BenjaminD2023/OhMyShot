@@ -11,6 +11,8 @@ struct StudioView: View {
     @Bindable var model: StudioWindowModel
     let player: NSView
     let swatches: [StudioWindowController.Swatch]
+    var sourcePath: String? = nil
+    var appName: String? = nil
 
     var body: some View {
         HStack(spacing: 0) {
@@ -31,7 +33,10 @@ struct StudioView: View {
                         + StudioRedactionLane.height(for: document.project.redactions))
             }
             Divider()
-            StudioInspector(document: document, swatches: swatches, choosePicture: { model.controller?.chooseBackgroundPicture() }) { time in
+            StudioInspector(
+                document: document, swatches: swatches, sourcePath: sourcePath, appName: appName,
+                choosePicture: { model.controller?.chooseBackgroundPicture() }
+            ) { time in
                 model.controller?.pausePlayback()
                 model.controller?.seek(toRecordingTime: time)
             }
@@ -191,7 +196,9 @@ struct StudioView: View {
             .accessibilityLabel(model.saved ? Text("Saved", bundle: .module) : Text("Save", bundle: .module))
             .disabled(model.progress != nil)
         }
-        ToolbarSpacer(.fixed, placement: .primaryAction)
+        if #available(macOS 26, *) {
+            ToolbarSpacer(.fixed, placement: .primaryAction)
+        }
         ToolbarItem(placement: .primaryAction) {
             Button {
                 model.controller?.copyMovie()
@@ -203,7 +210,7 @@ struct StudioView: View {
                 }
                 .labelStyle(.titleAndIcon)
             }
-            .buttonStyle(.glassProminent)
+            .prominentGlassButtonStyle()
             .help(Text("Copy the movie (⌘C)", bundle: .module))
             .disabled(model.progress != nil)
         }
@@ -400,12 +407,15 @@ struct TransportBar: View {
 struct StudioInspector: View {
     @Bindable var document: StudioDocument
     let swatches: [StudioWindowController.Swatch]
+    var sourcePath: String? = nil
+    var appName: String? = nil
     /// Asks for a picture for the background, in a sheet over the window.
     let choosePicture: () -> Void
     let seekToMask: (Double) -> Void
     @Environment(\.colorSchemeContrast) private var contrast
     /// The Blurred recording tile's picture: a frame of the recording, blurred, once it is read.
     @State private var blurredFrame: CGImage?
+    @State private var sourceInfo: VideoInspectorInfo?
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -685,6 +695,65 @@ struct StudioInspector: View {
                 }
             } header: {
                 Text("Crop", bundle: .module)
+            }
+
+            Section {
+                Toggle(isOn: $document.project.colorAdjustments.isColorEnabled) {
+                    Text("Color Adjustments", bundle: .module)
+                }
+                LabeledSlider(
+                    title: Text("Brightness", bundle: .module),
+                    value: colorSliderBinding(\.brightness),
+                    range: MediaColorAdjustments.sliderRange,
+                    reading: { "\(Int($0.rounded()))" },
+                    document: document
+                )
+                LabeledSlider(
+                    title: Text("Contrast", bundle: .module),
+                    value: colorSliderBinding(\.contrast),
+                    range: MediaColorAdjustments.sliderRange,
+                    reading: { "\(Int($0.rounded()))" },
+                    document: document
+                )
+                LabeledSlider(
+                    title: Text("Saturation", bundle: .module),
+                    value: colorSliderBinding(\.saturation),
+                    range: MediaColorAdjustments.sliderRange,
+                    reading: { "\(Int($0.rounded()))" },
+                    document: document
+                )
+                LabeledSlider(
+                    title: Text("Hue Shift", bundle: .module),
+                    value: colorSliderBinding(\.hueShift),
+                    range: MediaColorAdjustments.sliderRange,
+                    reading: { "\(Int($0.rounded()))" },
+                    document: document
+                )
+                Picker(selection: $document.project.colorAdjustments.filter) {
+                    ForEach(MediaImageFilter.allCases) { filter in
+                        Text(verbatim: filter.displayName).tag(filter)
+                    }
+                } label: {
+                    Text("Image Filter", bundle: .module)
+                }
+                LabeledSlider(
+                    title: Text("Strength", bundle: .module),
+                    accessibilityTitle: Text("Filter Strength", bundle: .module),
+                    value: $document.project.colorAdjustments.filterStrength,
+                    range: MediaColorAdjustments.strengthRange,
+                    reading: { "\(Int($0.rounded()))%" },
+                    document: document
+                )
+                .disabled(document.project.colorAdjustments.filter == .none)
+                if !document.project.colorAdjustments.isIdentity || document.project.colorAdjustments.isColorEnabled {
+                    Button {
+                        document.project.colorAdjustments = .identity
+                    } label: {
+                        Text("Restore Defaults", bundle: .module)
+                    }
+                }
+            } header: {
+                Text("Color & Filters", bundle: .module)
             }
 
             Section {
@@ -1015,6 +1084,82 @@ struct StudioInspector: View {
             } header: {
                 Text("Movie", bundle: .module)
             }
+
+            Section {
+                if let info = sourceInfo {
+                    LabeledContent {
+                        Text(verbatim: info.sourceLabel)
+                            .lineLimit(2)
+                            .truncationMode(.middle)
+                            .multilineTextAlignment(.trailing)
+                            .foregroundStyle(.secondary)
+                            .help(info.sourceLabel)
+                    } label: {
+                        Text("Source", bundle: .module)
+                    }
+                    LabeledContent {
+                        Text(verbatim: info.formattedFileSize)
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                    } label: {
+                        Text("File Size", bundle: .module)
+                    }
+                    if let rate = info.formattedDataRate {
+                        LabeledContent {
+                            Text(verbatim: rate)
+                                .monospacedDigit()
+                                .foregroundStyle(.secondary)
+                        } label: {
+                            Text("Data Rate", bundle: .module)
+                        }
+                    }
+                    if let video = info.primaryVideo {
+                        LabeledContent {
+                            Text(verbatim: video.formatSummary)
+                                .multilineTextAlignment(.trailing)
+                                .foregroundStyle(.secondary)
+                        } label: {
+                            Text("Video", bundle: .module)
+                        }
+                        LabeledContent {
+                            Text(verbatim: video.aspectRatio)
+                                .monospacedDigit()
+                                .foregroundStyle(.secondary)
+                        } label: {
+                            Text("Aspect Ratio", bundle: .module)
+                        }
+                        if let fps = video.formattedFPS {
+                            LabeledContent {
+                                Text(verbatim: fps)
+                                    .monospacedDigit()
+                                    .foregroundStyle(.secondary)
+                            } label: {
+                                Text("Encoded FPS", bundle: .module)
+                            }
+                        }
+                    }
+                    if let audio = info.primaryAudio {
+                        LabeledContent {
+                            Text(verbatim: audio.formatSummary)
+                                .multilineTextAlignment(.trailing)
+                                .foregroundStyle(.secondary)
+                        } label: {
+                            Text("Audio", bundle: .module)
+                        }
+                    }
+                } else {
+                    HStack {
+                        Spacer()
+                        ProgressView().controlSize(.small)
+                        Spacer()
+                    }
+                }
+            } header: {
+                Text("Source Info", bundle: .module)
+            }
+            .task(id: document.source) {
+                sourceInfo = await VideoInspectorInfo.load(from: document.source, sourcePath: sourcePath, appName: appName)
+            }
         }
         .formStyle(.grouped)
     }
@@ -1327,6 +1472,17 @@ struct StudioInspector: View {
 
     static func percent(_ value: Double) -> String {
         "\(Int((value * 100).rounded()))%"
+    }
+
+    private func colorSliderBinding(_ keyPath: WritableKeyPath<MediaColorAdjustments, Double>) -> Binding<Double> {
+        Binding {
+            document.project.colorAdjustments[keyPath: keyPath]
+        } set: { newValue in
+            var next = document.project.colorAdjustments
+            next.isColorEnabled = true
+            next[keyPath: keyPath] = newValue
+            document.project.colorAdjustments = next
+        }
     }
 
     static func seconds(_ value: Double) -> String {

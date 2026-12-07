@@ -386,7 +386,7 @@ private struct ShortcutButton: View {
     let action: () -> Void
 
     var body: some View {
-        let keys = KeyboardShortcuts.getShortcut(for: shortcut.name)?.description
+        let keys = HotkeyCenter.displayKeys(for: shortcut.name)
         Button(action: action) {
             Group {
                 if let keys {

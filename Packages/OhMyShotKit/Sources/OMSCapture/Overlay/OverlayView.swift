@@ -406,6 +406,33 @@ final class OverlayView: NSView {
         if let frame { show(frame, frozen: true) }
     }
 
+    /// Turns this display's overlay into Pick Color where it stands (All-In-One's Color): the frame stays held still,
+    /// the bar goes, and the color loupe follows `globalPointer`.
+    func turnToColor(pointer globalPointer: CGPoint, colorFormat: ColorFormat) {
+        let frame = capturedFrame
+        reset(
+            pointer: globalPointer, mode: .area, windows: [], showsToolbar: false, purpose: .color, colorFormat: colorFormat,
+            captureLoupeStyle: captureLoupeStyle, captureLoupeSize: captureLoupeSize
+        )
+        if let frame { show(frame, frozen: true) }
+    }
+
+    /// Shows or hides the temporary Self-Timer delay bar above All-In-One's mode bar.
+    func setSelfTimerBar(delay: Int?) {
+        let normalized = delay.map { max($0, 1) }
+        selfTimerDelay = normalized
+        showsSelfTimerBar = !toolbar.isHidden && normalized != nil
+        if let normalized {
+            selfTimerBar.configure(selected: normalized)
+        }
+        selfTimerBar.isHidden = !showsSelfTimerBar
+        selfTimerBar.alphaValue = 1
+        layoutSelfTimerBar()
+        updateHelp()
+        withoutAnimation { updateHintPill() }
+        window?.invalidateCursorRects(for: self)
+    }
+
     /// Switches between dragging a region and clicking a window, keeping the pointer where it is.
     func switchMode(to mode: Mode, windows: [WindowTarget]) {
         transientContent.isHidden = mode != .area
@@ -1274,6 +1301,8 @@ final class OverlayView: NSView {
             }
         case .fullscreen:
             delegate?.overlayViewDidRequestDisplayCapture(self)
+        case .color:
+            delegate?.overlayViewDidRequestColor(self)
         case .measure:
             delegate?.overlayViewDidRequestMeasure(self)
         case .cancel:

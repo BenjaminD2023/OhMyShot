@@ -572,6 +572,8 @@ nonisolated public struct StudioProject: Codable, Equatable, Sendable {
     public var speeds: [Speed]
     /// Normalized crop rectangle (`0...1`, top-left origin) in recording coordinates; nil uses the full recording.
     public var crop: CGRect?
+    /// Non-destructive color adjustments and image filter applied to the movie.
+    public var colorAdjustments: MediaColorAdjustments
 
     /// Effective export maximum side in pixels (`outputMaxSide` when set, otherwise `StudioRenderer.largestSide`).
     public var resolvedOutputMaxSide: Double {
@@ -594,7 +596,8 @@ nonisolated public struct StudioProject: Codable, Equatable, Sendable {
         aspect: Aspect = .auto, cursor: Cursor = Cursor(), zooms: [Zoom] = [], cuts: [ClosedRange<Double>] = [], showsKeys: Bool = true,
         keystrokeMode: KeystrokeMode = .all, automaticZooms: Bool = true, camera: Camera = Camera(), motionBlur: Bool = true,
         quality: Quality = .standard, cameraSegments: [CameraSegment] = [], outputMaxSide: Int? = nil, framesPerSecond: Int? = nil,
-        audio: Audio = Audio(), speeds: [Speed] = [], crop: CGRect? = nil, showsCursor: Bool = true, redactions: [RedactionMask] = []
+        audio: Audio = Audio(), speeds: [Speed] = [], crop: CGRect? = nil, showsCursor: Bool = true, redactions: [RedactionMask] = [],
+        colorAdjustments: MediaColorAdjustments = .identity
     ) {
         self.background = background
         self.padding = padding
@@ -618,11 +621,12 @@ nonisolated public struct StudioProject: Codable, Equatable, Sendable {
         self.audio = audio
         self.speeds = speeds
         self.crop = Self.normalizedCrop(crop)
+        self.colorAdjustments = colorAdjustments
     }
 
     private enum CodingKeys: String, CodingKey {
         case background, padding, cornerRadius, shadow, aspect, cursor, zooms, cuts, showsKeys, keystrokeMode, automaticZooms, camera, cameraSegments, motionBlur, quality,
-            outputMaxSide, framesPerSecond, audio, speeds, crop, showsCursor, redactions
+            outputMaxSide, framesPerSecond, audio, speeds, crop, showsCursor, redactions, colorAdjustments
     }
 
     /// A project saved before a setting existed takes its default.
@@ -652,6 +656,7 @@ nonisolated public struct StudioProject: Codable, Equatable, Sendable {
         audio = try container.decodeIfPresent(Audio.self, forKey: .audio) ?? defaults.audio
         speeds = try container.decodeIfPresent([Speed].self, forKey: .speeds) ?? []
         crop = Self.normalizedCrop(try container.decodeIfPresent(CGRect.self, forKey: .crop))
+        colorAdjustments = (try? container.decodeIfPresent(MediaColorAdjustments.self, forKey: .colorAdjustments)) ?? .identity
     }
 
     /// Makes the times the camera filled what was recorded (`fills`, in the recording's seconds) stretches of

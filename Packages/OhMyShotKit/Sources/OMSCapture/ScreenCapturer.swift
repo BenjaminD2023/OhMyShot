@@ -18,21 +18,37 @@ public final class ScreenCapturer {
         }
 
         func shot(shadow: Bool, showsCursor: Bool, size: CGSize? = nil) async throws -> CGImage {
-            let configuration = SCScreenshotConfiguration()
-            configuration.dynamicRange = .sdr
+            if #available(macOS 26, *) {
+                let configuration = SCScreenshotConfiguration()
+                configuration.dynamicRange = .sdr
+                configuration.showsCursor = showsCursor
+                ScreenCapturer.configureWindowScreenshotShadows(configuration, shadow: shadow, isDisplayBound: sourceRect != nil)
+                if let sourceRect {
+                    configuration.sourceRect = sourceRect
+                    configuration.includeChildWindows = false
+                }
+                if let size {
+                    configuration.width = Int(size.width)
+                    configuration.height = Int(size.height)
+                }
+                let output = try await SCScreenshotManager.captureScreenshot(contentFilter: filter, configuration: configuration)
+                guard let image = output.sdrImage else { throw CaptureError.emptyResult }
+                return image
+            }
+            let configuration = SCStreamConfiguration()
+            configuration.captureDynamicRange = .SDR
             configuration.showsCursor = showsCursor
-            ScreenCapturer.configureWindowScreenshotShadows(configuration, shadow: shadow, isDisplayBound: sourceRect != nil)
-            if let sourceRect {
-                configuration.sourceRect = sourceRect
+            configuration.ignoreShadowsSingleWindow = !shadow
+            if sourceRect != nil {
+                configuration.ignoreGlobalClipSingleWindow = !shadow
+                configuration.sourceRect = sourceRect!
                 configuration.includeChildWindows = false
             }
             if let size {
                 configuration.width = Int(size.width)
                 configuration.height = Int(size.height)
             }
-            let output = try await SCScreenshotManager.captureScreenshot(contentFilter: filter, configuration: configuration)
-            guard let image = output.sdrImage else { throw CaptureError.emptyResult }
-            return image
+            return try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration)
         }
     }
 
@@ -404,6 +420,7 @@ public final class ScreenCapturer {
         return await WindowPicture.render(base: native, matte: matte, backdrop: display, shadow: shadow)
     }
 
+    @available(macOS 26, *)
     static func configureWindowScreenshotShadows(
         _ configuration: SCScreenshotConfiguration, shadow: Bool, isDisplayBound: Bool
     ) {
@@ -550,15 +567,25 @@ public final class ScreenCapturer {
             guard let scDisplay = current.displays.first(where: { $0.displayID == display.id }) else { continue }
             let below = Self.wallpaperWindows(in: current.windows, on: scDisplay)
             guard !below.isEmpty else { continue }
-            let configuration = SCScreenshotConfiguration()
-            configuration.showsCursor = false
-            configuration.dynamicRange = .sdr
-            configuration.width = Int(display.pixelSize.width)
-            configuration.height = Int(display.pixelSize.height)
-            let output = try? await SCScreenshotManager.captureScreenshot(
-                contentFilter: SCContentFilter(display: scDisplay, including: below), configuration: configuration
-            )
-            if let image = output?.sdrImage { pictures[display.id] = image }
+            let filter = SCContentFilter(display: scDisplay, including: below)
+            if #available(macOS 26, *) {
+                let configuration = SCScreenshotConfiguration()
+                configuration.showsCursor = false
+                configuration.dynamicRange = .sdr
+                configuration.width = Int(display.pixelSize.width)
+                configuration.height = Int(display.pixelSize.height)
+                let output = try? await SCScreenshotManager.captureScreenshot(contentFilter: filter, configuration: configuration)
+                if let image = output?.sdrImage { pictures[display.id] = image }
+            } else {
+                let configuration = SCStreamConfiguration()
+                configuration.showsCursor = false
+                configuration.captureDynamicRange = .SDR
+                configuration.width = Int(display.pixelSize.width)
+                configuration.height = Int(display.pixelSize.height)
+                if let image = try? await SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration) {
+                    pictures[display.id] = image
+                }
+            }
         }
         return pictures
     }
@@ -729,12 +756,21 @@ public final class ScreenCapturer {
         let filter = SCContentFilter(desktopIndependentWindow: window)
         // Its pixels are the stream's only at the display's scale.
         guard CGFloat(filter.pointPixelScale) == display.pixelsPerPoint else { return nil }
-        let configuration = SCScreenshotConfiguration()
-        configuration.showsCursor = false
-        configuration.dynamicRange = .sdr
-        configuration.ignoreShadows = true
-        guard let output = try? await SCScreenshotManager.captureScreenshot(contentFilter: filter, configuration: configuration),
-              let image = output.sdrImage,
+        let image: CGImage?
+        if #available(macOS 26, *) {
+            let configuration = SCScreenshotConfiguration()
+            configuration.showsCursor = false
+            configuration.dynamicRange = .sdr
+            configuration.ignoreShadows = true
+            image = (try? await SCScreenshotManager.captureScreenshot(contentFilter: filter, configuration: configuration))?.sdrImage
+        } else {
+            let configuration = SCStreamConfiguration()
+            configuration.showsCursor = false
+            configuration.captureDynamicRange = .SDR
+            configuration.ignoreShadowsSingleWindow = true
+            image = try? await SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration)
+        }
+        guard let image,
               let corners = ViewCorners(alphaOf: image, most: Int((64 * display.pixelsPerPoint).rounded()))?.only(shared), !corners.isEmpty
         else { return nil }
         return corners
@@ -787,18 +823,33 @@ public final class ScreenCapturer {
         let captured = region.map { $0.intersection(display.frame) } ?? display.frame
         guard !captured.isEmpty else { throw CaptureError.emptyResult }
 
-        let configuration = SCScreenshotConfiguration()
-        configuration.showsCursor = showsCursor
-        configuration.dynamicRange = dynamicRange == .sdr ? .sdr : .bothSDRAndHDR
-        if region != nil {
-            configuration.sourceRect = AreaFrame.local(captured, on: display)
-        }
-        // Ask for framebuffer pixels explicitly so scaled display modes come out 1:1.
-        configuration.width = Int((captured.width * display.pixelsPerPoint).rounded())
-        configuration.height = Int((captured.height * display.pixelsPerPoint).rounded())
+        let width = Int((captured.width * display.pixelsPerPoint).rounded())
+        let height = Int((captured.height * display.pixelsPerPoint).rounded())
+        if #available(macOS 26, *) {
+            let configuration = SCScreenshotConfiguration()
+            configuration.showsCursor = showsCursor
+            configuration.dynamicRange = dynamicRange == .sdr ? .sdr : .bothSDRAndHDR
+            if region != nil {
+                configuration.sourceRect = AreaFrame.local(captured, on: display)
+            }
+            // Ask for framebuffer pixels explicitly so scaled display modes come out 1:1.
+            configuration.width = width
+            configuration.height = height
 
-        let output = try await SCScreenshotManager.captureScreenshot(contentFilter: filter, configuration: configuration)
-        guard let image = output.sdrImage else { throw CaptureError.emptyResult }
-        return CapturedFrame(image: image, hdrImage: output.hdrImage, displayID: display.id, frame: captured)
+            let output = try await SCScreenshotManager.captureScreenshot(contentFilter: filter, configuration: configuration)
+            guard let image = output.sdrImage else { throw CaptureError.emptyResult }
+            return CapturedFrame(image: image, hdrImage: output.hdrImage, displayID: display.id, frame: captured)
+        } else {
+            let configuration = SCStreamConfiguration()
+            configuration.showsCursor = showsCursor
+            configuration.captureDynamicRange = .SDR
+            if region != nil {
+                configuration.sourceRect = AreaFrame.local(captured, on: display)
+            }
+            configuration.width = width
+            configuration.height = height
+            let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration)
+            return CapturedFrame(image: image, hdrImage: nil, displayID: display.id, frame: captured)
+        }
     }
 }

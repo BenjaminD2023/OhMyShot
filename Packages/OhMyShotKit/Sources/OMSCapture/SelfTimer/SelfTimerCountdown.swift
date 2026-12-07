@@ -209,7 +209,7 @@ final class CountdownDisc: NSView {
 
     init(seconds: Int) {
         self.seconds = seconds
-        container = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency ? NSView() : NSGlassEffectView()
+        container = GlassSurface.makeContainer()
         super.init(frame: .zero)
         wantsLayer = true
         layer?.masksToBounds = false
@@ -219,13 +219,8 @@ final class CountdownDisc: NSView {
         layer?.shadowOffset = CGSize(width: 0, height: -3)
 
         backing.wantsLayer = true
-        if let glass = container as? NSGlassEffectView {
-            glass.cornerRadius = diameter / 2
-            glass.contentView = backing
-        } else {
-            container.wantsLayer = true
-            container.addSubview(backing)
-        }
+        GlassSurface.attach(backing: backing, to: container)
+        GlassSurface.layout(container: container, cornerRadius: diameter / 2)
         addSubview(container)
         for line in [track, ring] {
             line.fillColor = nil

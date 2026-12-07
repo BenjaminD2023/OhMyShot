@@ -344,12 +344,9 @@ extension DebugHooks {
             var filter = SCContentFilter(display: display, including: [app], exceptingWindows: statusItems)
             let area = cards.frame.insetBy(dx: -320, dy: -40).intersection(display.frame)
             let scale = CGFloat(filter.pointPixelScale)
-            let configuration = SCScreenshotConfiguration()
-            configuration.dynamicRange = .sdr
-            configuration.showsCursor = false
-            configuration.sourceRect = area.offsetBy(dx: -display.frame.minX, dy: -display.frame.minY)
-            configuration.width = Int((area.width * scale).rounded())
-            configuration.height = Int((area.height * scale).rounded())
+            let sourceRect = area.offsetBy(dx: -display.frame.minX, dy: -display.frame.minY)
+            let width = Int((area.width * scale).rounded())
+            let height = Int((area.height * scale).rounded())
             try FileManager.default.createDirectory(at: Self.snapshotDirectory, withIntermediateDirectories: true)
             if frames == 1 {
                 first()
@@ -366,10 +363,27 @@ extension DebugHooks {
             }
             let start = ContinuousClock.now
             for frame in 0..<frames {
-                let output = try await SCScreenshotManager.captureScreenshot(contentFilter: filter, configuration: configuration)
+                let image: CGImage?
+                if #available(macOS 26, *) {
+                    let configuration = SCScreenshotConfiguration()
+                    configuration.dynamicRange = .sdr
+                    configuration.showsCursor = false
+                    configuration.sourceRect = sourceRect
+                    configuration.width = width
+                    configuration.height = height
+                    image = try await SCScreenshotManager.captureScreenshot(contentFilter: filter, configuration: configuration).sdrImage
+                } else {
+                    let configuration = SCStreamConfiguration()
+                    configuration.captureDynamicRange = .SDR
+                    configuration.showsCursor = false
+                    configuration.sourceRect = sourceRect
+                    configuration.width = width
+                    configuration.height = height
+                    image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration)
+                }
                 let time = ContinuousClock.now - start
                 if frames > 1, frame == 0 { first() }
-                guard let image = output.sdrImage else { continue }
+                guard let image else { continue }
                 let file = Self.snapshotDirectory.appending(path: frames == 1 ? "\(name).png" : String(format: "%@-%02d.png", name, frame))
                 try await ImageExporter.write(image, to: file, format: .png)
                 Log.app.notice("debug.qa-screen \(file.lastPathComponent, privacy: .public) at \(time.components.seconds * 1000 + time.components.attoseconds / 1_000_000_000_000_000, privacy: .public) ms")

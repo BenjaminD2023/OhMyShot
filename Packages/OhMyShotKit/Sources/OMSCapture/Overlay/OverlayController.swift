@@ -179,11 +179,17 @@ public final class OverlayController {
         public var showsCopy: Bool
 
         public var windowSnapshots: WindowSnapshotOptions?
+        /// Default Self-Timer countdown delay (seconds) offered by All-In-One's timer tool.
+        public var selfTimerDelay: Int
 
-        public init(offersUpload: Bool = false, showsCopy: Bool = true, windowSnapshots: WindowSnapshotOptions? = nil) {
+        public init(
+            offersUpload: Bool = false, showsCopy: Bool = true, windowSnapshots: WindowSnapshotOptions? = nil,
+            selfTimerDelay: Int = 5
+        ) {
             self.offersUpload = offersUpload
             self.showsCopy = showsCopy
             self.windowSnapshots = windowSnapshots
+            self.selfTimerDelay = max(selfTimerDelay, 1)
         }
     }
 
@@ -327,7 +333,7 @@ public final class OverlayController {
     private var frozenWindowSnapshots: [CGWindowID: WindowSnapshot] = [:]
     private var captureTransientWantsHDR = false
     var previousApp: NSRunningApplication?
-    private var session = 0
+    var session = 0
     private var displayFrameArrived = false
     private var frameLeases: [CGDirectDisplayID: ActiveResources.Lease] = [:]
     private var windowLease: ActiveResources.Lease?
@@ -1202,13 +1208,21 @@ public final class OverlayController {
         allInOneSetup?.debugAct(action)
     }
 
-    /// Chooses All-In-One's mode before an area, as its bar or its letter key would: "text", "scroll", "record".
+    /// Chooses All-In-One's mode before an area, as its bar or its letter key would: "markup", "text", "translate",
+    /// "scroll", "record", "timer".
     public func debugChooseAllInOneMode(_ name: String) {
         guard let view = entries.values.first?.view else { return }
+        if name == "color" {
+            overlayViewDidRequestColor(view)
+            return
+        }
         let choice: AllInOneChoice? = switch name {
+        case "markup": .markUp
         case "text": .text
+        case "translate": .translate
         case "scroll": .scroll
         case "record": .record
+        case "timer": .selfTimer(nil)
         default: nil
         }
         if let choice { overlayView(view, didChooseMode: choice) }
@@ -1978,7 +1992,7 @@ public final class OverlayController {
         displayFrameArrived = true
     }
 
-    private func captureOverlayDisplay(
+    func captureOverlayDisplay(
         _ display: DisplayInfo, showsCursor: Bool, includingOwnWindowID: CGWindowID?
     ) async throws -> CapturedFrame {
         #if DEBUG
@@ -2709,7 +2723,7 @@ extension OverlayController {
     }
 
     func captureAllInOneTextWithFocusSensitiveTargets(
-        _ selectedTargets: [WindowTarget], area: CGRect, display: DisplayInfo
+        _ selectedTargets: [WindowTarget], choice: AllInOneChoice = .text, area: CGRect, display: DisplayInfo
     ) {
         let ordered = orderedForComposition(selectedTargets)
         guard let cachedSnapshotsByID = isolatedTextPregrabs(for: selectedTargets) else {
@@ -2723,7 +2737,7 @@ extension OverlayController {
                 failAllInOneTextSnapshot(at: area)
                 return
             }
-            end(.allInOneWindows(.text, selectedTargets, area, display: display, frozen: frame))
+            end(.allInOneWindows(choice, selectedTargets, area, display: display, frozen: frame))
             return
         }
         guard let store = snapshotStore else {
@@ -2748,7 +2762,7 @@ extension OverlayController {
                     self.failAllInOneTextSnapshot(at: area)
                     return
                 }
-                self.end(.allInOneWindows(.text, selectedTargets, area, display: display, frozen: frame))
+                self.end(.allInOneWindows(choice, selectedTargets, area, display: display, frozen: frame))
             } catch {
                 guard let self, self.isActive, self.session == session, !Task.isCancelled else { return }
                 self.failAllInOneTextSnapshot(at: area)
@@ -2788,7 +2802,7 @@ extension OverlayController {
             end(.allInOneWindowSnapshots(
                 snapshots, action: action, area: area, display: display, attribution: attribution, modifiers: []
             ))
-        case .text:
+        case .text, .translate:
             let hasUnsafeFallback = snapshots.contains {
                 $0.isFrozenDisplayCrop && ($0.target.isPopupMenu || $0.target.isFocusSensitive)
             }
@@ -2799,8 +2813,8 @@ extension OverlayController {
                 onWindowSnapshotError?(area)
                 return
             }
-            end(.allInOneWindows(.text, allInOneCaptureWindows, area, display: display, frozen: frame))
-        case .scroll, .record:
+            end(.allInOneWindows(choice, allInOneCaptureWindows, area, display: display, frozen: frame))
+        case .markUp, .selfTimer, .color, .scroll, .record:
             break
         }
     }
@@ -2900,7 +2914,7 @@ extension OverlayController {
     static func snap(_ snap: TextSnap?, whileChoosing choice: AllInOneChoice?) -> TextSnap? {
         switch choice {
         case .record?, .scroll?: nil
-        case .screenshot?, .text?, nil: snap
+        case .screenshot?, .markUp?, .selfTimer?, .text?, .translate?, .color?, nil: snap
         }
     }
 
@@ -3193,8 +3207,8 @@ extension OverlayController: OverlayViewDelegate {
               purpose == .screenshot || purpose == .annotate || purpose == .color else { return false }
         // All-In-One keeps its screenshot purpose while its next area is for text or recording.
         switch allInOneMode {
-        case .text?, .record?, .scroll?: return false
-        case .screenshot?, nil: break
+        case .text?, .translate?, .record?, .scroll?: return false
+        case .screenshot?, .markUp?, .selfTimer?, .color?, nil: break
         }
         // The mouse press identifies this pixel; an earlier arrow-key nudge belongs only to a keyboard pick.
         // Claim the gesture even before the first frame arrives, so it cannot begin an area by accident.
@@ -3479,7 +3493,15 @@ extension OverlayController: OverlayViewDelegate {
         refreshAllInOneWindowSelection(leavingWindowMode: leavesWindowMode)
         if leavesWindowMode { overlayView(view, didSwitchTo: .area) }
         let mark = next.flatMap(AllInOneBar.Choice.init(purpose:))
-        for entry in entries.values { entry.view.markPurpose(mark) }
+        if case .selfTimer(let explicit) = next {
+            currentSelfTimerDelay = explicit ?? currentSelfTimerDelay ?? options.allInOne?.selfTimerDelay ?? 5
+        } else {
+            currentSelfTimerDelay = options.selfTimerDelay
+        }
+        for entry in entries.values {
+            entry.view.markPurpose(mark)
+            entry.view.setSelfTimerBar(delay: currentSelfTimerDelay)
+        }
         loadHoverWindows()
         updateHover(at: pointer ?? NSEvent.mouseLocation)
         VoiceOver.announce(allInOneSelectionAnnouncement, from: view)
@@ -3499,16 +3521,82 @@ extension OverlayController: OverlayViewDelegate {
     private var allInOneSelectionAnnouncement: String {
         switch allInOneMode {
         case nil where allInOneAreaOnly: String(localized: "Area only. Press Space or click Auto for automatic selection.", bundle: .module)
+        case .markUp?: String(localized: "Mark Up. Drag over an area to mark it up in place.", bundle: .module)
         case .text?: String(localized: "Text. Drag over text to copy it.", bundle: .module)
+        case .translate?: String(localized: "Translate. Drag over text to translate it.", bundle: .module)
+        case .selfTimer?: String(localized: "Self-Timer. Choose an area or window to capture after the countdown.", bundle: .module)
         case .scroll?: String(localized: "Scrolling capture. Drag over the part that scrolls.", bundle: .module)
         case .record?: String(localized: "Record. Drag over an area to record it.", bundle: .module)
-        case .screenshot?, nil: String(localized: "Capture. Click a window or drag over an area, then choose what to do with it.", bundle: .module)
+        case .screenshot?, .color?, nil: String(localized: "Capture. Click a window or drag over an area, then choose what to do with it.", bundle: .module)
         }
     }
 
     func overlayViewDidRequestMeasure(_ view: OverlayView) {
         guard isAllInOne, drag == nil else { return }
         turnToMeasure()
+    }
+
+    func overlayViewDidRequestColor(_ view: OverlayView) {
+        guard isAllInOne, drag == nil else { return }
+        turnToColor()
+    }
+
+    /// All-In-One's Pick Color (pre-selection I or post-selection C): switches the session in place into the color
+    /// picker over the frozen screen, keeping any captured display frames and restoring all displays if called from
+    /// a framed area.
+    func turnToColor() {
+        setup?.removeFromSuperview()
+        setup = nil
+        purpose = .color
+        options.allInOne = nil
+        currentSelfTimerDelay = nil
+        cancelHoverSnapshot()
+        cancelStartupSnapshots()
+        clearSelectionSnapshots()
+        clearAllInOneSetupSnapshots()
+        pointerHitTester?.close()
+        pointerHitTester = nil
+        pointerSelectionWasCycled = false
+        snapshotStore?.close()
+        snapshotStore = nil
+        cursorSnapshotStore?.close()
+        cursorSnapshotStore = nil
+        loadSnapshotChoices = nil
+        refreshSnapshotCatalog = nil
+        allInOneMode = nil
+        selection = SelectionModel(bounds: .zero, pixelsPerPoint: 1)
+        dragDisplay = nil
+        hoverWindows = []
+        hovered = nil
+        pressedWindow = nil
+        allInOneSelectedWindows = []
+        allInOneCaptureWindows = []
+        selectedWindows = []
+        framed = nil
+        cancelTextDetections()
+        snapsToText = false
+        let point = pointer ?? NSEvent.mouseLocation
+        for entry in entries.values {
+            entry.panel.level = OverlayPanel.selectionLevel
+            entry.panel.configureInput(acceptingInput: true, suppressingInputUntilComparison: false)
+            entry.view.turnToColor(pointer: point, colorFormat: colorFormat)
+            if presentsPanels, !entry.panel.isVisible {
+                entry.panel.orderFrontRegardless()
+            }
+        }
+        giveKeyboard(to: currentLayout.display(at: point))
+        updateCursorVisibility(at: point)
+        Log.capture.notice("All-In-One turned to Pick Color")
+        if let display = currentLayout.display(at: point), let view = entries[display.id]?.view {
+            VoiceOver.announce(announcement, from: view)
+        }
+        let missing = currentLayout.displays.filter { entries[$0.id]?.view.frame() == nil }
+        if !missing.isEmpty {
+            let session = self.session
+            Task { [weak self] in
+                await self?.loadFrames(for: missing, session: session, probe: LatencyProbe("overlay.color"), cancelsOnFirstFailure: false) {}
+            }
+        }
     }
 
     /// All-In-One's Measure: the session measures from here on, in place, so no second session takes the keyboard back
@@ -3560,7 +3648,7 @@ extension OverlayController: OverlayViewDelegate {
     func overlayViewDidRequestWindowPicker(_ view: OverlayView) {
         guard isActive, windowPicker == nil, drag == nil, !isAnnotating,
               purpose == .screenshot || purpose == .record else { return }
-        if allInOneMode == .text || allInOneMode == .scroll {
+        if allInOneMode == .text || allInOneMode == .translate || allInOneMode == .scroll || allInOneMode == .markUp {
             overlayView(view, didSwitchTo: .window)
             return
         }

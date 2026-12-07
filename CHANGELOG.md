@@ -8,6 +8,9 @@ Each entry links its implementation commits or merged pull request and credits v
 
 ## [Unreleased]
 
+- Integrate macOS 15 compatibility, double-tap modifier shortcuts, unified All-In-One tools, video inspector and color filters, edge auto-hide and donation links.
+- Fix horizontal scrolling capture overlap, compression and alignment.
+
 - Integrate page straightening, PaddleOCR-VL-1.8 and model-pack update reminders.
 - Repair overlays after Space changes, Quick Access placement and covered window edges.
 

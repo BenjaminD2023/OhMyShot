@@ -76,10 +76,16 @@ extension CaptureCoordinator {
         case .text:
             desktopHide?.release()
             readAllInOneText(windows: windows, area: area, frozen: frozen, context: context)
+        case .translate:
+            desktopHide?.release()
+            translateAllInOne(windows: windows, area: area, frozen: frozen, context: context)
+        case .selfTimer(let delay):
+            desktopHide?.release()
+            startAllInOneSelfTimer(delay: delay, windows: windows, area: area, context: context)
         case .scroll:
             desktopHide?.release()
             startAllInOneScroll(area, windowID: windowID, context: context)
-        case .record:
+        case .record, .markUp, .color:
             desktopHide?.release()
         }
     }
@@ -149,6 +155,41 @@ extension CaptureCoordinator {
             allInOneText(area, frozen, [])
         }
         else { reportCaptureFailure() }
+    }
+
+    private func translateAllInOne(windows: [WindowTarget], area: CGRect, frozen: CapturedFrame?, context: OverlayCaptureContext) {
+        if windows.isEmpty {
+            if let allInOneTranslateWithPolicy {
+                allInOneTranslateWithPolicy(area, frozen, [], context.allowsCloud)
+            } else {
+                reportCaptureFailure()
+            }
+            return
+        }
+        if let frozen, let allInOneTranslateWithPolicy {
+            allInOneTranslateWithPolicy(area, frozen, windows, context.allowsCloud)
+            return
+        }
+        if let onTranslateWindowsWithPolicy {
+            onTranslateWindowsWithPolicy(windows, context.allowsCloud)
+        } else {
+            reportCaptureFailure()
+        }
+    }
+
+    private func startAllInOneSelfTimer(delay: Int?, windows: [WindowTarget], area: CGRect, context: OverlayCaptureContext) {
+        let effective = effectiveOptions(context.followUp.options)
+        let seconds = max(delay ?? effective.selfTimerDelay, 1)
+        let target: SelfTimerTarget
+        if windows.isEmpty {
+            noteLastArea(area)
+            target = .area(area)
+        } else if windows.count == 1 {
+            target = .window(windows[0], [])
+        } else {
+            target = .windows(windows, [])
+        }
+        countDown(to: target, seconds: seconds, copiesToClipboard: context.copiesToClipboard, followUp: context.followUp)
     }
 
     private func startAllInOneScroll(_ area: CGRect, windowID: CGWindowID?, context: OverlayCaptureContext) {

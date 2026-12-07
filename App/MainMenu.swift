@@ -88,10 +88,11 @@ enum MainMenu {
             item.tag = Int(action.rawValue)
         }
 
-        // Answered by the annotation editor, which turns, flips, and resizes its picture; off with no editor in front.
+        // Answered by the annotation editor and recording window.
         let image = submenu(String(localized: "Image"), in: menu)
         let size = image.addItem(withTitle: String(localized: "Image Size…"), action: Selector(("showImageSize:")), keyEquivalent: "i")
         size.keyEquivalentModifierMask = [.command, .option]
+        image.addItem(withTitle: String(localized: "Color & Filters…"), action: Selector(("showColorAdjustments:")), keyEquivalent: "")
         image.addItem(.separator())
         image.addItem(withTitle: String(localized: "Rotate Left"), action: Selector(("rotateLeft:")), keyEquivalent: "l")
         image.addItem(withTitle: String(localized: "Rotate Right"), action: Selector(("rotateRight:")), keyEquivalent: "r")
@@ -103,6 +104,8 @@ enum MainMenu {
         let window = submenu(String(localized: "Window"), in: menu)
         window.addItem(withTitle: String(localized: "Minimize"), action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
         window.addItem(withTitle: String(localized: "Zoom"), action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")
+        window.addItem(.separator())
+        window.addItem(withTitle: String(localized: "Show Movie Inspector"), action: Selector(("toggleInspector:")), keyEquivalent: "i")
         window.addItem(.separator())
         window.addItem(withTitle: String(localized: "Bring All to Front"), action: #selector(NSApplication.arrangeInFront(_:)), keyEquivalent: "")
         NSApp.windowsMenu = window

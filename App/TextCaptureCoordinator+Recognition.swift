@@ -681,7 +681,7 @@ extension TextCaptureCoordinator {
 
     private func watchHandwritingReader(for controller: TextRecognitionWindowController) -> Task<Void, Never> {
         Task { [weak self, weak controller] in
-            for await available in Observations({ [weak self] in self?.installedHandwritingReader != nil }) {
+            for await available in observeValues({ [weak self] in self?.installedHandwritingReader != nil }) {
                 guard !Task.isCancelled, let controller else { return }
                 if available {
                     controller.localHandwritingReader = { [weak self] image in

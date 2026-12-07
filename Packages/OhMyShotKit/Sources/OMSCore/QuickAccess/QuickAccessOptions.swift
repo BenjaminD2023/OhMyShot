@@ -101,6 +101,8 @@ public struct QuickAccessPreferences: Equatable, Sendable {
     public var size: QuickAccessSize
     /// Whether the cards go to the display with the pointer, instead of the one the capture was taken on.
     public var onPointerDisplay: Bool
+    /// Whether the Quick Access stack automatically tucks to the screen edge when idle, revealing on hover.
+    public var autoHidesAtEdge: Bool
     /// Seconds a card stays before it closes by itself; 0 for never.
     public var closeAfter: Int
     public var closeAction: QuickAccessCloseAction
@@ -114,6 +116,7 @@ public struct QuickAccessPreferences: Equatable, Sendable {
         offset: CGSize = .zero,
         size: QuickAccessSize = .medium,
         onPointerDisplay: Bool = false,
+        autoHidesAtEdge: Bool = false,
         closeAfter: Int = 3,
         closeAction: QuickAccessCloseAction = .close,
         closesAfterAction: Bool = true,
@@ -123,6 +126,7 @@ public struct QuickAccessPreferences: Equatable, Sendable {
         self.offset = offset
         self.size = size
         self.onPointerDisplay = onPointerDisplay
+        self.autoHidesAtEdge = autoHidesAtEdge
         self.closeAfter = closeAfter
         self.closeAction = closeAction
         self.closesAfterAction = closesAfterAction

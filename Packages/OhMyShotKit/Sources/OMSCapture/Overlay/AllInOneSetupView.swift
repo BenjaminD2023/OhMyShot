@@ -3,17 +3,22 @@ import OMSCore
 import OMSDesign
 
 /// What All-In-One does with an area: capture it (with a follow-up such as copying or pinning, or as Settings say),
-/// read its text, capture it scrolling, or record it.
+/// mark it up in place, start a Self-Timer countdown, read or translate its text, pick a color, capture it scrolling,
+/// or record it.
 public enum AllInOneChoice: Equatable, Sendable {
     case screenshot(CaptureAction?)
+    case markUp
+    case selfTimer(Int?)
     case text
+    case translate
+    case color
     case scroll
     case record
 
     var usesWindowSnapshots: Bool {
         switch self {
-        case .screenshot, .text: true
-        case .scroll, .record: false
+        case .screenshot, .text, .translate: true
+        case .markUp, .selfTimer, .color, .scroll, .record: false
         }
     }
 }
@@ -101,8 +106,8 @@ final class AllInOneSetupView: AreaSetupView<AllInOneActionBar> {
     /// Capture does; Command-C copies either way.
     init(
         display: DisplayInfo, area: CGRect, offersUpload: Bool, showsCopy: Bool = true, kind: Kind = .allInOne,
-        ratio: AspectRatio? = nil, windowFrames: [CGRect] = [], toolbarHidden: Bool = false, annotates: Bool = false
-
+        ratio: AspectRatio? = nil, windowFrames: [CGRect] = [], toolbarHidden: Bool = false, annotates: Bool = false,
+        defaultSelfTimerDelay: Int = 5
     ) {
         self.offersUpload = offersUpload
         self.kind = kind
@@ -110,9 +115,11 @@ final class AllInOneSetupView: AreaSetupView<AllInOneActionBar> {
         self.windowFrames = windowFrames
         self.area = area
         self.ratio = ratio
-        super.init(display: display, bar: AllInOneActionBar(offersUpload: offersUpload, showsCopy: showsCopy, sizingOnly: kind == .sizing, annotates: annotates))
+        super.init(display: display, bar: AllInOneActionBar(
+            offersUpload: offersUpload, showsCopy: showsCopy, sizingOnly: kind == .sizing, annotates: annotates,
+            defaultSelfTimerDelay: defaultSelfTimerDelay
+        ))
         barHiddenByUser = toolbarHidden
-
         bar.onChoose = { [weak self] choice in self?.choose(choice) }
         bar.onCancel = { [weak self] in self?.onCancel?() }
         bar.onHide = { [weak self] in self?.setBarHidden(true) }
@@ -149,8 +156,8 @@ final class AllInOneSetupView: AreaSetupView<AllInOneActionBar> {
             return String(localized: "Press Return to capture the area. The arrow keys move the area; with Option they resize it. Tab goes to its width and height in pixels, to type them, and the aspect ratio button keeps a shape. Press Escape to cancel.", bundle: .module)
         }
         return offersUpload
-            ? String(localized: "Press Return to capture the area, Command-C to copy it, or Command-S to save it. E annotates, P pins, U uploads, O copies its text, S starts a scrolling capture, R records it, and F captures the whole screen. Press Delete to clear the area, or W or Space to choose a window. The arrow keys move the area; with Option they resize it. Tab goes to its width and height in pixels, to type them. Press Escape to cancel.", bundle: .module)
-            : String(localized: "Press Return to capture the area, Command-C to copy it, or Command-S to save it. E annotates, P pins, O copies its text, S starts a scrolling capture, R records it, and F captures the whole screen. Press Delete to clear the area, or W or Space to choose a window. The arrow keys move the area; with Option they resize it. Tab goes to its width and height in pixels, to type them. Press Escape to cancel.", bundle: .module)
+            ? String(localized: "Press Return to capture the area, Command-C to copy it, Command-S to save it, or Command-E to open in the editor. E marks up in place, P pins, U uploads, D starts a self-timer, O copies its text, T translates it, C picks a color, S starts a scrolling capture, R records it, and F captures the whole screen. Press Delete to clear the area, or W or Space to choose a window. The arrow keys move the area; with Option they resize it. Tab goes to its width and height in pixels, to type them. Press Escape to cancel.", bundle: .module)
+            : String(localized: "Press Return to capture the area, Command-C to copy it, Command-S to save it, or Command-E to open in the editor. E marks up in place, P pins, D starts a self-timer, O copies its text, T translates it, C picks a color, S starts a scrolling capture, R records it, and F captures the whole screen. Press Delete to clear the area, or W or Space to choose a window. The arrow keys move the area; with Option they resize it. Tab goes to its width and height in pixels, to type them. Press Escape to cancel.", bundle: .module)
     }
 
     private var toolbarInstructions: String {
@@ -416,7 +423,7 @@ final class AllInOneSetupView: AreaSetupView<AllInOneActionBar> {
         }
     }
 
-    /// ⌘C and ⌘S take the area here, before the main menu's Copy and Save would.
+    /// ⌘C, ⌘S, and ⌘E take the area here, before the main menu's Copy and Save would.
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         // While a size is typed, ⌘C and the others are the field's own.
@@ -424,18 +431,21 @@ final class AllInOneSetupView: AreaSetupView<AllInOneActionBar> {
         switch event.charactersIgnoringModifiers?.lowercased() {
         case "c": choose(.screenshot(.copy))
         case "s": choose(.screenshot(.save))
+        case "e": choose(.screenshot(.annotate))
         default: return super.performKeyEquivalent(with: event)
         }
         return true
     }
 
-    /// The letter keys' choices for the area (F, the whole display, aside): E, P, and U capture it to annotate, pin, or
-    /// upload; text, scrolling, and recording keep the letters the bar before the area gives them.
+    /// The letter keys' choices for the area (F, the whole display, aside): E marks up in place, P pins, U uploads,
+    /// D starts a self-timer, O reads text, T translates, C picks a color, S scrolls, and R records.
     static func choice(for character: String?) -> AllInOneChoice? {
         switch character {
-        case "e": .screenshot(.annotate)
+        case "e": .markUp
         case "p": .screenshot(.pin)
         case "u": .screenshot(.upload)
+        case "d": .selfTimer(nil)
+        case "c": .color
         default: character.flatMap(AllInOneBar.Choice.init(key:))?.purpose
         }
     }
@@ -470,7 +480,7 @@ final class AllInOneSetupView: AreaSetupView<AllInOneActionBar> {
         let keys: [String: (UInt16, String, NSEvent.ModifierFlags)] = [
             "return": (36, "\r", []), "escape": (53, "\u{1b}", []), "left": (123, "", []), "right": (124, "", []),
             "down": (125, "", []), "up": (126, "", []), "opt-right": (124, "", .option), "shift-down": (125, "", .shift),
-            "cmd-c": (8, "c", .command), "cmd-s": (1, "s", .command), "tab": (48, "\t", []),
+            "cmd-c": (8, "c", .command), "cmd-s": (1, "s", .command), "cmd-e": (14, "e", .command), "tab": (48, "\t", []),
             "cmd-a": (0, "a", .command), "cmd-z": (6, "z", .command), "backspace": (51, "\u{7F}", []),
             "delete": (117, "\u{F728}", []), "space": (49, " ", []),
         ]
@@ -517,6 +527,8 @@ final class AllInOneActionBar: CapsuleBar {
     var onDoneTyping: (() -> Void)?
     private var choices: [ObjectIdentifier: AllInOneChoice] = [:]
     private let sizeFields = AreaSizeFields()
+    private var timerChip: BarButton?
+    private let defaultSelfTimerDelay: Int
     private var ratioChip: BarButton!
     /// The ratio chip's width while it shows its symbol alone.
     private var squareRatioChip: NSLayoutConstraint?
@@ -563,7 +575,7 @@ final class AllInOneActionBar: CapsuleBar {
     var sizeFieldFrames: [CGRect] { sizeFields.fieldFrames.map { sizeFields.convert($0, to: self) } }
 
     /// How many ways to take the area the bar offers, for tests.
-    var choiceCount: Int { choices.count }
+    var choiceCount: Int { choices.count + (timerChip != nil ? 1 : 0) }
 
     /// What the size fields and the ratio chip show, for tests: "640 × 360 16:9".
     var shownSummary: String {
@@ -596,9 +608,45 @@ final class AllInOneActionBar: CapsuleBar {
         onRatio?(AspectRatio(width: sides[0], height: sides[1]))
     }
 
+    @objc private func timerClicked() {
+        guard let timerChip else { return }
+        let menu = NSMenu()
+        var delays = SelfTimerDelayBar.defaultDelays
+        if !delays.contains(defaultSelfTimerDelay) {
+            delays.append(defaultSelfTimerDelay)
+            delays.sort()
+        }
+        let immediate = NSMenuItem(
+            title: String(localized: "Start Timer (\(defaultSelfTimerDelay)s)", bundle: .module),
+            action: #selector(timerChosen(_:)),
+            keyEquivalent: ""
+        )
+        immediate.target = self
+        immediate.tag = defaultSelfTimerDelay
+        menu.addItem(immediate)
+        menu.addItem(.separator())
+        for seconds in delays {
+            let item = NSMenuItem(
+                title: String(localized: "\(seconds) seconds", bundle: .module),
+                action: #selector(timerChosen(_:)),
+                keyEquivalent: ""
+            )
+            item.target = self
+            item.tag = seconds
+            item.state = seconds == defaultSelfTimerDelay ? .on : .off
+            menu.addItem(item)
+        }
+        menu.popUp(under: timerChip)
+    }
+
+    @objc private func timerChosen(_ sender: NSMenuItem) {
+        onChoose?(.selfTimer(sender.tag > 0 ? sender.tag : nil))
+    }
+
     /// `sizingOnly` is Capture Area's (or Annotate Area's) size control: Capture/Annotate, the size, the shape,
     /// and Cancel, without the other ways to take the area.
-    init(offersUpload: Bool, showsCopy: Bool = true, sizingOnly: Bool = false, annotates: Bool = false) {
+    init(offersUpload: Bool, showsCopy: Bool = true, sizingOnly: Bool = false, annotates: Bool = false, defaultSelfTimerDelay: Int = 5) {
+        self.defaultSelfTimerDelay = max(defaultSelfTimerDelay, 1)
         super.init()
         addView(handle)
         handle.onMove = { [weak self] delta, point in self?.onMove?(delta, point) }
@@ -623,13 +671,22 @@ final class AllInOneActionBar: CapsuleBar {
                 add(.screenshot(.copy), symbol: "doc.on.doc", label: String(localized: "Copy", bundle: .module), help: String(localized: "Capture and copy (⌘C)", bundle: .module))
             }
             add(.screenshot(.save), symbol: "square.and.arrow.down", label: String(localized: "Save", bundle: .module), help: String(localized: "Capture and save to the export folder (⌘S)", bundle: .module))
-            add(.screenshot(.annotate), symbol: "pencil.and.scribble", label: String(localized: "Annotate", bundle: .module), help: String(localized: "Capture and annotate (E)", bundle: .module))
+            add(.markUp, symbol: "pencil.and.scribble", label: String(localized: "Mark Up", bundle: .module), help: String(localized: "Mark up the area in place (E) · ⌘E opens in editor", bundle: .module))
             add(.screenshot(.pin), symbol: "pin", label: String(localized: "Pin", bundle: .module), help: String(localized: "Capture and pin to the screen (P)", bundle: .module))
             if offersUpload {
                 add(.screenshot(.upload), symbol: "icloud.and.arrow.up", label: String(localized: "Upload", bundle: .module), help: String(localized: "Capture and upload (U)", bundle: .module))
             }
             addDivider()
+            let timer = addChip(
+                symbol: "timer", title: nil,
+                help: String(localized: "Capture after a delay (D)", bundle: .module),
+                target: self, action: #selector(timerClicked)
+            )
+            timer.setAccessibilityLabel(String(localized: "Self-Timer", bundle: .module))
+            timerChip = timer
             add(.text, symbol: "text.viewfinder", label: String(localized: "Capture Text", bundle: .module), help: String(localized: "Copy the text in the area (O)", bundle: .module))
+            add(.translate, symbol: "translate", label: String(localized: "Translate", bundle: .module), help: String(localized: "Translate the text in the area (T)", bundle: .module))
+            add(.color, symbol: "eyedropper", label: String(localized: "Pick Color", bundle: .module), help: String(localized: "Pick a color from the screen (C)", bundle: .module))
             add(.scroll, symbol: "arrow.up.and.down.text.horizontal", label: String(localized: "Scrolling Capture", bundle: .module), help: String(localized: "Capture the area as it scrolls (S)", bundle: .module))
             add(.record, symbol: "record.circle", label: String(localized: "Record", bundle: .module), help: String(localized: "Record the area (R)", bundle: .module))
         }

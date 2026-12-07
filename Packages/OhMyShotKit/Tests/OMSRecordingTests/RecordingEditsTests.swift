@@ -109,6 +109,29 @@ struct RecordingEditsTests {
         #expect(try Self.brand(of: trimmed) == "qt  ")
     }
 
+    @Test func colorAdjustmentsBakeIntoExportedMovieAndGIF() async throws {
+        let movie = try await Self.recording(seconds: 1, audio: false)
+        let brightened = Self.temporaryMP4()
+        let gifURL = FileManager.default.temporaryDirectory.appending(path: "RecordingEditsTests-\(UUID().uuidString).gif")
+        defer { [movie, brightened, gifURL].forEach { try? FileManager.default.removeItem(at: $0) } }
+
+        let originalLuma = try await Self.lumaOfFirstFrame(movie)
+        let adjustments = MediaColorAdjustments(isColorEnabled: true, brightness: 90, filter: .vivid, filterStrength: 60)
+        let result = try await RecordingFinisher.export(movie, to: brightened, edits: .init(adjustments: adjustments))
+        #expect((result.pixelWidth, result.pixelHeight) == (320, 240))
+        #expect(abs(result.duration - 1) < 0.05)
+
+        let brightenedLuma = try await Self.lumaOfFirstFrame(brightened)
+        #expect(brightenedLuma > originalLuma + 35, "Expected brighter frame: \(brightenedLuma) vs \(originalLuma)")
+
+        let gif = try await GIFMaker.make(
+            from: movie, to: gifURL,
+            options: .init(framesPerSecond: 10, scale: 0.5, adjustments: adjustments)
+        )
+        #expect(gif.frameCount > 0)
+        #expect(gif.pixelWidth == 160 && gif.pixelHeight == 120)
+    }
+
     // MARK: Helpers
 
     /// The file's major brand, which says what container it is: "qt  " for a QuickTime movie.

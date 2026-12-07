@@ -5,43 +5,82 @@ import QuartzCore
 import SwiftUI
 
 enum GuidesLayoutPopoverPlacement {
+    /// Clearance for the popover arrow and the display edge when clamping to a tight screen.
+    private static let verticalMargin: CGFloat = 28
+
     static func preferredEdge(anchorFrame: CGRect, visibleFrame: CGRect) -> NSRectEdge {
         let spaceBelow = max(0, anchorFrame.minY - visibleFrame.minY)
         let spaceAbove = max(0, visibleFrame.maxY - anchorFrame.maxY)
         return spaceBelow >= spaceAbove ? .minY : .maxY
     }
 
-    @MainActor
-    static func show(_ popover: NSPopover, relativeTo anchor: NSView) {
-        if let contentView = popover.contentViewController?.view {
-            contentView.layoutSubtreeIfNeeded()
-            let contentSize = contentView.fittingSize
-            if contentSize.width.isFinite, contentSize.height.isFinite, contentSize.width > 0, contentSize.height > 0 {
-                popover.contentSize = contentSize
-            }
-        }
+    static func availableHeight(anchorFrame: CGRect, visibleFrame: CGRect) -> CGFloat {
+        let spaceBelow = max(0, anchorFrame.minY - visibleFrame.minY)
+        let spaceAbove = max(0, visibleFrame.maxY - anchorFrame.maxY)
+        return max(0, max(spaceBelow, spaceAbove) - verticalMargin)
+    }
 
-        let edge: NSRectEdge
-        if let window = anchor.window, let screen = window.screen {
-            let anchorFrame = window.convertToScreen(anchor.convert(anchor.bounds, to: nil))
-            edge = preferredEdge(anchorFrame: anchorFrame, visibleFrame: screen.visibleFrame)
-        } else {
-            edge = .minY
+    @MainActor
+    private static func placement(for anchor: NSView) -> (edge: NSRectEdge, maxHeight: CGFloat?) {
+        guard let window = anchor.window, let screen = window.screen else {
+            return (.minY, nil)
+        }
+        let anchorFrame = window.convertToScreen(anchor.convert(anchor.bounds, to: nil))
+        let visibleFrame = screen.visibleFrame
+        return (
+            preferredEdge(anchorFrame: anchorFrame, visibleFrame: visibleFrame),
+            availableHeight(anchorFrame: anchorFrame, visibleFrame: visibleFrame)
+        )
+    }
+
+    @MainActor
+    private static func fitContentSize(
+        of contentView: NSView,
+        model: LayoutPopoverModel?,
+        availableHeight: CGFloat?
+    ) -> CGSize? {
+        if model?.maxHeight != nil {
+            model?.maxHeight = nil
+            contentView.invalidateIntrinsicContentSize()
+        }
+        contentView.layoutSubtreeIfNeeded()
+        var contentSize = contentView.fittingSize
+        if let availableHeight, availableHeight >= 240,
+           contentSize.height.isFinite, contentSize.height > availableHeight {
+            let clamped = floor(availableHeight)
+            if let model {
+                model.maxHeight = clamped
+                contentView.invalidateIntrinsicContentSize()
+                contentView.layoutSubtreeIfNeeded()
+                contentSize = contentView.fittingSize
+            }
+            contentSize.height = min(contentSize.height, clamped)
+        }
+        guard contentSize.width.isFinite, contentSize.height.isFinite,
+              contentSize.width > 0, contentSize.height > 0 else { return nil }
+        return contentSize
+    }
+
+    @MainActor
+    static func show(_ popover: NSPopover, relativeTo anchor: NSView, model: LayoutPopoverModel? = nil) {
+        let (edge, maxHeight) = placement(for: anchor)
+        if let contentView = popover.contentViewController?.view,
+           let contentSize = fitContentSize(of: contentView, model: model, availableHeight: maxHeight) {
+            popover.contentSize = contentSize
         }
         popover.show(relativeTo: anchor.bounds, of: anchor, preferredEdge: edge)
     }
 
     @MainActor
-    static func resize(_ popover: NSPopover, relativeTo anchor: NSView) {
+    static func resize(_ popover: NSPopover, relativeTo anchor: NSView, model: LayoutPopoverModel? = nil) {
         guard popover.isShown, let contentView = popover.contentViewController?.view else { return }
+        let (edge, maxHeight) = placement(for: anchor)
         contentView.invalidateIntrinsicContentSize()
-        contentView.layoutSubtreeIfNeeded()
-        let contentSize = contentView.fittingSize
-        guard contentSize.width.isFinite, contentSize.height.isFinite,
-              contentSize.width > 0, contentSize.height > 0,
-              contentSize != popover.contentSize else { return }
+        guard let contentSize = fitContentSize(of: contentView, model: model, availableHeight: maxHeight) else { return }
+        guard abs(contentSize.width - popover.contentSize.width) >= 0.5
+            || abs(contentSize.height - popover.contentSize.height) >= 0.5 else { return }
         popover.contentSize = contentSize
-        show(popover, relativeTo: anchor)
+        popover.show(relativeTo: anchor.bounds, of: anchor, preferredEdge: edge)
     }
 }
 
@@ -136,8 +175,9 @@ final class GuidesToolbar: NSPanel, ScreenCanvasToolbarFrameSource {
         if let popoverModel, let controller = bar.controller {
             if popoverModel.unit != controller.unit { popoverModel.unit = controller.unit }
             if popoverModel.config != controller.layout {
+                let kindChanged = popoverModel.config.kind != controller.layout.kind
                 popoverModel.config = controller.layout
-                scheduleLayoutPopoverResize()
+                if kindChanged { scheduleLayoutPopoverResize() }
             }
         }
     }
@@ -163,6 +203,8 @@ final class GuidesToolbar: NSPanel, ScreenCanvasToolbarFrameSource {
         popover = nil
         popoverModel = nil
         popoverAnchor = nil
+        bar.isLayoutPopoverShown = false
+        bar.refresh()
         syncNote()
     }
 
@@ -185,7 +227,7 @@ final class GuidesToolbar: NSPanel, ScreenCanvasToolbarFrameSource {
     private func scheduleLayoutPopoverResize() {
         DispatchQueue.main.async { [weak self] in
             guard let self, let popover = self.popover, let anchor = self.popoverAnchor else { return }
-            GuidesLayoutPopoverPlacement.resize(popover, relativeTo: anchor)
+            GuidesLayoutPopoverPlacement.resize(popover, relativeTo: anchor, model: self.popoverModel)
         }
     }
 
@@ -201,8 +243,11 @@ final class GuidesToolbar: NSPanel, ScreenCanvasToolbarFrameSource {
         model.unit = controller.unit
         model.backingScale = anchor.window?.backingScaleFactor ?? 2
         model.onChange = { [weak self, weak controller] config, recordUndo in
+            let previousKind = controller?.layout.kind
             controller?.updateLayout(config, recordUndo: recordUndo)
-            self?.scheduleLayoutPopoverResize()
+            if previousKind != config.kind {
+                self?.scheduleLayoutPopoverResize()
+            }
         }
         model.onApplyPreset = { [weak self, weak controller] preset in
             controller?.applyLayoutPreset(preset)
@@ -213,10 +258,12 @@ final class GuidesToolbar: NSPanel, ScreenCanvasToolbarFrameSource {
         popover.animates = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         popover.contentViewController = makeContent(model)
         popover.delegate = self
-        GuidesLayoutPopoverPlacement.show(popover, relativeTo: anchor)
+        GuidesLayoutPopoverPlacement.show(popover, relativeTo: anchor, model: model)
         self.popoverModel = model
         self.popover = popover
         self.popoverAnchor = anchor
+        bar.isLayoutPopoverShown = true
+        bar.refresh()
         syncNote()
     }
 }
@@ -229,6 +276,8 @@ extension GuidesToolbar: NSPopoverDelegate {
             popover = nil
             popoverModel = nil
             popoverAnchor = nil
+            bar.isLayoutPopoverShown = false
+            bar.refresh()
         }
         bar.controller?.restoreCanvasKeyboardIfNeeded()
         syncNote()
@@ -251,6 +300,7 @@ final class GuidesToolbarView: NSView {
 
     weak var controller: ScreenGuidesController?
     var onOpenLayoutPopover: ((NSView) -> Void)?
+    var isLayoutPopoverShown = false
 
     private var container = NSView()
     private let backing = NSView()
@@ -369,11 +419,7 @@ final class GuidesToolbarView: NSView {
         let capsule = capsuleRect
         let radius = capsule.height / 2
         container.frame = capsule
-        if let glass = container as? NSGlassEffectView {
-            glass.cornerRadius = radius
-        } else {
-            container.layer?.cornerRadius = radius
-        }
+        GlassSurface.layout(container: container, cornerRadius: radius)
         backing.frame = container.bounds
         backing.layer?.cornerRadius = radius
         stack.frame = backing.bounds
@@ -398,20 +444,12 @@ final class GuidesToolbarView: NSView {
 
     private func installContainer() {
         let wantsSolid = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
-        let isSolid = !(container is NSGlassEffectView) && container.superview != nil
+        let isSolid = !GlassSurface.isGlass(container) && container.superview != nil
         guard container.superview == nil || wantsSolid != isSolid else { return }
         container.removeFromSuperview()
         backing.removeFromSuperview()
-        if wantsSolid {
-            let solid = NSView()
-            solid.wantsLayer = true
-            solid.addSubview(backing)
-            container = solid
-        } else {
-            let glass = NSGlassEffectView()
-            glass.contentView = backing
-            container = glass
-        }
+        container = GlassSurface.makeContainer(reduceTransparency: wantsSolid)
+        GlassSurface.attach(backing: backing, to: container)
         addSubview(container, positioned: .below, relativeTo: nil)
         needsLayout = true
     }
@@ -471,7 +509,7 @@ final class GuidesToolbarView: NSView {
         }
         paint(actionChips[.layoutToggle], fills: fills, on: controller.layout.isEnabled)
         actionChips[.layoutToggle]?.setAccessibilityValue(controller.layout.isEnabled ? String(localized: "On", bundle: .module) : String(localized: "Off", bundle: .module))
-        paint(actionChips[.layoutOptions], fills: fills)
+        paint(actionChips[.layoutOptions], fills: fills, on: isLayoutPopoverShown)
         paint(actionChips[.labels], fills: fills, on: controller.showsLabels)
         actionChips[.labels]?.setAccessibilityValue(controller.showsLabels ? String(localized: "On", bundle: .module) : String(localized: "Off", bundle: .module))
         paint(actionChips[.snap], fills: fills, on: controller.snapsToGrid)

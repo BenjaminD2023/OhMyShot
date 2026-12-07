@@ -57,4 +57,29 @@ struct AllInOneMeasureTests {
         view.show(frame, frozen: OverlayController.Purpose.measure.holdsStill(freezesScreen: false))
         #expect(view.frame()?.image === frame.image && view.isFrozen)
     }
+
+    @Test func theOverlayTurnsToColorOnTheFrameItHolds() throws {
+        let frame = try Self.whiteFrame()
+        let view = OverlayView(display: Self.display)
+        defer { view.clear() }
+        view.reset(pointer: CGPoint(x: 400, y: 300), mode: .area, windows: [], showsToolbar: true, purpose: .screenshot, allInOne: true)
+        view.show(frame, frozen: false)
+        view.turnToColor(pointer: CGPoint(x: 400, y: 300), colorFormat: .hex)
+        #expect(view.frame()?.image === frame.image)
+        #expect(view.isFrozen && !view.isAllInOne)
+        #expect(view.accessibilityHelp()?.hasPrefix("Click or press Return to copy the color") == true)
+    }
+
+    @Test func allInOneTogglesSelfTimerDelayBar() {
+        let view = OverlayView(display: Self.display)
+        defer { view.clear() }
+        view.reset(pointer: CGPoint(x: 400, y: 300), mode: .area, windows: [], showsToolbar: true, purpose: .screenshot, allInOne: true)
+        #expect(view.debugSelfTimerDelay == nil)
+        view.setSelfTimerBar(delay: 5)
+        #expect(view.debugSelfTimerDelay == 5)
+        #expect(view.debugSelfTimerBarFrame != nil)
+        view.setSelfTimerBar(delay: nil)
+        #expect(view.debugSelfTimerDelay == nil)
+        #expect(view.debugSelfTimerBarFrame == nil)
+    }
 }

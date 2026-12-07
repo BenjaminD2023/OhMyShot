@@ -1917,7 +1917,76 @@
         }
       }
     },
+    "Capture after a countdown delay (D)" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Capturar tras una cuenta atrás (D)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Capturer après un compte à rebours (D)"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "カウントダウン後にキャプチャ (D)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "倒计时后截取 (D)"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "倒數計時後擷取 (D)"
+          }
+        }
+      }
+    },
+    "Capture after a delay (D)" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Capturar tras una espera (D)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Capturer après un délai (D)"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "タイマーでキャプチャ (D)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "延时截取 (D)"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "延時擷取 (D)"
+          }
+        }
+      }
+    },
     "Capture and annotate (E)" : {
+      "extractionState" : "stale",
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -3525,6 +3594,40 @@
         }
       }
     },
+    "Drag over an area to mark it up in place (E)" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arrastra sobre un área para anotarla en el sitio (E)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Faites glisser sur une zone pour l’annoter sur place (E)"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "範囲をドラッグしてその場で注釈を付ける (E)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "拖移选择区域以原地标注 (E)"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "拖移選取區域以原地標註 (E)"
+          }
+        }
+      }
+    },
     "Drag over an area to mark it up, or press Space to choose a window." : {
       "localizations" : {
         "es" : {
@@ -3827,6 +3930,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "拖移選取文字以拷貝。按空白鍵可改為選擇視窗。按 Esc 鍵取消。"
+          }
+        }
+      }
+    },
+    "Drag over text to translate it (T)" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arrastra sobre el texto para traducirlo (T)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Faites glisser sur le texte pour le traduire (T)"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "テキスト上をドラッグして翻訳 (T)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "拖移框选文字以翻译 (T)"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "拖移框選文字以翻譯 (T)"
           }
         }
       }
@@ -4147,7 +4284,42 @@
         }
       }
     },
+    "Drag to select an area. In Auto, you can also click a window. Press W to choose a window, F to capture the whole screen, E to mark up, O to copy text, T to translate, S for a scrolling capture, R to record, D for a self-timer, I to pick a color, or M to measure. Press Escape to cancel." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arrastra para seleccionar un área. En Automático también puedes hacer clic en una ventana. Pulsa W para elegir una ventana, F para capturar toda la pantalla, E para anotar, O para copiar texto, T para traducir, S para captura con desplazamiento, R para grabar, D para temporizador, I para seleccionar un color o M para medir. Pulsa Escape para cancelar."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Faites glisser pour sélectionner une zone. En mode Automatique, vous pouvez aussi cliquer sur une fenêtre. Appuyez sur W pour choisir une fenêtre, F pour capturer tout l’écran, E pour annoter, O pour copier du texte, T pour traduire, S pour une capture défilante, R pour enregistrer, D pour un retardateur, I pour choisir une couleur ou M pour mesurer. Appuyez sur Échap pour annuler."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ドラッグして範囲を選択します。自動モードではウインドウのクリックもできます。Wキーでウインドウを選択、Fキーで画面全体をキャプチャ、Eキーでマークアップ、Oキーでテキストをコピー、Tキーで翻訳、Sキーでスクロールキャプチャ、Rキーで録画、Dキーでセルフタイマー、Iキーで色を取得、Mキーで計測します。escキーでキャンセルします。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "拖移以选择区域。在自动模式下，也可以点按窗口。按 W 键选择窗口，按 F 键截取全屏，按 E 键原地标注，按 O 键截取文字，按 T 键翻译，按 S 键滚动截图，按 R 键录屏，按 D 键使用定时器，按 I 键取色，按 M 键测量。按 Esc 键取消。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "拖移以選取區域。在自動模式下，也可以點按視窗。按 W 鍵選取視窗，按 F 鍵擷取全螢幕，按 E 鍵原地標註，按 O 鍵擷取文字，按 T 鍵翻譯，按 S 鍵捲動截圖，按 R 鍵錄影，按 D 鍵使用定時器，按 I 鍵拾取顏色，按 M 鍵測量。按 Esc 鍵取消。"
+          }
+        }
+      }
+    },
     "Drag to select an area. In Auto, you can also click a window. Press W to choose a window, F to capture the whole screen, O to copy text, S for a scrolling capture, R to record, or M to measure. Press Escape to cancel." : {
+      "extractionState" : "stale",
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -4912,6 +5084,108 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "請使兩條邊長度均不少於 %lld 像素，然後按 Return。"
+          }
+        }
+      }
+    },
+    "Mark Up" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Marcar"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Annoter"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "マークアップ"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "原地标注"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "原地標註"
+          }
+        }
+      }
+    },
+    "Mark Up. Drag over an area to mark it up in place." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Marcar. Arrastra sobre un área para anotarla en el sitio."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Annoter. Faites glisser sur une zone pour l’annoter sur place."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "マークアップ。範囲をドラッグしてその場で注釈を付けます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "原地标注。拖移选择区域以在屏幕上直接标注。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "原地標註。拖移選取區域以在螢幕上直接標註。"
+          }
+        }
+      }
+    },
+    "Mark up the area in place (E) · ⌘E opens in editor" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anotar el área en el sitio (E) · ⌘E abre en el editor"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Annoter la zone sur place (E) · ⌘E ouvre dans l’éditeur"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "範囲にその場で注釈を付ける (E) · ⌘E でエディタを開く"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在屏幕原地标注区域 (E) · ⌘E 在编辑器中打开"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在螢幕原地標註區域 (E) · ⌘E 在編輯器中打開"
           }
         }
       }
@@ -5777,6 +6051,108 @@
         }
       }
     },
+    "Pick Color" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seleccionar color"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choisir une couleur"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "色を取得"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "取色"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "拾取顏色"
+          }
+        }
+      }
+    },
+    "Pick a color from the screen (C)" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seleccionar un color de la pantalla (C)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choisir une couleur à l’écran (C)"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "画面から色を取得 (C)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "从屏幕取色 (C)"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "從螢幕拾取顏色 (C)"
+          }
+        }
+      }
+    },
+    "Pick a color from the screen (I)" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seleccionar un color de la pantalla (I)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choisir une couleur à l’écran (I)"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "画面から色を取得 (I)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "从屏幕取色 (I)"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "從螢幕拾取顏色 (I)"
+          }
+        }
+      }
+    },
     "Pin" : {
       "localizations" : {
         "es" : {
@@ -6128,7 +6504,76 @@
         }
       }
     },
+    "Press Return to capture the area, Command-C to copy it, Command-S to save it, or Command-E to open in the editor. E marks up in place, P pins, D starts a self-timer, O copies its text, T translates it, C picks a color, S starts a scrolling capture, R records it, and F captures the whole screen. Press Delete to clear the area, or W or Space to choose a window. The arrow keys move the area; with Option they resize it. Tab goes to its width and height in pixels, to type them. Press Escape to cancel." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pulsa Retorno para capturar el área, Comando-C para copiarla, Comando-S para guardarla o Comando-E para abrirla en el editor. E anota en el sitio, P fija en pantalla, D inicia el temporizador, O copia el texto, T lo traduce, C selecciona un color, S inicia una captura con desplazamiento, R la graba y F captura toda la pantalla. Pulsa Suprimir para borrar el área, o W o Espacio para elegir una ventana. Las flechas mueven el área; con Opción cambian su tamaño. Tab va a su ancho y alto en píxeles. Pulsa Escape para cancelar."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Appuyez sur Retour pour capturer la zone, Commande-C pour la copier, Commande-S pour l’enregistrer ou Commande-E pour l’ouvrir dans l’éditeur. E annote sur place, P épingle, D lance un retardateur, O copie le texte, T le traduit, C choisit une couleur, S lance une capture défilante, R l’enregistre et F capture tout l’écran. Appuyez sur Supprimer pour effacer la zone, ou W ou Espace pour choisir une fenêtre. Les flèches déplacent la zone ; avec Option elles la redimensionnent. Tab accède à sa largeur et sa hauteur en pixels. Appuyez sur Échap pour annuler."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "returnキーで範囲をキャプチャ、Command-Cでコピー、Command-Sで保存、Command-Eでエディタを開きます。Eでその場でマークアップ、Pでピン留め、Dでセルフタイマー、Oでテキストをコピー、Tで翻訳、Cで色を取得、Sでスクロールキャプチャ、Rで録画、Fで画面全体をキャプチャします。deleteキーで範囲をクリア、Wまたはスペースキーでウインドウを選択します。矢印キーで移動、Optionキーを押しながらサイズ変更します。tabキーでピクセル寸法を入力できます。escキーでキャンセルします。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按 Return 键截取该区域，按 Command-C 拷贝，按 Command-S 存储，或按 Command-E 在编辑器中打开。按 E 原地标注，按 P 贴图，按 D 启动定时器，按 O 截取文字，按 T 翻译，按 C 取色，按 S 滚动截图，按 R 录屏，按 F 截取全屏。按 Delete 清除区域，或按 W / 空格键选择窗口。方向键移动区域，按住 Option 键调整大小。按 Tab 键输入像素宽高。按 Esc 键取消。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按 Return 鍵擷取該區域，按 Command-C 拷貝，按 Command-S 儲存，或按 Command-E 在編輯器中打開。按 E 原地標註，按 P 釘選，按 D 啟動定時器，按 O 擷取文字，按 T 翻譯，按 C 拾取顏色，按 S 捲動截圖，按 R 錄影，按 F 擷取全螢幕。按 Delete 清除區域，或按 W / 空白鍵選取視窗。方向鍵移動區域，按住 Option 鍵調整大小。按 Tab 鍵輸入像素寬高。按 Esc 鍵取消。"
+          }
+        }
+      }
+    },
+    "Press Return to capture the area, Command-C to copy it, Command-S to save it, or Command-E to open in the editor. E marks up in place, P pins, U uploads, D starts a self-timer, O copies its text, T translates it, C picks a color, S starts a scrolling capture, R records it, and F captures the whole screen. Press Delete to clear the area, or W or Space to choose a window. The arrow keys move the area; with Option they resize it. Tab goes to its width and height in pixels, to type them. Press Escape to cancel." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pulsa Retorno para capturar el área, Comando-C para copiarla, Comando-S para guardarla o Comando-E para abrirla en el editor. E anota en el sitio, P fija en pantalla, U sube, D inicia el temporizador, O copia el texto, T lo traduce, C selecciona un color, S inicia una captura con desplazamiento, R la graba y F captura toda la pantalla. Pulsa Suprimir para borrar el área, o W o Espacio para elegir una ventana. Las flechas mueven el área; con Opción cambian su tamaño. Tab va a su ancho y alto en píxeles. Pulsa Escape para cancelar."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Appuyez sur Retour pour capturer la zone, Commande-C pour la copier, Commande-S pour l’enregistrer ou Commande-E pour l’ouvrir dans l’éditeur. E annote sur place, P épingle, U téléverse, D lance un retardateur, O copie le texte, T le traduit, C choisit une couleur, S lance une capture défilante, R l’enregistre et F capture tout l’écran. Appuyez sur Supprimer pour effacer la zone, ou W ou Espace pour choisir une fenêtre. Les flèches déplacent la zone ; avec Option elles la redimensionnent. Tab accède à sa largeur et sa hauteur en pixels. Appuyez sur Échap pour annuler."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "returnキーで範囲をキャプチャ、Command-Cでコピー、Command-Sで保存、Command-Eでエディタを開きます。Eでその場でマークアップ、Pでピン留め、Uでアップロード、Dでセルフタイマー、Oでテキストをコピー、Tで翻訳、Cで色を取得、Sでスクロールキャプチャ、Rで録画、Fで画面全体をキャプチャします。deleteキーで範囲をクリア、Wまたはスペースキーでウインドウを選択します。矢印キーで移動、Optionキーを押しながらサイズ変更します。tabキーでピクセル寸法を入力できます。escキーでキャンセルします。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按 Return 键截取该区域，按 Command-C 拷贝，按 Command-S 存储，或按 Command-E 在编辑器中打开。按 E 原地标注，按 P 贴图，按 U 上传，按 D 启动定时器，按 O 截取文字，按 T 翻译，按 C 取色，按 S 滚动截图，按 R 录屏，按 F 截取全屏。按 Delete 清除区域，或按 W / 空格键选择窗口。方向键移动区域，按住 Option 键调整大小。按 Tab 键输入像素宽高。按 Esc 键取消。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按 Return 鍵擷取該區域，按 Command-C 拷貝，按 Command-S 儲存，或按 Command-E 在編輯器中打開。按 E 原地標註，按 P 釘選，按 U 上傳，按 D 啟動定時器，按 O 擷取文字，按 T 翻譯，按 C 拾取顏色，按 S 捲動截圖，按 R 錄影，按 F 擷取全螢幕。按 Delete 清除區域，或按 W / 空白鍵選取視窗。方向鍵移動區域，按住 Option 鍵調整大小。按 Tab 鍵輸入像素寬高。按 Esc 鍵取消。"
+          }
+        }
+      }
+    },
     "Press Return to capture the area, Command-C to copy it, or Command-S to save it. E annotates, P pins, O copies its text, S starts a scrolling capture, R records it, and F captures the whole screen. Press Delete to clear the area, or W or Space to choose a window. The arrow keys move the area; with Option they resize it. Tab goes to its width and height in pixels, to type them. Press Escape to cancel." : {
+      "extractionState" : "stale",
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -6198,6 +6643,7 @@
       }
     },
     "Press Return to capture the area, Command-C to copy it, or Command-S to save it. E annotates, P pins, U uploads, O copies its text, S starts a scrolling capture, R records it, and F captures the whole screen. Press Delete to clear the area, or W or Space to choose a window. The arrow keys move the area; with Option they resize it. Tab goes to its width and height in pixels, to type them. Press Escape to cancel." : {
+      "extractionState" : "stale",
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -7764,6 +8210,40 @@
         }
       }
     },
+    "Self-Timer" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Temporizador"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Retardateur"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "セルフタイマー"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "定时器"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "定時器"
+          }
+        }
+      }
+    },
     "Self-Timer delay" : {
       "localizations" : {
         "es" : {
@@ -7794,6 +8274,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "定時器延遲時間"
+          }
+        }
+      }
+    },
+    "Self-Timer. Choose an area or window to capture after the countdown." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Temporizador. Elige un área o ventana para capturar tras la cuenta atrás."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Retardateur. Choisissez une zone ou une fenêtre à capturer après le compte à rebours."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "セルフタイマー。カウントダウン後にキャプチャする範囲またはウインドウを選びます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "定时器。选择区域或窗口，在倒计时结束后截取。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "定時器。選取區域或視窗，在倒數計時結束後擷取。"
           }
         }
       }
@@ -8168,6 +8682,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "開始擷取"
+          }
+        }
+      }
+    },
+    "Start Timer (%llds)" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Iniciar temporizador (%lld s)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lancer le retardateur (%lld s)"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "タイマーを開始（%lld秒）"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "启动定时（%lld 秒）"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "啟動定時（%lld 秒）"
           }
         }
       }
@@ -8836,6 +9384,108 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "右上"
+          }
+        }
+      }
+    },
+    "Translate" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Traducir"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Traduire"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "翻訳"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "翻译"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "翻譯"
+          }
+        }
+      }
+    },
+    "Translate the text in the area (T)" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Traducir el texto del área (T)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Traduire le texte de la zone (T)"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "範囲内のテキストを翻訳 (T)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "翻译区域中的文字 (T)"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "翻譯區域中的文字 (T)"
+          }
+        }
+      }
+    },
+    "Translate. Drag over text to translate it." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Traducir. Arrastra sobre el texto para traducirlo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Traduire. Faites glisser sur le texte pour le traduire."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "翻訳。テキスト上をドラッグして翻訳します。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "翻译。拖移框选文字以翻译。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "翻譯。拖移框選文字以翻譯。"
           }
         }
       }

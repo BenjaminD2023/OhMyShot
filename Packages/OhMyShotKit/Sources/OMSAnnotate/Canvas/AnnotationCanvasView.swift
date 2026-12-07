@@ -133,8 +133,9 @@ public final class AnnotationCanvasView: NSView, NSTextViewDelegate, NSMenuItemV
     private var staleErasures: Set<Annotation.ID> = []
     /// The redactions drawn before each blur and pixelation, with what each drew, when it was last made over them.
     private var redactedBeneath: [Annotation.ID: [(item: Annotation, coverage: Redactor.Coverage?)]] = [:]
-    /// The picture the image layer shows, which a turn, a flip, or a resize replaces.
+    /// The picture the image layer shows, which a turn, a flip, a resize, or a color adjustment replaces.
     private var shownPicture: CGImage?
+    private var shownTransform: CaptureTransform?
     private var markLayers: [Annotation.ID: MarkLayer] = [:]
     private let selectionLayer = SelectionLayer()
     var keyboardPlacement: CGPoint? {
@@ -214,6 +215,7 @@ public final class AnnotationCanvasView: NSView, NSTextViewDelegate, NSMenuItemV
 
         imageLayer.contents = session.picture
         shownPicture = session.picture
+        shownTransform = session.document.transform
         imageLayer.zPosition = -1
         keptLayer.masksToBounds = true
         keptLayer.zPosition = -1
@@ -944,15 +946,21 @@ public final class AnnotationCanvasView: NSView, NSTextViewDelegate, NSMenuItemV
         if let focusedMarkElement { NSAccessibility.post(element: focusedMarkElement, notification: .focusedUIElementChanged) }
     }
 
-    /// Shows the picture the session has now, fitted to the view, when a turn, a flip, or a resize (or its
-    /// undo) replaced it; true when it did.
+    /// Shows the picture the session has now when a turn, a flip, a resize, or a color adjustment replaced it.
+    /// Only geometry changes reset zoom and focus so color sliders never make a zoomed-in picture jump.
     private func showCurrentPicture() -> Bool {
         let picture = session.picture
         guard picture !== shownPicture else { return false }
+        let geometryChanged = shownTransform != session.document.transform
+            || shownPicture?.width != picture.width
+            || shownPicture?.height != picture.height
         shownPicture = picture
+        shownTransform = session.document.transform
         imageLayer.contents = picture
-        userZoom = nil
-        focus = nil
+        if geometryChanged {
+            userZoom = nil
+            focus = nil
+        }
         return true
     }
 

@@ -15,13 +15,14 @@ nonisolated public struct AnnotationProject: Sendable {
     /// The newest format this version reads and writes. Format 2 adds what an earlier version would read
     /// wrongly or not at all: a capture turned, flipped, or resized, combined images turned with it, and
     /// highlight boxes. Format 3 adds speech bubbles, counters with a pointer, and watermarks. Format 4 adds
-    /// erasing redactions and magnifiers.
-    static let version = 4
+    /// erasing redactions and magnifiers. Format 5 adds color adjustments and image filters.
+    static let version = 5
 
     /// The oldest format that holds `document`, so a project nothing new is in is still read by an earlier
     /// version, and one it would misread is refused there rather than opened wrong and written over. Every
     /// kind of mark is named here, so a new one is placed in a format when it is added.
     static func version(for document: AnnotationDocument) -> Int {
+        if let adjustments = document.adjustments, !adjustments.isIdentity { return 5 }
         let usesFourth = document.items.contains { item in
             switch item.shape {
             case .redaction(let redaction): redaction.method == .erase

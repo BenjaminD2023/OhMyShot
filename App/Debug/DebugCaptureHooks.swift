@@ -481,13 +481,21 @@ extension DebugHooks {
             let others = content.applications.filter { !keeps.contains($0.bundleIdentifier) && !$0.bundleIdentifier.contains("Wallpaper") }
             let coverWindows = content.windows.filter { covers.contains($0.windowID) }
             func desktop(_ excepting: [SCWindow]) async throws -> CGImage? {
-                let configuration = SCScreenshotConfiguration()
+                let filter = SCContentFilter(display: scDisplay, excludingApplications: others, exceptingWindows: excepting)
+                if #available(macOS 26, *) {
+                    let configuration = SCScreenshotConfiguration()
+                    configuration.showsCursor = false
+                    configuration.dynamicRange = .sdr
+                    configuration.width = Int(display.pixelSize.width)
+                    configuration.height = Int(display.pixelSize.height)
+                    return try await SCScreenshotManager.captureScreenshot(contentFilter: filter, configuration: configuration).sdrImage
+                }
+                let configuration = SCStreamConfiguration()
                 configuration.showsCursor = false
-                configuration.dynamicRange = .sdr
+                configuration.captureDynamicRange = .SDR
                 configuration.width = Int(display.pixelSize.width)
                 configuration.height = Int(display.pixelSize.height)
-                let filter = SCContentFilter(display: scDisplay, excludingApplications: others, exceptingWindows: excepting)
-                return try await SCScreenshotManager.captureScreenshot(contentFilter: filter, configuration: configuration).sdrImage
+                return try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration)
             }
             guard let withCovers = try await desktop(coverWindows), let withoutCovers = try await desktop([]) else { return }
             let (shown, shownBox) = Self.differingPixels(withCovers, withoutCovers)

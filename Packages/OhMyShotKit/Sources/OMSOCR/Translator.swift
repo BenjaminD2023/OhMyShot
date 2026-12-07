@@ -92,6 +92,10 @@ public actor Translator {
             }
             switch status {
             case .installed:
+                guard #available(macOS 26, *) else {
+                    outcome.unsupported.append(source)
+                    continue
+                }
                 let session = session(from: source, to: target)
                 let (batches, singles) = Self.batches(of: indices, in: units)
                 var requests = singles.map { TranslationSession.Request(sourceText: units[$0].text, clientIdentifier: "u\($0)") }
@@ -145,6 +149,7 @@ public actor Translator {
         sessions = [:]
     }
 
+    @available(macOS 26, *)
     private func session(from source: Locale.Language, to target: Locale.Language) -> TranslationSession {
         let key = "\(source.maximalIdentifier)>\(target.maximalIdentifier)"
         if let session = sessions[key] { return session }

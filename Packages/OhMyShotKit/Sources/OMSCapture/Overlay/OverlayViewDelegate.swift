@@ -62,6 +62,8 @@ protocol OverlayViewDelegate: AnyObject {
     func overlayView(_ view: OverlayView, didChooseMode choice: AllInOneChoice)
     /// All-In-One's Measure (M): the overlay turns into Measure, on the screen as it is held.
     func overlayViewDidRequestMeasure(_ view: OverlayView)
+    /// All-In-One's Pick Color (I): the overlay turns into Pick Color, on the screen as it is held.
+    func overlayViewDidRequestColor(_ view: OverlayView)
     /// The user switched the temporary Self-Timer delay from the overlay's delay bar or keyboard shortcuts.
     func overlayView(_ view: OverlayView, didChangeSelfTimerDelay seconds: Int)
     /// ?: the keys of the overlay's purpose show by the edge of the display under the pointer, or go when they show.
@@ -92,6 +94,7 @@ extension OverlayViewDelegate {
     func overlayView(_ view: OverlayView, didChangeColorFormat format: ColorFormat) {}
     func overlayViewDidRequestAutomaticSelection(_ view: OverlayView) {}
     func overlayViewDidRequestWindowPicker(_ view: OverlayView) {}
+    func overlayViewDidRequestColor(_ view: OverlayView) {}
     func overlayViewDidRequestLastArea(_ view: OverlayView) {}
     func overlayViewDidResetDrag(_ view: OverlayView) {}
     func overlayView(_ view: OverlayView, didChangeSelfTimerDelay seconds: Int) {}

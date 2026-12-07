@@ -20,13 +20,7 @@ class CapsuleBar: NSView {
     private var on: Set<ObjectIdentifier> = []
 
     init() {
-        if NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency {
-            let solid = NSView()
-            solid.wantsLayer = true
-            container = solid
-        } else {
-            container = NSGlassEffectView()
-        }
+        container = GlassSurface.makeContainer()
         super.init(frame: .zero)
         wantsLayer = true
         layer?.masksToBounds = false
@@ -42,13 +36,7 @@ class CapsuleBar: NSView {
         stack.edgeInsets = NSEdgeInsets(top: Self.inset, left: Self.inset, bottom: Self.inset, right: Self.inset)
         // Room for the chips a subclass adds before the bar is first placed (`rearrange`); layout fits it.
         stack.makeRoom()
-        if let glass = container as? NSGlassEffectView {
-            backing.wantsLayer = true
-            backing.addSubview(stack)
-            glass.contentView = backing
-        } else {
-            container.addSubview(stack)
-        }
+        GlassSurface.install(content: stack, backing: backing, in: container)
         setAccessibilityElement(true)
         setAccessibilityRole(.toolbar)
     }
@@ -66,15 +54,8 @@ class CapsuleBar: NSView {
         super.layout()
         let radius = bounds.height / 2
         container.frame = bounds
-        if let glass = container as? NSGlassEffectView {
-            glass.cornerRadius = radius
-            backing.frame = glass.bounds
-            backing.layer?.cornerRadius = radius
-            stack.place(in: backing.bounds)
-        } else {
-            container.layer?.cornerRadius = radius
-            stack.place(in: container.bounds)
-        }
+        GlassSurface.layout(container: container, backing: backing, cornerRadius: radius)
+        stack.place(in: GlassSurface.contentBounds(of: container, backing: backing))
         layer?.cornerRadius = radius
         layer?.shadowPath = CGPath(roundedRect: bounds, cornerWidth: radius, cornerHeight: radius, transform: nil)
     }
@@ -167,11 +148,7 @@ class CapsuleBar: NSView {
     private func applyAppearance() {
         let contrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
         effectiveAppearance.performAsCurrentDrawingAppearance {
-            if container is NSGlassEffectView {
-                backing.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
-            } else {
-                container.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
-            }
+            GlassSurface.setBackgroundColor(NSColor.windowBackgroundColor.cgColor, container: container, backing: backing)
             let dark = effectiveAppearance.isDark
             layer?.borderWidth = contrast ? 1 : 0.5
             layer?.borderColor = contrast
