@@ -5332,6 +5332,40 @@
         }
       }
     },
+    "Auto-hide" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ocultar automáticamente"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Masquage auto"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自動で隠す"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自动隐藏"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自動隱藏"
+          }
+        }
+      }
+    },
     "Automatic" : {
       "localizations" : {
         "es" : {
@@ -5464,6 +5498,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "自動：%@"
+          }
+        }
+      }
+    },
+    "Automatically hide at screen edge" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ocultar automáticamente en el borde de la pantalla"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Masquer automatiquement au bord de l’écran"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "画面端で自動的に隠す"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自动贴近屏幕边缘隐藏"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自動貼近螢幕邊緣隱藏"
           }
         }
       }
@@ -16313,6 +16381,40 @@
         }
       }
     },
+    "Export Copy…" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exportar copia…"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exporter une copie…"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "コピーを書き出す…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "导出副本…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "輸出副本…"
+          }
+        }
+      }
+    },
     "Export as PDF…" : {
       "localizations" : {
         "es" : {
@@ -16343,6 +16445,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "輸出為 PDF…"
+          }
+        }
+      }
+    },
+    "Exporting copy…" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exportando copia…"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exportation de la copie…"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "コピーを書き出し中…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在导出副本…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在輸出副本…"
           }
         }
       }
@@ -24084,6 +24220,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "更多擷取內容"
+          }
+        }
+      }
+    },
+    "More actions" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Más acciones"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Plus d’actions"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "その他のアクション"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更多操作"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更多動作"
           }
         }
       }
@@ -36176,6 +36346,47 @@
         }
       }
     },
+    "SEARCH_KEYWORDS_QUICK_ACCESS_AUTO_HIDE" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "edge, tuck, dock, peek, slide, auto hide, hide at edge"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "borde, ocultar, ocultar automáticamente, acoplar, deslizar, superposición"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "bord, masquer, masquage automatique, replier, glisser, superposition"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "画面端, 端, 自動で隠す, 隠す, 格納, スライド, オーバーレイ"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "边缘, 贴边, 自动隐藏, 隐藏, 收起, 滑入, 浮层"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "邊緣, 貼邊, 自動隱藏, 隱藏, 收合, 滑入, 浮層"
+          }
+        }
+      }
+    },
     "SEARCH_KEYWORDS_QUICK_ACCESS_DISPLAY" : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
@@ -41056,6 +41267,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "略過導覽"
+          }
+        }
+      }
+    },
+    "Slides Quick Access cards to the edge of the screen when you’re not using them, leaving a narrow edge visible. Move the pointer to the edge to slide them back out." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Desliza las tarjetas de Acceso rápido hacia el borde de la pantalla cuando no las usas, dejando visible un borde estrecho. Mueve el puntero al borde para volver a mostrarlas."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fait glisser les cartes d’Accès rapide vers le bord de l’écran lorsque vous ne les utilisez pas, en laissant un bord étroit visible. Placez le pointeur sur le bord pour les faire réapparaître."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用していないときにクイックアクセスカードを画面端へスライドして隠し、細い端だけを残します。ポインタを端に移動すると再びスライドして表示されます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不使用时自动将快速访问卡片滑向屏幕边缘隐藏，仅保留一条窄边。将指针移到该边缘即可滑出显示。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未使用時自動將快速取用卡片滑向螢幕邊緣隱藏，僅保留一條窄邊。將指標移至邊緣即可滑出顯示。"
           }
         }
       }

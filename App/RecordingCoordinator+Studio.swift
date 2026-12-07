@@ -2,6 +2,7 @@ import AppKit
 import AVFoundation
 import CoreGraphics
 import Foundation
+import ImageIO
 import OMSAnnotate
 import OMSCore
 import OMSDesign
@@ -96,6 +97,87 @@ extension RecordingCoordinator {
             return
         }
         makeWindow(for: entry).show()
+    }
+
+    /// Opens an external video or animated GIF directly in standalone video-player mode without copying it into
+    /// Capture History or modifying the file on close. Returns false when the file cannot be read as a video.
+    func openExternalVideo(at url: URL) async -> Bool {
+        let key = url.standardizedFileURL
+        if let existing = playerWindows[key] {
+            existing.show()
+            return true
+        }
+        guard let dimensions = await Self.externalVideoDimensions(at: key) else { return false }
+        if let existing = playerWindows[key] {
+            existing.show()
+            return true
+        }
+        let path = key.path(percentEncoded: false)
+        let title = FileManager.default.displayName(atPath: path)
+        let controller = RecordingWindowController(
+            fileURL: key,
+            title: title.isEmpty ? key.lastPathComponent : title,
+            pixelWidth: dimensions.pixelWidth,
+            pixelHeight: dimensions.pixelHeight,
+            pixelsPerPoint: nil,
+            hasOriginal: false,
+            defaultGIFFrameRate: settings.recordingGIFFrameRate,
+            sourcePath: path,
+            appName: nil,
+            mode: .player,
+            actions: playerActions(for: key)
+        )
+        controller.onClose = { [weak self, weak controller] in
+            guard let self, let controller, playerWindows[key] === controller else { return }
+            playerWindows[key] = nil
+            MemoryRelief.releasingOnNextTurn { withExtendedLifetime(controller) {} }()
+        }
+        playerWindows[key] = controller
+        controller.show()
+        return true
+    }
+
+    private func playerActions(for url: URL) -> RecordingWindowController.Actions {
+        .init(
+            keep: { _, _ in url },
+            revert: { url },
+            makeGIF: { _, _ in },
+            save: { [weak self] fileURL in self?.saveCopy(of: fileURL) },
+            copy: { [weak self] fileURL in self?.files.copy(fileAt: fileURL) },
+            exportCopy: { edit, destination, progress in
+                let ext = destination.pathExtension.isEmpty ? (url.pathExtension.isEmpty ? "mp4" : url.pathExtension) : destination.pathExtension
+                let temporary = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).\(ext)")
+                defer { try? FileManager.default.removeItem(at: temporary) }
+                let movie = try await RecordingFinisher.export(url, to: temporary, edits: Self.edits(edit), progress: progress)
+                try Task.checkCancellation()
+                let outcome = await AtomicFileCopy.save(movie.url, as: destination)
+                if case .failed(let failure) = outcome { throw failure }
+            }
+        )
+    }
+
+    @concurrent
+    private nonisolated static func externalVideoDimensions(at url: URL) async -> (pixelWidth: Int, pixelHeight: Int)? {
+        if CaptureMedia(recordingAt: url) == .gif {
+            guard let source = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
+                  let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+                  let width = properties[kCGImagePropertyPixelWidth] as? NSNumber,
+                  let height = properties[kCGImagePropertyPixelHeight] as? NSNumber,
+                  width.intValue > 0, height.intValue > 0 else {
+                return nil
+            }
+            return (width.intValue, height.intValue)
+        }
+        let asset = AVURLAsset(url: url)
+        guard let track = try? await asset.loadTracks(withMediaType: .video).first,
+              let (naturalSize, transform) = try? await track.load(.naturalSize, .preferredTransform) else {
+            return nil
+        }
+        let oriented = CGRect(origin: .zero, size: naturalSize).applying(transform)
+        let width = Int(abs(oriented.width).rounded())
+        let height = Int(abs(oriented.height).rounded())
+        guard width > 0, height > 0 else { return nil }
+        return (width, height)
     }
 
     /// Opens a Studio recording in the Studio window: its telemetry and project from beside it, the recording

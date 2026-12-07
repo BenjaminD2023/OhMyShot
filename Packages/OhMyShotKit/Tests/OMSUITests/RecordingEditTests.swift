@@ -248,4 +248,84 @@ struct RecordingEditTests {
         try #require(scale.sendAction(scale.action, to: scale.target))
         #expect(model.gifScale == 0.5)
     }
+
+    @MainActor
+    @Test func playerModeNeverSavesOnCloseEvenWithLiveColorAdjustments() throws {
+        let url = URL(fileURLWithPath: "/tmp/ohmyshot-external-player-test.mp4")
+        var keepCalled = false
+        var copiedURL: URL?
+        let controller = RecordingWindowController(
+            fileURL: url, title: "External Movie.mp4", pixelWidth: 1920, pixelHeight: 1080,
+            pixelsPerPoint: nil, hasOriginal: false, sourcePath: url.path(percentEncoded: false),
+            mode: .player,
+            actions: .init(
+                keep: { _, _ in
+                    keepCalled = true
+                    return url
+                },
+                revert: { url },
+                makeGIF: { _, _ in },
+                save: { _ in nil },
+                copy: { copiedURL = $0 }
+            )
+        )
+        defer { controller.window?.close() }
+
+        let window = try #require(controller.window)
+        #expect(controller.mode == .player)
+        #expect(window.representedURL == url)
+        #expect(RecordingWindowController.minimumWidth(isGIF: false, mode: .player) == 480)
+        #expect(window.minSize.width == 480)
+
+        // Applying live viewing adjustments/filters in player mode must NOT create unkept edits or block closing.
+        controller.setAdjustments(MediaColorAdjustments(isColorEnabled: true, brightness: 65, filter: .noir))
+        #expect(!controller.hasUnkeptEdits)
+        #expect(controller.windowShouldClose(window))
+        #expect(!keepCalled)
+
+        // Copy copies the external file directly without invoking keep/re-encode.
+        controller.copyRecording()
+        #expect(copiedURL == url)
+        #expect(!keepCalled)
+
+        // File › Save is disabled in player mode, while Save As…, Copy, Inspector, and Color & Filters stay enabled.
+        let saveItem = NSMenuItem(title: "Save", action: #selector(RecordingWindowController.save(_:)), keyEquivalent: "s")
+        let saveAsItem = NSMenuItem(title: "Save As…", action: #selector(RecordingWindowController.saveScreenshotAs(_:)), keyEquivalent: "S")
+        let copyItem = NSMenuItem(title: "Copy", action: #selector(RecordingWindowController.copy(_:)), keyEquivalent: "c")
+        let inspectorItem = NSMenuItem(title: "Show Movie Inspector", action: #selector(RecordingWindowController.toggleInspector(_:)), keyEquivalent: "i")
+        let colorItem = NSMenuItem(title: "Color & Filters…", action: #selector(RecordingWindowController.showColorAdjustments(_:)), keyEquivalent: "")
+        #expect(!controller.validateMenuItem(saveItem))
+        #expect(controller.validateMenuItem(saveAsItem))
+        #expect(controller.validateMenuItem(copyItem))
+        #expect(controller.validateMenuItem(inspectorItem))
+        #expect(controller.validateMenuItem(colorItem))
+    }
+
+    @MainActor
+    @Test func recordingEditorModeStillTracksEditsAndEnablesSave() throws {
+        let url = URL(fileURLWithPath: "/tmp/ohmyshot-recording-editor-test.mp4")
+        let controller = RecordingWindowController(
+            fileURL: url, title: "Recording", pixelWidth: 1920, pixelHeight: 1080,
+            pixelsPerPoint: 2, hasOriginal: false,
+            actions: .init(
+                keep: { _, _ in url },
+                revert: { url },
+                makeGIF: { _, _ in },
+                save: { _ in nil },
+                copy: { _ in }
+            )
+        )
+        defer { controller.debugDiscardAndClose() }
+
+        let window = try #require(controller.window)
+        #expect(controller.mode == .recordingEditor)
+        #expect(window.representedURL == nil)
+        #expect(window.minSize.width == 760)
+
+        controller.setAdjustments(MediaColorAdjustments(isColorEnabled: true, contrast: 70))
+        #expect(controller.hasUnkeptEdits)
+
+        let saveItem = NSMenuItem(title: "Save", action: #selector(RecordingWindowController.save(_:)), keyEquivalent: "s")
+        #expect(controller.validateMenuItem(saveItem))
+    }
 }

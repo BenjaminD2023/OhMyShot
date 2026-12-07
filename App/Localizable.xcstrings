@@ -2057,6 +2057,7 @@
       }
     },
     "Choose a picture to mark up, a project to go on with, or a movie to edit." : {
+      "extractionState" : "stale",
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -2086,6 +2087,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "選擇要標註的圖片、要繼續編輯的專案，或要編輯的影片。"
+          }
+        }
+      }
+    },
+    "Choose a picture to mark up, a project to go on with, or a movie to play." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Elige una imagen para marcar, un proyecto para continuar o una película para reproducir."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choisissez une image à annoter, un projet à poursuivre ou un film à lire."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "注釈を付ける画像、続きを編集するプロジェクト、または再生するムービーを選択してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选择要标注的图片、要继续编辑的项目，或要播放的影片。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "選擇要標註的圖片、要繼續編輯的專案，或要播放的影片。"
           }
         }
       }

@@ -766,6 +766,8 @@ final class RecordingCoordinator {
 
     /// Open recording windows, by the recording's place in the history.
     var windows: [UUID: RecordingWindowController] = [:]
+    /// Open standalone video player windows for external files opened directly from disk (never copied to history).
+    var playerWindows: [URL: RecordingWindowController] = [:]
     /// The recordings with a window open (a recording window, or a Studio window that is open or still exporting
     /// after it closed): they hold their files, which the windows keep edits in.
     var openCaptureIDs: Set<UUID> {

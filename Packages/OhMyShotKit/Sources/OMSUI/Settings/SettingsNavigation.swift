@@ -147,6 +147,9 @@ extension SettingsTab {
                 SettingsSearchRow(String(localized: "Display", bundle: .module), terms: [
                     String(localized: "Show on the display with the pointer", bundle: .module),
                 ], keywords: String(localized: "SEARCH_KEYWORDS_QUICK_ACCESS_DISPLAY", defaultValue: "monitor, screen, multiple displays, external display", bundle: .module)),
+                SettingsSearchRow(String(localized: "Auto-hide", bundle: .module), terms: [
+                    String(localized: "Automatically hide at screen edge", bundle: .module),
+                ], keywords: String(localized: "SEARCH_KEYWORDS_QUICK_ACCESS_AUTO_HIDE", defaultValue: "edge, tuck, dock, peek, slide, auto hide, hide at edge", bundle: .module)),
                 SettingsSearchRow(String(localized: "Close cards", bundle: .module), terms: [
                     String(localized: "Save and close", bundle: .module),
                     String(localized: "Close card after action", bundle: .module),

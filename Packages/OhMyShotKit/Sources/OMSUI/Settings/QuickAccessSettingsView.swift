@@ -65,6 +65,16 @@ struct QuickAccessSettingsView: View {
                     Text("Show on the display with the pointer", bundle: .module)
                 }
             }
+            SettingsRow(String(localized: "Auto-hide", bundle: .module), help: [
+                HelpTopic(
+                    String(localized: "Automatically hide at screen edge", bundle: .module),
+                    Text("Slides Quick Access cards to the edge of the screen when you’re not using them, leaving a narrow edge visible. Move the pointer to the edge to slide them back out.", bundle: .module)
+                ),
+            ]) {
+                Toggle(isOn: $settings.quickAccessAutoHidesAtEdge) {
+                    Text("Automatically hide at screen edge", bundle: .module)
+                }
+            }
 
             SettingsDivider()
 

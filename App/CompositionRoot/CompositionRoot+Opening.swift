@@ -12,12 +12,12 @@ import OMSUI
 import OSLog
 import UniformTypeIdentifiers
 
-/// Pictures and projects opened in the editor, and movies in the recording window: from files, the Share extension, and
-/// the clipboard.
+/// Pictures and projects opened in the editor, and external videos opened in the video player: from files, the Share
+/// extension, and the clipboard.
 extension CompositionRoot {
-    /// Opens files: projects in the editor as they are; pictures in the editor and movies in the recording window, added
-    /// to the history first, so a picture's marks are kept and stay editable like a capture's and a movie's edits are kept
-    /// like a recording's. Files that are none of these are passed over, and said so by the pointer.
+    /// Opens files: projects in the editor as they are; pictures in the editor (added to the history first so their
+    /// marks stay editable like a capture's); and external movies/animated GIFs directly in the standalone video player
+    /// without copying them into Capture History. Files that are none of these are passed over, and said so by the pointer.
     func open(_ urls: [URL]) {
         var passedOver: [URL] = []
         for url in urls where url.isFileURL {
@@ -26,7 +26,7 @@ extension CompositionRoot {
             } else if url.pathExtension.lowercased() == StudioPackage.fileExtension {
                 Task { await recordings.importStudioPackage(at: url) }
             } else if HistoryStore.isMovie(url) {
-                Task { await editMovie(at: url) }
+                Task { await openVideo(at: url) }
             } else if ImageLoader.canLoad(url) {
                 Task { await annotateImage(at: url) }
             } else {
@@ -37,15 +37,11 @@ extension CompositionRoot {
         if !passedOver.isEmpty { tellCannotOpen(passedOver) }
     }
 
-    /// Opens a movie in the recording window, a copy of it added to the history first as a recording, as the URL API's
-    /// `add-quick-access-overlay` adds one: the file itself stays as it is.
-    private func editMovie(at url: URL) async {
-        do {
-            let entry = try await history.add(copyOf: url)
-            historyWindow?.reload()
-            recordings.open(entry)
-        } catch {
-            Log.capture.error("Could not add \(url.lastPathComponent, privacy: .private) to the history to edit it: \(Log.kind(of: error), privacy: .public), \(error.localizedDescription, privacy: .private)")
+    /// Opens an external video or animated GIF directly in the clean video player without copying it into Capture History.
+    private func openVideo(at url: URL) async {
+        let opened = await recordings.openExternalVideo(at: url)
+        if !opened {
+            Log.capture.error("Could not open \(url.lastPathComponent, privacy: .private) in the video player")
             tellCannotOpen([url])
         }
     }
@@ -122,12 +118,12 @@ extension CompositionRoot {
         try inbox.pictures(inBatch: batch)
     }
 
-    /// Chooses pictures or projects to open in the editor, or movies to open in the recording window.
+    /// Chooses pictures or projects to open in the editor, or movies to play.
     func chooseFilesToAnnotate() {
         let chooser = NSOpenPanel()
         chooser.allowedContentTypes = [.image, AnnotationProject.contentType, StudioPackage.contentType, .mpeg4Movie, .quickTimeMovie]
         chooser.allowsMultipleSelection = true
-        chooser.message = String(localized: "Choose a picture to mark up, a project to go on with, or a movie to edit.")
+        chooser.message = String(localized: "Choose a picture to mark up, a project to go on with, or a movie to play.")
         chooser.prompt = String(localized: "Open")
         NSApp.activate(ignoringOtherApps: true)
         chooser.begin { [weak self] response in
@@ -138,7 +134,7 @@ extension CompositionRoot {
     }
 
     private func annotateImage(at url: URL) async {
-        if url.pathExtension.lowercased() == "gif", await Self.isAnimatedGIF(url) { return await editMovie(at: url) }
+        if url.pathExtension.lowercased() == "gif", await Self.isAnimatedGIF(url) { return await openVideo(at: url) }
         guard let loaded = await Self.loadImage(url) else {
             Log.capture.error("Could not read \(url.lastPathComponent, privacy: .private) to annotate it")
             return tellCannotOpen([url])

@@ -51,8 +51,23 @@ final class CardStackView: NSView, NSPopoverDelegate {
     var onResizeCards: ((CaptureCardView.GesturePhase) -> Void)?
     /// A card is being dragged with Option held: the stack's owner moves the panel.
     var onMoveStack: ((CaptureCardView.GesturePhase) -> Void)?
+    /// The pointer entered or left the stack's panel bounds (including the peeking tab while tucked at the edge).
+    var onEdgeHoverChange: ((Bool) -> Void)?
+    /// The peeking tab was clicked while tucked at the screen edge.
+    var onEdgeRevealClick: (() -> Void)?
     /// Off while the cards follow a resize: they take each size at once instead of gliding to it.
     var animatesLayout = true
+    /// True while the stack is auto-hidden against the screen edge, leaving a narrow peeking tab.
+    var isTuckedAtEdge = false {
+        didSet {
+            guard isTuckedAtEdge != oldValue else { return }
+            if isTuckedAtEdge {
+                closeOverflowPicker()
+                for card in cards.values { card.setHovering(false) }
+            }
+        }
+    }
+    var isOverflowPickerPresented: Bool { overflowPickerIsPresented }
 
     /// How large the cards are, and which corner they stack in: the stack's owner sets them before each layout.
     var size = QuickAccessSize.medium
@@ -80,6 +95,8 @@ final class CardStackView: NSView, NSPopoverDelegate {
 
     private var cards: [UUID: CaptureCardView] = [:]
     private var generation = 0
+    private var edgeTuckOffsetX: CGFloat = 0
+    private var stackTrackingArea: NSTrackingArea?
     private let overflowHandle = OverflowStackHandle(frame: .zero)
     private var overflowItems: [QuickAccessItem] = []
     private var overflowPopover: NSPopover?
@@ -127,7 +144,7 @@ final class CardStackView: NSView, NSPopoverDelegate {
         var y = Self.margin + baseOffset
         for item in items.reversed() {
             let height = CaptureCardView.preferredHeight(for: item, size: size)
-            frames[item.id] = CGRect(x: Self.margin, y: y, width: size.cardWidth, height: height)
+            frames[item.id] = CGRect(x: Self.margin + edgeTuckOffsetX, y: y, width: size.cardWidth, height: height)
             y += height + Self.gap
         }
 
@@ -218,6 +235,69 @@ final class CardStackView: NSView, NSPopoverDelegate {
         }
     }
 
+    /// Horizontally offsets every card view and the overflow handle for screen-edge auto-hide, clipping cleanly to
+    /// the stack's bounds so nothing spills onto neighboring displays.
+    func setEdgeTuckOffset(_ targetX: CGFloat, clipped: Bool, animated: Bool, duration: TimeInterval = Theme.Motion.slide) {
+        wantsLayer = true
+        clipsToBounds = clipped
+        let deltaX = targetX - edgeTuckOffsetX
+        edgeTuckOffsetX = targetX
+        guard abs(deltaX) > 0.01 else { return }
+        let effectiveDuration = (animated && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion) ? duration : 0
+        let views = cards.values.map { $0 as NSView } + [overflowHandle]
+        if effectiveDuration > 0 {
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = effectiveDuration
+                context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                for view in views {
+                    var frame = view.frame
+                    frame.origin.x += deltaX
+                    view.animator().frame = frame
+                }
+            }
+        } else {
+            for view in views {
+                var frame = view.frame
+                frame.origin.x += deltaX
+                view.frame = frame
+            }
+        }
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let stackTrackingArea { removeTrackingArea(stackTrackingArea) }
+        let area = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self)
+        addTrackingArea(area)
+        stackTrackingArea = area
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        super.mouseEntered(with: event)
+        onEdgeHoverChange?(true)
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        super.mouseExited(with: event)
+        onEdgeHoverChange?(false)
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        if isTuckedAtEdge {
+            onEdgeRevealClick?()
+            return
+        }
+        super.mouseDown(with: event)
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        if isTuckedAtEdge {
+            let local = convert(point, from: superview)
+            return bounds.contains(local) ? self : nil
+        }
+        return super.hitTest(point)
+    }
+
     func showCopied(_ id: UUID) {
         cards[id]?.showCopied()
     }
@@ -233,6 +313,10 @@ final class CardStackView: NSView, NSPopoverDelegate {
     /// Hovers the card under the pointer, and no other, after the cards have moved: AppKit sends nothing to a card
     /// that comes in under a pointer at rest, or one that glides out from under it, until the pointer moves.
     func updatePointerHover() {
+        if isTuckedAtEdge {
+            for card in cards.values { card.setHovering(false) }
+            return
+        }
         let pointer = pointerLocation()
         for (id, card) in cards {
             let hovering = window?.isVisible == true && screenFrame(ofCard: id)?.contains(pointer) == true

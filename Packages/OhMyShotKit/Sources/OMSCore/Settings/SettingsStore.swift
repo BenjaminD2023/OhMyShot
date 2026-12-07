@@ -630,6 +630,11 @@ public final class SettingsStore {
         didSet { defaults.set(quickAccessOnPointerDisplay, forKey: Key.quickAccessOnPointerDisplay) }
     }
 
+    /// Whether Quick Access automatically tucks to the screen edge when idle, revealing on hover.
+    public var quickAccessAutoHidesAtEdge: Bool {
+        didSet { defaults.set(quickAccessAutoHidesAtEdge, forKey: Key.quickAccessAutoHidesAtEdge) }
+    }
+
     /// Seconds a Quick Access card stays before it closes by itself; 0, the default, keeps cards until they
     /// are closed.
     public var quickAccessCloseAfter: Int {
@@ -659,6 +664,7 @@ public final class SettingsStore {
     public var quickAccessPreferences: QuickAccessPreferences {
         QuickAccessPreferences(
             corner: quickAccessCorner, offset: quickAccessOffset, size: quickAccessSize, onPointerDisplay: quickAccessOnPointerDisplay,
+            autoHidesAtEdge: quickAccessAutoHidesAtEdge,
             closeAfter: quickAccessCloseAfter, closeAction: quickAccessCloseAction,
             closesAfterAction: quickAccessClosesAfterAction, deletesImmediately: deletesCapturesImmediately
         )
@@ -762,6 +768,7 @@ public final class SettingsStore {
             .quickAccessOffsetX: 0.0,
             .quickAccessOffsetY: 0.0,
             .quickAccessOnPointerDisplay: false,
+            .quickAccessAutoHidesAtEdge: false,
             .quickAccessCloseAfter: Default.quickAccessCloseAfter,
             .quickAccessCloseAction: Default.quickAccessCloseAction.rawValue,
             .quickAccessClosesAfterAction: true,
@@ -851,6 +858,7 @@ public final class SettingsStore {
         let offsetX = defaults.double(forKey: Key.quickAccessOffsetX), offsetY = defaults.double(forKey: Key.quickAccessOffsetY)
         quickAccessOffset = CGSize(width: offsetX.isFinite ? max(offsetX, 0) : 0, height: offsetY.isFinite ? max(offsetY, 0) : 0)
         quickAccessOnPointerDisplay = defaults.bool(forKey: Key.quickAccessOnPointerDisplay)
+        quickAccessAutoHidesAtEdge = defaults.bool(forKey: Key.quickAccessAutoHidesAtEdge)
         let closeAfter = defaults.integer(forKey: Key.quickAccessCloseAfter)
         quickAccessCloseAfter = Self.quickAccessCloseDelays.contains(closeAfter) ? closeAfter : Default.quickAccessCloseAfter
         quickAccessCloseAction = defaults.string(forKey: Key.quickAccessCloseAction).flatMap(QuickAccessCloseAction.init(rawValue:)) ?? Default.quickAccessCloseAction
@@ -1012,6 +1020,7 @@ public final class SettingsStore {
         quickAccessSize = fresh.quickAccessSize
         quickAccessOffset = fresh.quickAccessOffset
         quickAccessOnPointerDisplay = fresh.quickAccessOnPointerDisplay
+        quickAccessAutoHidesAtEdge = fresh.quickAccessAutoHidesAtEdge
         quickAccessCloseAfter = fresh.quickAccessCloseAfter
         quickAccessCloseAction = fresh.quickAccessCloseAction
         quickAccessClosesAfterAction = fresh.quickAccessClosesAfterAction
@@ -1139,6 +1148,7 @@ public final class SettingsStore {
         case quickAccessOffsetX
         case quickAccessOffsetY
         case quickAccessOnPointerDisplay
+        case quickAccessAutoHidesAtEdge
         case quickAccessCloseAfter
         case quickAccessCloseAction
         case quickAccessClosesAfterAction

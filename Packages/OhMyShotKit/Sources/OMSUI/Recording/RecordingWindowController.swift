@@ -66,6 +66,16 @@ public struct RecordingEdit: Equatable, Sendable {
 /// closes, as the annotation editor keeps marks; the recording as it was made stays beside it, and Revert to
 /// Original in Save's menu brings it back.
 public final class RecordingWindowController: NSWindowController, NSWindowDelegate, NSMenuItemValidation {
+    /// Whether the window is editing an OhMyShot recording or simply playing an external video file.
+    public enum Mode: Equatable, Sendable {
+        /// OhMyShot recording editor: trimming, sound/volume, resize, quality, Make GIF, Save, and Copy,
+        /// persisting edits back into Capture History on close.
+        case recordingEditor
+        /// Standalone video player for external files opened directly from disk: clean playback UI with live
+        /// non-destructive Color & Filters and Movie Inspector; never modifies the source file or saves on close.
+        case player
+    }
+
     public struct Actions {
         /// Makes the recording with `edit` and keeps it in place of the recording, the recording as it was made
         /// kept beside it; returns the file that now holds it. Reports progress (0…1) when available.
@@ -78,19 +88,23 @@ public final class RecordingWindowController: NSWindowController, NSWindowDelega
         public var save: (URL) -> URL?
         /// Puts the file on the clipboard.
         public var copy: (URL) -> Void
+        /// Exports a copy of the movie with `edit` directly to `destination` without mutating the source file.
+        public var exportCopy: ((RecordingEdit, URL, @escaping @Sendable (Double) -> Void) async throws -> Void)?
 
         public init(
             keep: @escaping (RecordingEdit, @escaping @Sendable (Double) -> Void) async throws -> URL,
             revert: @escaping () async throws -> URL,
             makeGIF: @escaping (RecordingEdit, @escaping @Sendable (Double) -> Void) async throws -> Void,
             save: @escaping (URL) -> URL?,
-            copy: @escaping (URL) -> Void
+            copy: @escaping (URL) -> Void,
+            exportCopy: ((RecordingEdit, URL, @escaping @Sendable (Double) -> Void) async throws -> Void)? = nil
         ) {
             self.keep = keep
             self.revert = revert
             self.makeGIF = makeGIF
             self.save = save
             self.copy = copy
+            self.exportCopy = exportCopy
         }
 
         public init(
@@ -98,21 +112,24 @@ public final class RecordingWindowController: NSWindowController, NSWindowDelega
             revert: @escaping () async throws -> URL,
             makeGIF: @escaping (RecordingEdit) async throws -> Void,
             save: @escaping (URL) -> URL?,
-            copy: @escaping (URL) -> Void
+            copy: @escaping (URL) -> Void,
+            exportCopy: ((RecordingEdit, URL, @escaping @Sendable (Double) -> Void) async throws -> Void)? = nil
         ) {
             self.init(
                 keep: { edit, _ in try await keep(edit) },
                 revert: revert,
                 makeGIF: { edit, _ in try await makeGIF(edit) },
                 save: save,
-                copy: copy
+                copy: copy,
+                exportCopy: exportCopy
             )
         }
     }
 
+    public let mode: Mode
     public var onClose: (() -> Void)?
     public var onSaved: ((URL, Bool) -> Void)?
-    /// The recording's file in the history.
+    /// The recording's file in the history, or the external video file on disk in `.player` mode.
     public private(set) var fileURL: URL
 
     private let model = RecordingWindowModel()
@@ -143,6 +160,8 @@ public final class RecordingWindowController: NSWindowController, NSWindowDelega
     private var keeping: Task<URL?, Never>?
     /// An in-flight Make GIF export task, cancellable from the overlay.
     private var makingGIFTask: Task<Void, Never>?
+    /// An in-flight Export Copy task in `.player` mode, cancellable from the overlay.
+    private var exportingCopyTask: Task<Void, Never>?
     private var contentRevision = 0
     /// The audio tracks of the movie being played, which the volume is previewed on.
     private var audioTracks: [AVAssetTrack] = []
@@ -175,8 +194,10 @@ public final class RecordingWindowController: NSWindowController, NSWindowDelega
     ///   - appName: frontmost app recorded when created by OhMyShot.
     public init(
         fileURL: URL, title: String, pixelWidth: Int, pixelHeight: Int, pixelsPerPoint: Double?, hasOriginal: Bool,
-        defaultGIFFrameRate: Int = 15, sourcePath: String? = nil, appName: String? = nil, actions: Actions
+        defaultGIFFrameRate: Int = 15, sourcePath: String? = nil, appName: String? = nil,
+        mode: Mode = .recordingEditor, actions: Actions
     ) {
+        self.mode = mode
         self.fileURL = fileURL
         self.sourcePath = sourcePath
         self.appName = appName
@@ -184,7 +205,7 @@ public final class RecordingWindowController: NSWindowController, NSWindowDelega
         let isGIF = CaptureMedia(recordingAt: fileURL) == .gif
         // A GIF is made as large as things were on screen already.
         let scale = isGIF ? 1 : max(pixelsPerPoint ?? 1, 1)
-        let minimumWidth = Self.minimumWidth(isGIF: isGIF)
+        let minimumWidth = Self.minimumWidth(isGIF: isGIF, mode: mode)
         let size = Self.preferredSize(pixelWidth: pixelWidth, pixelHeight: pixelHeight, scale: scale, minimumWidth: minimumWidth)
         let window = NSWindow(
             contentRect: CGRect(origin: .zero, size: size),
@@ -193,11 +214,15 @@ public final class RecordingWindowController: NSWindowController, NSWindowDelega
             defer: true
         )
         window.title = title
+        if mode == .player {
+            window.representedURL = fileURL
+        }
         window.toolbarStyle = .unified
         window.isReleasedWhenClosed = false
         window.minSize = CGSize(width: minimumWidth, height: 360)
         super.init(window: window)
         model.controller = self
+        model.mode = mode
         model.isGIF = isGIF
         model.pixelWidth = pixelWidth
         model.pixelHeight = pixelHeight
@@ -228,7 +253,7 @@ public final class RecordingWindowController: NSWindowController, NSWindowDelega
         window.setContentSize(size)
         window.center()
         window.delegate = self
-        if !isGIF { loadAudio() }
+        if !isGIF, mode == .recordingEditor { loadAudio() }
     }
 
     @available(*, unavailable)
@@ -241,9 +266,12 @@ public final class RecordingWindowController: NSWindowController, NSWindowDelega
 
     /// The narrowest the window goes: a recording's toolbar (Trim, Sound, Volume, Size, Quality, Make GIF, Save,
     /// and Copy) is laid out whole from here, as the editor's is at its minimum, rather than spilling into the
-    /// overflow menu; a GIF's, with Save and Copy only, needs less.
-    static func minimumWidth(isGIF: Bool) -> CGFloat {
-        isGIF ? 560 : 760
+    /// overflow menu; a GIF's, or the standalone video player's compact toolbar, needs less.
+    static func minimumWidth(isGIF: Bool, mode: Mode = .recordingEditor) -> CGFloat {
+        switch mode {
+        case .player: 480
+        case .recordingEditor: isGIF ? 560 : 760
+        }
     }
 
     /// The recording as large as it was on screen under the toolbar (the player's controls float over the
@@ -278,10 +306,10 @@ public final class RecordingWindowController: NSWindowController, NSWindowDelega
 
     // MARK: Window
 
-    /// Whether closing would keep edits: something is trimmed, silenced, quieted, made smaller, or given another
-    /// quality.
+    /// Whether closing would keep edits: only in recording-editor mode when something is trimmed, silenced,
+    /// quieted, made smaller, given another quality, or color-adjusted. Standalone playback never saves on close.
     public var hasUnkeptEdits: Bool {
-        !model.isGIF && !edit.isNone
+        mode == .recordingEditor && !model.isGIF && !edit.isNone
     }
 
     /// Whether a GIF export is currently running, which closing cancels and waits to clean up.
@@ -313,7 +341,7 @@ public final class RecordingWindowController: NSWindowController, NSWindowDelega
         guard preparingToClose == nil, !didClose else { return }
         preparingToClose = Task {
             defer { preparingToClose = nil }
-            guard let window, !(isBusy && keeping == nil && makingGIFTask == nil) else { return completeClose(false) }
+            guard let window, !(isBusy && keeping == nil && makingGIFTask == nil && exportingCopyTask == nil) else { return completeClose(false) }
             if model.isTrimming {
                 // The trim bar holds the window open: it comes forward and says so, rather than Close and Quit doing nothing.
                 window.makeKeyAndOrderFront(nil)
@@ -323,6 +351,9 @@ public final class RecordingWindowController: NSWindowController, NSWindowDelega
             let gif = makingGIFTask
             gif?.cancel()
             await gif?.value
+            let exportCopy = exportingCopyTask
+            exportCopy?.cancel()
+            await exportCopy?.value
             if hasUnkeptEdits || keeping != nil, await keepEdits() == nil {
                 guard let keepFailure else { return completeClose(false) }
                 guard await confirmDiscard(window, keepFailure) else { return completeClose(false) }
@@ -474,7 +505,7 @@ public final class RecordingWindowController: NSWindowController, NSWindowDelega
 
     private func updateWindowWidthForInspector(visible: Bool) {
         guard let window else { return }
-        let baseMinWidth = Self.minimumWidth(isGIF: model.isGIF)
+        let baseMinWidth = Self.minimumWidth(isGIF: model.isGIF, mode: mode)
         let delta = Self.inspectorWidth
         let targetMinWidth = baseMinWidth + (visible ? delta : 0)
         window.minSize = CGSize(width: targetMinWidth, height: 360)
@@ -626,6 +657,7 @@ public final class RecordingWindowController: NSWindowController, NSWindowDelega
     /// Makes the edits and keeps them in the recording, once; returns the file that holds it, or nil when
     /// it was cancelled or failed (failure is said with a beep and an alert).
     private func keepEdits() async -> URL? {
+        guard mode == .recordingEditor else { return fileURL }
         // Edits being kept already (Copy, then the window closed): wait for them rather than make them twice.
         if let keeping { return await keeping.value }
         let edit = edit
@@ -713,11 +745,17 @@ public final class RecordingWindowController: NSWindowController, NSWindowDelega
     // MARK: Actions
 
     private var isBusy: Bool {
-        makingGIFTask != nil || keeping != nil || model.busy != nil
+        makingGIFTask != nil || exportingCopyTask != nil || keeping != nil || model.busy != nil
     }
 
     func copyRecording() {
         guard !isBusy else { return NSSound.beep() }
+        if mode == .player {
+            actions.copy(fileURL)
+            model.flashCopied()
+            announce(String(localized: "Copied", bundle: .module))
+            return
+        }
         Task {
             guard let url = await keepEdits() else { return }
             actions.copy(url)
@@ -727,6 +765,10 @@ public final class RecordingWindowController: NSWindowController, NSWindowDelega
     }
 
     func saveRecording() {
+        guard mode == .recordingEditor else {
+            saveAs()
+            return
+        }
         guard !isBusy else { return NSSound.beep() }
         Task {
             guard let url = await keepEdits() else { return }
@@ -734,6 +776,10 @@ public final class RecordingWindowController: NSWindowController, NSWindowDelega
             model.flashSaved()
             announce(String(localized: "Saved", bundle: .module))
         }
+    }
+
+    func revealInFinder() {
+        NSWorkspace.shared.activateFileViewerSelecting([fileURL])
     }
 
     @discardableResult
@@ -749,13 +795,24 @@ public final class RecordingWindowController: NSWindowController, NSWindowDelega
             return
         }
         Task {
-            guard let url = await keepEdits() else { return }
+            let sourceURL: URL
+            if mode == .player {
+                sourceURL = fileURL
+            } else {
+                guard let kept = await keepEdits() else { return }
+                sourceURL = kept
+            }
             let panel = NSSavePanel()
-            panel.nameFieldStringValue = url.lastPathComponent
-            panel.allowedContentTypes = [UTType(filenameExtension: url.pathExtension) ?? .mpeg4Movie]
+            panel.nameFieldStringValue = sourceURL.lastPathComponent
+            panel.allowedContentTypes = [UTType(filenameExtension: sourceURL.pathExtension) ?? .mpeg4Movie]
             let response = await panel.beginSheetModal(for: window)
             guard response == .OK, let destination = panel.url else { return }
-            if let result = await saveCopyAs(from: url, to: destination) {
+            if mode == .player, !model.isGIF, !model.adjustments.isIdentity, let exportCopy = actions.exportCopy {
+                let edit = RecordingEdit(adjustments: model.adjustments)
+                exportPlayerCopy(edit: edit, to: destination, using: exportCopy)
+                return
+            }
+            if let result = await saveCopyAs(from: sourceURL, to: destination) {
                 switch result {
                 case .saved(_):
                     model.flashSaved()
@@ -766,6 +823,41 @@ public final class RecordingWindowController: NSWindowController, NSWindowDelega
                 }
             }
         }
+    }
+
+    private func exportPlayerCopy(
+        edit: RecordingEdit,
+        to destination: URL,
+        using exportCopy: @escaping (RecordingEdit, URL, @escaping @Sendable (Double) -> Void) async throws -> Void
+    ) {
+        guard exportingCopyTask == nil else { return }
+        let task = Task { [weak self] in
+            guard let self else { return }
+            self.model.busy = String(localized: "Exporting copy…", bundle: .module)
+            self.model.progress = 0
+            self.model.canCancelBusy = true
+            defer {
+                self.exportingCopyTask = nil
+                self.model.busy = nil
+                self.model.progress = nil
+                self.model.canCancelBusy = false
+            }
+            do {
+                try Task.checkCancellation()
+                try await exportCopy(edit, destination) { [weak self] fraction in
+                    Task { @MainActor in
+                        guard let self, self.exportingCopyTask != nil else { return }
+                        self.model.progress = fraction
+                    }
+                }
+                try Task.checkCancellation()
+                self.model.flashSaved()
+                self.announce(String(localized: "Saved", bundle: .module))
+            } catch {
+                if !(error is CancellationError), !Task.isCancelled { self.fail(error) }
+            }
+        }
+        exportingCopyTask = task
     }
 
     func saveCopyAs(from source: URL, to destination: URL?) async -> SaveOutcome? {
@@ -821,6 +913,7 @@ public final class RecordingWindowController: NSWindowController, NSWindowDelega
     func cancelBusy() {
         keeping?.cancel()
         makingGIFTask?.cancel()
+        exportingCopyTask?.cancel()
     }
 
     /// Asks for confirmation before discarding edits or reverting to the original recording.
@@ -867,7 +960,13 @@ public final class RecordingWindowController: NSWindowController, NSWindowDelega
     func openInViewer() {
         guard !isBusy else { return NSSound.beep() }
         Task {
-            guard let url = await keepEdits() else { return }
+            let url: URL
+            if mode == .player {
+                url = fileURL
+            } else {
+                guard let kept = await keepEdits() else { return }
+                url = kept
+            }
             let identifier = model.isGIF ? "com.apple.Preview" : "com.apple.QuickTimePlayerX"
             guard let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: identifier) else { return NSSound.beep() }
             do {
@@ -888,6 +987,10 @@ public final class RecordingWindowController: NSWindowController, NSWindowDelega
         saveRecording()
     }
 
+    @objc func saveScreenshotAs(_ sender: Any?) {
+        saveAs()
+    }
+
     @objc func toggleInspector(_ sender: Any?) {
         toggleInspector()
     }
@@ -897,6 +1000,12 @@ public final class RecordingWindowController: NSWindowController, NSWindowDelega
     }
 
     @objc public func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        if menuItem.action == #selector(save(_:)) {
+            return mode == .recordingEditor && !isBusy
+        }
+        if menuItem.action == #selector(saveScreenshotAs(_:)) || menuItem.action == #selector(copy(_:)) {
+            return !isBusy
+        }
         if menuItem.action == #selector(toggleInspector(_:)) {
             menuItem.title = model.showsInspector && (model.isGIF || model.inspectorTab == .info)
                 ? String(localized: "Hide Movie Inspector", bundle: .module)
@@ -1005,6 +1114,7 @@ final class RecordingWindowModel {
     }
 
     weak var controller: RecordingWindowController?
+    var mode: RecordingWindowController.Mode = .recordingEditor
     var isGIF = false
     var hasAudio = false
     var keepsAudio = true
@@ -1190,153 +1300,209 @@ struct RecordingWindowView: View {
     }
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
-        if !model.isGIF {
-            ToolbarItemGroup(placement: .navigation) {
-                Button {
-                    model.controller?.beginTrimming()
-                } label: {
-                    Label { Text("Trim", bundle: .module) } icon: { Image(systemName: "timeline.selection") }
-                }
-                .disabled(model.isTrimming || model.busy != nil)
-                .help(Text("Trim the start and end", bundle: .module))
-                if model.hasAudio {
+        if model.mode == .player {
+            if !model.isGIF {
+                ToolbarItem(placement: .primaryAction) {
                     Button {
-                        model.controller?.toggleAudio()
+                        model.controller?.toggleColorAdjustments()
                     } label: {
                         Label {
-                            model.keepsAudio ? Text("Sound", bundle: .module) : Text("No Sound", bundle: .module)
+                            Text("Adjust", bundle: .module)
                         } icon: {
-                            Image(systemName: model.keepsAudio ? "speaker.wave.2" : "speaker.slash")
+                            Image(systemName: "slider.horizontal.3")
+                                .foregroundStyle(!model.adjustments.isIdentity || (model.showsInspector && model.inspectorTab == .adjust) ? Color.accentColor : Color.primary)
                         }
                     }
                     .disabled(model.busy != nil)
-                    .help(model.keepsAudio ? Text("Leave the sound out", bundle: .module) : Text("Keep the sound", bundle: .module))
-                    .accessibilityValue(model.keepsAudio ? Text("On", bundle: .module) : Text("Off", bundle: .module))
-                    // How loud the sound is in the recording kept; dimmed while it is left out. Without a step, so it
-                    // draws no tick marks (setVolume rounds to whole percents).
-                    Slider(value: Binding(get: { model.volume }, set: { model.controller?.setVolume($0) }), in: 0...1)
-                        .frame(width: 80)
-                        .disabled(!model.keepsAudio || model.busy != nil)
-                        .help(Text("Make the sound quieter", bundle: .module))
-                        .accessibilityLabel(Text("Volume", bundle: .module))
-                        .accessibilityValue(Text("\(Int((model.volume * 100).rounded())) percent", bundle: .module))
-                }
-                // The size the recording will have, as the editor's zoom shows its scale.
-                Menu {
-                    ForEach(RecordingWindowModel.scales, id: \.self) { scale in
-                        Toggle(isOn: Binding(get: { model.scale == scale }, set: { if $0 { model.controller?.setScale(scale) } })) {
-                            Text(verbatim: model.sizeTitle(scale))
-                        }
-                    }
-                } label: {
-                    Text(verbatim: model.dimensions(model.scale)).monospacedDigit()
-                }
-                .fixedSize()
-                .disabled(model.busy != nil)
-                .help(Text("Make the recording smaller", bundle: .module))
-                .accessibilityLabel(Text("Size", bundle: .module))
-                .accessibilityValue(Text(verbatim: model.sizeTitle(model.scale)))
-                // How closely the picture is encoded when it has to be encoded again.
-                Menu {
-                    ForEach(RecordingQuality.allCases, id: \.self) { quality in
-                        Toggle(isOn: Binding(get: { model.quality == quality }, set: { if $0 { model.controller?.setQuality(quality) } })) {
-                            Text(verbatim: quality.menuTitle)
-                        }
-                    }
-                } label: {
-                    Text(verbatim: model.quality.title)
-                }
-                .fixedSize()
-                .disabled(model.busy != nil)
-                .help(Text("How closely the picture is encoded when the recording is kept: High makes a larger file, Low a smaller one", bundle: .module))
-                .accessibilityLabel(Text("Quality", bundle: .module))
-                .accessibilityValue(Text(verbatim: model.quality.menuTitle))
-            }
-            ToolbarItem(placement: .primaryAction) {
-                Button {
-                    guard model.busy == nil else { return }
-                    model.showsGIFPopover.toggle()
-                } label: {
-                    Label { Text("Make GIF", bundle: .module) } icon: { Image(systemName: "photo.stack") }
-                }
-                .disabled(model.busy != nil)
-                .help(Text("Make a GIF of the recording, without sound, as large as it was on screen or smaller as Size says", bundle: .module))
-                .popover(isPresented: $model.showsGIFPopover, arrowEdge: .bottom) {
-                    MakeGIFPopoverView(model: model)
+                    .help(Text("Color adjustments and image filters", bundle: .module))
+                    .accessibilityValue(!model.adjustments.isIdentity ? Text("Adjusted", bundle: .module) : Text("Default", bundle: .module))
                 }
             }
             ToolbarItem(placement: .primaryAction) {
                 Button {
-                    model.controller?.toggleColorAdjustments()
+                    model.controller?.toggleInspector()
                 } label: {
                     Label {
-                        Text("Adjust", bundle: .module)
+                        Text("Inspector", bundle: .module)
                     } icon: {
-                        Image(systemName: "slider.horizontal.3")
-                            .foregroundStyle(!model.adjustments.isIdentity || (model.showsInspector && model.inspectorTab == .adjust) ? Color.accentColor : Color.primary)
+                        Image(systemName: model.showsInspector && (model.isGIF || model.inspectorTab == .info) ? "info.circle.fill" : "info.circle")
                     }
                 }
-                .disabled(model.busy != nil)
-                .help(Text("Color adjustments and image filters", bundle: .module))
-                .accessibilityValue(!model.adjustments.isIdentity ? Text("Adjusted", bundle: .module) : Text("Default", bundle: .module))
+                .help(Text("Show Movie Inspector (⌘I)", bundle: .module))
+                .accessibilityValue(model.showsInspector ? Text("On", bundle: .module) : Text("Off", bundle: .module))
             }
-        }
-        ToolbarItem(placement: .primaryAction) {
-            Button {
-                model.controller?.toggleInspector()
-            } label: {
-                Label {
-                    Text("Inspector", bundle: .module)
-                } icon: {
-                    Image(systemName: model.showsInspector && (model.isGIF || model.inspectorTab == .info) ? "info.circle.fill" : "info.circle")
-                }
-            }
-            .help(Text("Show Movie Inspector (⌘I)", bundle: .module))
-            .accessibilityValue(model.showsInspector ? Text("On", bundle: .module) : Text("Off", bundle: .module))
-        }
-        ToolbarItem(placement: .primaryAction) {
-            Menu {
-                Button { model.controller?.saveAs() } label: { Text("Save As…", bundle: .module) }
-                Button { model.controller?.openInViewer() } label: {
-                    model.isGIF ? Text("Open in Preview", bundle: .module) : Text("Open in QuickTime Player", bundle: .module)
-                }
-                if !model.isGIF {
+            ToolbarItem(placement: .primaryAction) {
+                Menu {
+                    Button { model.controller?.revealInFinder() } label: {
+                        Text("Reveal in Finder", bundle: .module)
+                    }
+                    Button { model.controller?.openInViewer() } label: {
+                        model.isGIF ? Text("Open in Preview", bundle: .module) : Text("Open in QuickTime Player", bundle: .module)
+                    }
                     Divider()
-                    Button { model.controller?.confirmRevert() } label: { Text("Revert to Original", bundle: .module) }
-                        .disabled(!model.canRevert && !model.isEdited)
+                    Button { model.controller?.saveAs() } label: {
+                        Text("Export Copy…", bundle: .module)
+                    }
+                } label: {
+                    Label {
+                        Text("More", bundle: .module)
+                    } icon: {
+                        Image(systemName: "ellipsis.circle")
+                    }
                 }
-            } label: {
-                Label {
-                    model.saved ? Text("Saved", bundle: .module) : Text("Save", bundle: .module)
-                } icon: {
-                    Image(nsImage: Theme.symbol(
-                        model.saved ? "checkmark" : "square.and.arrow.down",
-                        described: model.saved ? String(localized: "Saved", bundle: .module) : String(localized: "Save", bundle: .module)
-                    ))
-                }
-            } primaryAction: {
-                model.controller?.saveRecording()
+                .menuIndicator(.hidden)
+                .disabled(model.busy != nil)
+                .help(Text("More actions", bundle: .module))
             }
-            .disabled(model.busy != nil)
-            .help(Text("Save a Copy (⌘S)", bundle: .module))
-        }
-        if #available(macOS 26, *) {
-            ToolbarSpacer(.fixed, placement: .primaryAction)
-        }
-        ToolbarItem(placement: .primaryAction) {
-            Button {
-                model.controller?.copyRecording()
-            } label: {
-                Label {
-                    model.copied ? Text("Copied", bundle: .module) : Text("Copy", bundle: .module)
-                } icon: {
-                    Image(systemName: model.copied ? "checkmark" : "doc.on.doc")
+        } else {
+            if !model.isGIF {
+                ToolbarItemGroup(placement: .navigation) {
+                    Button {
+                        model.controller?.beginTrimming()
+                    } label: {
+                        Label { Text("Trim", bundle: .module) } icon: { Image(systemName: "timeline.selection") }
+                    }
+                    .disabled(model.isTrimming || model.busy != nil)
+                    .help(Text("Trim the start and end", bundle: .module))
+                    if model.hasAudio {
+                        Button {
+                            model.controller?.toggleAudio()
+                        } label: {
+                            Label {
+                                model.keepsAudio ? Text("Sound", bundle: .module) : Text("No Sound", bundle: .module)
+                            } icon: {
+                                Image(systemName: model.keepsAudio ? "speaker.wave.2" : "speaker.slash")
+                            }
+                        }
+                        .disabled(model.busy != nil)
+                        .help(model.keepsAudio ? Text("Leave the sound out", bundle: .module) : Text("Keep the sound", bundle: .module))
+                        .accessibilityValue(model.keepsAudio ? Text("On", bundle: .module) : Text("Off", bundle: .module))
+                        // How loud the sound is in the recording kept; dimmed while it is left out. Without a step, so it
+                        // draws no tick marks (setVolume rounds to whole percents).
+                        Slider(value: Binding(get: { model.volume }, set: { model.controller?.setVolume($0) }), in: 0...1)
+                            .frame(width: 80)
+                            .disabled(!model.keepsAudio || model.busy != nil)
+                            .help(Text("Make the sound quieter", bundle: .module))
+                            .accessibilityLabel(Text("Volume", bundle: .module))
+                            .accessibilityValue(Text("\(Int((model.volume * 100).rounded())) percent", bundle: .module))
+                    }
+                    // The size the recording will have, as the editor's zoom shows its scale.
+                    Menu {
+                        ForEach(RecordingWindowModel.scales, id: \.self) { scale in
+                            Toggle(isOn: Binding(get: { model.scale == scale }, set: { if $0 { model.controller?.setScale(scale) } })) {
+                                Text(verbatim: model.sizeTitle(scale))
+                            }
+                        }
+                    } label: {
+                        Text(verbatim: model.dimensions(model.scale)).monospacedDigit()
+                    }
+                    .fixedSize()
+                    .disabled(model.busy != nil)
+                    .help(Text("Make the recording smaller", bundle: .module))
+                    .accessibilityLabel(Text("Size", bundle: .module))
+                    .accessibilityValue(Text(verbatim: model.sizeTitle(model.scale)))
+                    // How closely the picture is encoded when it has to be encoded again.
+                    Menu {
+                        ForEach(RecordingQuality.allCases, id: \.self) { quality in
+                            Toggle(isOn: Binding(get: { model.quality == quality }, set: { if $0 { model.controller?.setQuality(quality) } })) {
+                                Text(verbatim: quality.menuTitle)
+                            }
+                        }
+                    } label: {
+                        Text(verbatim: model.quality.title)
+                    }
+                    .fixedSize()
+                    .disabled(model.busy != nil)
+                    .help(Text("How closely the picture is encoded when the recording is kept: High makes a larger file, Low a smaller one", bundle: .module))
+                    .accessibilityLabel(Text("Quality", bundle: .module))
+                    .accessibilityValue(Text(verbatim: model.quality.menuTitle))
                 }
-                .labelStyle(.titleAndIcon)
+                ToolbarItem(placement: .primaryAction) {
+                    Button {
+                        guard model.busy == nil else { return }
+                        model.showsGIFPopover.toggle()
+                    } label: {
+                        Label { Text("Make GIF", bundle: .module) } icon: { Image(systemName: "photo.stack") }
+                    }
+                    .disabled(model.busy != nil)
+                    .help(Text("Make a GIF of the recording, without sound, as large as it was on screen or smaller as Size says", bundle: .module))
+                    .popover(isPresented: $model.showsGIFPopover, arrowEdge: .bottom) {
+                        MakeGIFPopoverView(model: model)
+                    }
+                }
+                ToolbarItem(placement: .primaryAction) {
+                    Button {
+                        model.controller?.toggleColorAdjustments()
+                    } label: {
+                        Label {
+                            Text("Adjust", bundle: .module)
+                        } icon: {
+                            Image(systemName: "slider.horizontal.3")
+                                .foregroundStyle(!model.adjustments.isIdentity || (model.showsInspector && model.inspectorTab == .adjust) ? Color.accentColor : Color.primary)
+                        }
+                    }
+                    .disabled(model.busy != nil)
+                    .help(Text("Color adjustments and image filters", bundle: .module))
+                    .accessibilityValue(!model.adjustments.isIdentity ? Text("Adjusted", bundle: .module) : Text("Default", bundle: .module))
+                }
             }
-            .prominentGlassButtonStyle()
-            .disabled(model.busy != nil)
-            .help(Text("Copy the recording (⌘C)", bundle: .module))
+            ToolbarItem(placement: .primaryAction) {
+                Button {
+                    model.controller?.toggleInspector()
+                } label: {
+                    Label {
+                        Text("Inspector", bundle: .module)
+                    } icon: {
+                        Image(systemName: model.showsInspector && (model.isGIF || model.inspectorTab == .info) ? "info.circle.fill" : "info.circle")
+                    }
+                }
+                .help(Text("Show Movie Inspector (⌘I)", bundle: .module))
+                .accessibilityValue(model.showsInspector ? Text("On", bundle: .module) : Text("Off", bundle: .module))
+            }
+            ToolbarItem(placement: .primaryAction) {
+                Menu {
+                    Button { model.controller?.saveAs() } label: { Text("Save As…", bundle: .module) }
+                    Button { model.controller?.openInViewer() } label: {
+                        model.isGIF ? Text("Open in Preview", bundle: .module) : Text("Open in QuickTime Player", bundle: .module)
+                    }
+                    if !model.isGIF {
+                        Divider()
+                        Button { model.controller?.confirmRevert() } label: { Text("Revert to Original", bundle: .module) }
+                            .disabled(!model.canRevert && !model.isEdited)
+                    }
+                } label: {
+                    Label {
+                        model.saved ? Text("Saved", bundle: .module) : Text("Save", bundle: .module)
+                    } icon: {
+                        Image(nsImage: Theme.symbol(
+                            model.saved ? "checkmark" : "square.and.arrow.down",
+                            described: model.saved ? String(localized: "Saved", bundle: .module) : String(localized: "Save", bundle: .module)
+                        ))
+                    }
+                } primaryAction: {
+                    model.controller?.saveRecording()
+                }
+                .disabled(model.busy != nil)
+                .help(Text("Save a Copy (⌘S)", bundle: .module))
+            }
+            if #available(macOS 26, *) {
+                ToolbarSpacer(.fixed, placement: .primaryAction)
+            }
+            ToolbarItem(placement: .primaryAction) {
+                Button {
+                    model.controller?.copyRecording()
+                } label: {
+                    Label {
+                        model.copied ? Text("Copied", bundle: .module) : Text("Copy", bundle: .module)
+                    } icon: {
+                        Image(systemName: model.copied ? "checkmark" : "doc.on.doc")
+                    }
+                    .labelStyle(.titleAndIcon)
+                }
+                .prominentGlassButtonStyle()
+                .disabled(model.busy != nil)
+                .help(Text("Copy the recording (⌘C)", bundle: .module))
+            }
         }
     }
 }
