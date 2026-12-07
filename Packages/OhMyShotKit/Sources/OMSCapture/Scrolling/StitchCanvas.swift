@@ -287,7 +287,7 @@ nonisolated final class Canvas {
     /// colored rules count as features; large flat images do not. A column stays put once seen still a few times, over at
     /// least a sixth of the view's height, without consistent movement: a sidebar, a timeline, but not an avatar stuck
     /// while its post scrolls. The first view is looked at line by line, the rest at some lines.
-    func noteColumns(new: Lines, old: Lines, offset: Int, lines: Range<Int>, at position: Int) {
+    func noteColumns(new: Lines, old: Lines, offset: Int, lines: Range<Int>, at position: Int, isFuzzy: Bool = false) {
         currentView = new
         views += 1
         var seenStill = [Bool](repeating: false, count: segments)
@@ -331,7 +331,9 @@ nonisolated final class Canvas {
                 guard !Lines.isPlain(shown + start, bytes) || ground.map({ memcmp(shown + start, $0.baseAddress + start, bytes) != 0 }) == true else { continue }
                 informative[segment] = true
                 let kept = memcmp(shown + start, before + start, bytes) == 0
-                let carried = memcmp(shown + start, moved + start, bytes) == 0
+                let carried = isFuzzy
+                    ? Self.nearlyAlike(shown + start, moved + start, bytes, tolerance: 24)
+                    : memcmp(shown + start, moved + start, bytes) == 0
                 if kept, !carried, isFixedFeature(shown, start, bytes) {
                     stillSeen[segment] += 1
                     seenStill[segment] = true
@@ -473,7 +475,12 @@ nonisolated final class Canvas {
             let enclosed = segment > 0 && end < segments
             let between = enclosed && end - segment <= 3
             let byTheEdge = (segment == 0) != (end == segments) && end - segment <= 8
-            let quiet = enclosed && (segment..<end).allSatisfy { stillSeen[$0] >= movingSeen[$0] * 4 || idleFor[$0] >= 8 }
+            // Never merge the main scrolling viewport sitting between two opposite edge bars (e.g. a fixed top
+            // toolbar and bottom status bar during horizontal scrolling, or left/right sidebars) into `stays` just
+            // because some rows were empty/idle for several frames.
+            let betweenOppositeEdgeBars = enclosed && stays[0..<segment].allSatisfy(\.self) && stays[end..<segments].allSatisfy(\.self)
+            let quiet = enclosed && !betweenOppositeEdgeBars && (end - segment) * 2 < segments
+                && (segment..<end).allSatisfy { stillSeen[$0] >= movingSeen[$0] * 4 || idleFor[$0] >= 8 }
             // On to the line's end, past a column that stays put, where no view saw anything move and views saw it stay
             // put, taken together, over a good part of the view's height: a sticky table of contents' short lines, and
             // the blank by the view's edge after them. Not a button fixed by the edge, seen still only where it is.
@@ -760,10 +767,10 @@ nonisolated final class Canvas {
     /// Whether `length` bytes of `a` and `b` are the same but for the display's dither: no channel more than 3 levels
     /// apart. The dither belongs to the screen, not the page, so a shade alike top to bottom (a gradient left to
     /// right) is the same at the same place on screen view after view, and only nearly the same where it moved to.
-    private static func nearlyAlike(_ a: UnsafeRawPointer, _ b: UnsafeRawPointer, _ length: Int) -> Bool {
+    private static func nearlyAlike(_ a: UnsafeRawPointer, _ b: UnsafeRawPointer, _ length: Int, tolerance: Int = 3) -> Bool {
         if memcmp(a, b, length) == 0 { return true }
         let x = a.assumingMemoryBound(to: UInt8.self), y = b.assumingMemoryBound(to: UInt8.self)
-        for index in 0..<length where abs(Int(x[index]) - Int(y[index])) > 3 { return false }
+        for index in 0..<length where abs(Int(x[index]) - Int(y[index])) > tolerance { return false }
         return true
     }
 
@@ -871,7 +878,7 @@ nonisolated final class Canvas {
     /// where what is on screen stayed put; one there is weighed segment by segment. The ends are counted, and the
     /// ends seen most are the ones kept. `still`: seen while nothing scrolled. A line there is no memory for is
     /// left out, a gap in the picture.
-    func write(_ source: UnsafeRawPointer, at index: Int, as writing: Writing, still: Bool = false, quality: UInt8 = 0) {
+    func write(_ source: UnsafeRawPointer, at index: Int, as writing: Writing, still: Bool = false, quality: UInt8 = 0, isFuzzy: Bool = false) {
         let grown = range.map { min($0.lowerBound, index) ..< max($0.upperBound, index + 1) } ?? index ..< index + 1
         let number = Self.chunkNumber(of: index)
         if chunks.isEmpty {
@@ -964,6 +971,31 @@ nonisolated final class Canvas {
                 }
             }
         case .agreeing(let previous, let sameRow, let formerRow, let confirmed, let atEdge, let belowStart):
+            if isFuzzy {
+                // On a subpixel-matched horizontal frame, keep already-captured crisp content intact (avoiding
+                // mixing different subpixel glyph phases across 8px segments) and only fill segments that were
+                // previously grounded/loose (e.g. uncovered from under a fixed overlay).
+                var updated = false
+                for run in scrollingMiddle {
+                    var start = run.lowerBound
+                    while start < run.upperBound {
+                        let segment = start / Self.segmentBytes
+                        let end = min((segment + 1) * Self.segmentBytes, run.upperBound), length = end - start
+                        defer { start = end }
+                        guard loose[segment] != 0 || support[segment] == 0,
+                              !staysPut(source, start, length, sameRow: sameRow, alike: previous) else { continue }
+                        memcpy(target + start, source + start, length)
+                        support[segment] = max(Self.seenOnce, support[segment])
+                        qualities[segment] = max(qualities[segment], quality)
+                        loose[segment] = 0
+                        updated = true
+                    }
+                }
+                if updated { rehash(target, chunk: chunk, slot: slot) }
+                if confirmed { chunk.states[slot] = 2 }
+                count(source, into: target, chunk: chunk, slot: slot, still: still)
+                return
+            }
             driftedLine = driftedRow(of: sameRow)
             weighedIndex = index
             let coherentChange = chunk.coherentChanges[slot]

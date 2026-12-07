@@ -129,6 +129,11 @@ nonisolated public final class ScrollStitcher {
         let observed: ContinuousClock.Instant
     }
     private var stationary: Stationary?
+    /// Accumulated subpixel remainder from fuzzy horizontal matching so fractional scroll steps never drift into
+    /// cumulative text compression or stretching.
+    private var fuzzyDrift: Double = 0
+    /// Latest small subpixel-matched horizontal view held back briefly until motion reaches a clean stride or stops.
+    private var pendingFuzzy: (view: Lines, match: Lines.Match)?
     var now: () -> ContinuousClock.Instant = { .now }
     /// What the last view that lined up with nothing was found to do, for the log.
     public private(set) var lostBecause = ""
@@ -164,15 +169,65 @@ nonisolated public final class ScrollStitcher {
         guard vertical != nil || horizontal != nil else { return startTracks(pixels, bytesPerRow: bytesPerRow) }
         let previousStationary = stationary
         stationary = nil
-        // Down or up first; sideways while the axis is not known and the rows lined up with nothing, or once the
-        // content is known to scroll that way.
+        // Down or up first; sideways while the axis is not known and the rows lined up with nothing (or changed
+        // without moving vertically, e.g. horizontal scrolling below a fixed top toolbar), or once the content is
+        // known to scroll sideways.
         var verticalReason: String?
+        var deferredVerticalSame: (view: Lines, track: Track, uncontested: Bool)?
         if axis != .horizontal, preferredAxis != .horizontal, let track = vertical {
-            if let step = take(pixels, bytesPerRow: bytesPerRow, along: track, turned: false, verticalReason: nil, previousStationary: previousStationary) { return step }
-            verticalReason = lostBecause
+            switch take(
+                pixels, bytesPerRow: bytesPerRow, along: track, turned: false, verticalReason: nil,
+                previousStationary: previousStationary, deferChangedSame: axis == nil && preferredAxis != .vertical
+            ) {
+            case .done(let step): return step
+            case .deferredSame(let view, let updatedTrack, let uncontested):
+                deferredVerticalSame = (view, updatedTrack, uncontested)
+                verticalReason = "vertical unchanged"
+            case .tryHorizontal:
+                verticalReason = lostBecause
+            }
         }
-        guard preferredAxis != .vertical, let track = horizontal else { return .lost }
-        return take(pixels, bytesPerRow: bytesPerRow, along: track, turned: true, verticalReason: verticalReason, previousStationary: previousStationary) ?? .lost
+        if preferredAxis != .vertical, let track = horizontal {
+            switch take(
+                pixels, bytesPerRow: bytesPerRow, along: track, turned: true, verticalReason: verticalReason,
+                previousStationary: previousStationary, deferChangedSame: false
+            ) {
+            case .done(let step):
+                if (step == .unchanged || step == .lost), let deferred = deferredVerticalSame {
+                    return finishDeferredVerticalSame(deferred, pixels: pixels, bytesPerRow: bytesPerRow, previousStationary: previousStationary)
+                }
+                return step
+            case .tryHorizontal, .deferredSame:
+                break
+            }
+        }
+        if let deferred = deferredVerticalSame {
+            return finishDeferredVerticalSame(deferred, pixels: pixels, bytesPerRow: bytesPerRow, previousStationary: previousStationary)
+        }
+        return .lost
+    }
+
+    private enum TakeOutcome {
+        case done(Step)
+        case tryHorizontal
+        case deferredSame(view: Lines, track: Track, uncontested: Bool)
+    }
+
+    private func finishDeferredVerticalSame(
+        _ deferred: (view: Lines, track: Track, uncontested: Bool),
+        pixels: UnsafeRawPointer, bytesPerRow: Int, previousStationary: Stationary?
+    ) -> Step {
+        var track = deferred.track
+        let view = deferred.view
+        let reference = track.reference
+        noteBlank(view, reference: reference)
+        if deferred.uncontested {
+            observeStationary(view, track: track, pixels: pixels, bytesPerRow: bytesPerRow, turned: false, previous: previousStationary)
+            count(view, reference: reference)
+        }
+        track.spare = view
+        vertical = track
+        return .unchanged
     }
 
     private func startTracks(_ pixels: UnsafeRawPointer, bytesPerRow: Int) -> Step {
@@ -187,26 +242,42 @@ nonisolated public final class ScrollStitcher {
     }
 
     /// Lines the view up with `track`'s last view, as its rows or (`turned`) its columns, and takes it in as that
-    /// finds. Nil when it lined up with nothing while the axis is not known, what was found in `lostBecause`: after
-    /// the rows, the columns are tried, told `verticalReason`, what the rows found.
-    private func take(_ pixels: UnsafeRawPointer, bytesPerRow: Int, along track: Track, turned: Bool, verticalReason: String?, previousStationary: Stationary?) -> Step? {
+    /// finds. `.tryHorizontal` when it lined up with nothing while the axis is not known, what was found in
+    /// `lostBecause`; `.deferredSame` when a changed frame did not scroll vertically so horizontal can be checked
+    /// before treating it as stationary.
+    private func take(
+        _ pixels: UnsafeRawPointer, bytesPerRow: Int, along track: Track, turned: Bool, verticalReason: String?,
+        previousStationary: Stationary?, deferChangedSame: Bool
+    ) -> TakeOutcome {
         let kept: ReferenceWritableKeyPath<ScrollStitcher, Track?> = turned ? \.horizontal : \.vertical
         var track = track
         guard let view = track.take(pixels, bytesPerRow: bytesPerRow, width: width, height: height, turned: turned, margin: margin, corners: corners) else {
-            return .lost
+            return .done(.lost)
         }
         if sinceReference.blank, let step = pastBlank(view, track: &track) {
             self[keyPath: kept] = track
-            return step
+            return .done(step)
         }
         var why = ""
         let reference = track.reference
+        if turned, let pending = pendingFuzzy,
+           memcmp(view.hashes, pending.view.hashes, view.bands.count * view.count * 4) == 0 {
+            let committed = flushPendingFuzzy(into: &track)
+            track.spare = view
+            self[keyPath: kept] = track
+            return .done(committed)
+        }
         switch Lines.compare(
             view, with: reference, movingBands: track.movingBands, content: band, expected: track.lastOffset, previousVotes: track.lastVotes,
             avoiding: isDriven && drivenAt != nil ? { [unowned self] in innerScroller($0, view: view, old: reference, turned: turned) != nil } : nil,
             why: &why
         ) {
         case .same(let uncontested):
+            if deferChangedSame, memcmp(view.hashes, reference.hashes, view.bands.count * view.count * 4) != 0 {
+                return .deferredSame(view: view, track: track, uncontested: uncontested)
+            }
+            // The viewport matches `reference` itself, so any tiny uncommitted subpixel wobble bounced back.
+            if turned { pendingFuzzy = nil }
             noteBlank(view, reference: reference)
             if uncontested {
                 observeStationary(view, track: track, pixels: pixels, bytesPerRow: bytesPerRow, turned: turned, previous: previousStationary)
@@ -214,36 +285,139 @@ nonisolated public final class ScrollStitcher {
             }
             track.spare = view
             self[keyPath: kept] = track
-            return .unchanged
-        case .scrolled(let match):
+            return .done(.unchanged)
+        case .scrolled(var match):
             if leavesPageInPlace(match, view: view, old: reference, turned: turned) {
                 track.spare = view
                 self[keyPath: kept] = track
-                return .unchanged
+                return .done(.unchanged)
             }
-            // Before the axis is known, only the whole view moving sideways says the content scrolls sideways: a
-            // carousel's slide, or a hero's, moves only some of it, and must never turn a page on its side.
+            // Before the axis is known (unless horizontal was explicitly chosen), most of the height must scroll
+            // sideways so a carousel or hero sliding inside a vertical page cannot turn the capture on its side.
             let bands = track.reference.bands.count
-            if turned, axis == nil, match.movingBands.count < max(1, bands - 1, (bands * 3 + 3) / 4) {
+            if turned, axis == nil, preferredAxis != .horizontal, match.movingBands.count < max(1, (bands * 3 + 4) / 5) {
                 track.spare = view
                 self[keyPath: kept] = track
                 lostBecause = "\(verticalReason ?? why); sideways only \(match.movingBands.count) of \(bands) bands moved"
-                return .lost
+                return .done(.lost)
+            }
+            if turned, let previousPending = pendingFuzzy, (previousPending.match.offset > 0) != (match.offset > 0) {
+                // Direction reversed while a tiny subpixel step was held back: commit the excursion first and
+                // re-match `view` against the updated reference so `match.offset` stays consistent.
+                _ = flushPendingFuzzy(into: &track)
+                var retryWhy = ""
+                switch Lines.compare(
+                    view, with: track.reference, movingBands: track.movingBands, content: band,
+                    expected: nil, previousVotes: track.lastVotes, why: &retryWhy
+                ) {
+                case .scrolled(var reversedMatch):
+                    if leavesPageInPlace(reversedMatch, view: view, old: track.reference, turned: true) {
+                        track.spare = view
+                        self[keyPath: kept] = track
+                        return .done(.unchanged)
+                    }
+                    if reversedMatch.isFuzzy {
+                        applyFuzzyDrift(to: &reversedMatch, viewCount: view.count)
+                    } else {
+                        fuzzyDrift = 0
+                    }
+                    let step = accept(reversedMatch, view: view, track: &track, along: .horizontal)
+                    self[keyPath: kept] = track
+                    return .done(step)
+                case .same:
+                    track.spare = view
+                    self[keyPath: kept] = track
+                    return .done(.unchanged)
+                case .lost:
+                    track.spare = view
+                    self[keyPath: kept] = track
+                    return .done(.lost)
+                }
+            }
+            if turned, match.isFuzzy {
+                let rawDelta = Double(match.offset) + match.subpixelResidual + fuzzyDrift
+                // Hold tiny subpixel-shifted horizontal ticks briefly against the current reference so smooth
+                // trackpad scrolling coalesces onto cleaner integer strides without cumulative text compression.
+                if axis == .horizontal, abs(rawDelta) < 20, abs(match.subpixelResidual) > 0.18 {
+                    pendingFuzzy = (view, match)
+                    self[keyPath: kept] = track
+                    return .done(.unchanged)
+                }
+                applyFuzzyDrift(to: &match, viewCount: view.count)
+                pendingFuzzy = nil
+            } else if turned {
+                fuzzyDrift = 0
+                pendingFuzzy = nil
             }
             let step = accept(match, view: view, track: &track, along: turned ? .horizontal : .vertical)
             self[keyPath: kept] = track
-            return step
+            return .done(step)
         case .lost:
+            if turned, pendingFuzzy != nil {
+                _ = flushPendingFuzzy(into: &track)
+                // Retry the incoming view against the newly committed reference before declaring loss.
+                var retryWhy = ""
+                if case .scrolled(var retryMatch) = Lines.compare(
+                    view, with: track.reference, movingBands: track.movingBands, content: band,
+                    expected: track.lastOffset, previousVotes: track.lastVotes, why: &retryWhy
+                ), !leavesPageInPlace(retryMatch, view: view, old: track.reference, turned: true) {
+                    if retryMatch.isFuzzy {
+                        applyFuzzyDrift(to: &retryMatch, viewCount: view.count)
+                    } else {
+                        fuzzyDrift = 0
+                    }
+                    let step = accept(retryMatch, view: view, track: &track, along: .horizontal)
+                    self[keyPath: kept] = track
+                    return .done(step)
+                }
+            }
             if axis != nil, let step = pastBlank(view, track: &track) ?? relocate(view, track: &track) {
                 self[keyPath: kept] = track
-                return step
+                return .done(step)
             }
             track.spare = view
             self[keyPath: kept] = track
             // Before the axis is known the vertical comparison's reason is the one that tells most.
             lostBecause = verticalReason.map { "\($0); sideways: \(why)" } ?? why
-            return axis == nil ? nil : .lost
+            return axis == nil ? .tryHorizontal : .done(.lost)
         }
+    }
+
+    private func applyFuzzyDrift(to match: inout Lines.Match, viewCount: Int) {
+        let rawDelta = Double(match.offset) + match.subpixelResidual + fuzzyDrift
+        let reach = viewCount - Lines.minimumOverlap(viewCount)
+        let adjusted = min(reach, max(-reach, Int(rawDelta.rounded())))
+        if adjusted != 0, adjusted != match.offset {
+            let newLower = max(0, -adjusted)
+            let newUpper = min(viewCount, viewCount - adjusted)
+            let newFrom = min(max(match.from, newLower), newUpper)
+            let newTo = min(max(match.to, newFrom), newUpper)
+            if newTo - newFrom >= Lines.minimumOverlap(viewCount) {
+                match.offset = adjusted
+                match.from = newFrom
+                match.to = newTo
+                match.first = min(max(match.first, newFrom), newTo)
+                match.end = min(max(match.end, match.first), newTo)
+                fuzzyDrift = rawDelta - Double(adjusted)
+                return
+            }
+        }
+        fuzzyDrift = rawDelta - Double(match.offset)
+    }
+
+    @discardableResult
+    private func flushPendingFuzzy(into track: inout Track) -> Step {
+        guard let pending = pendingFuzzy else { return .unchanged }
+        pendingFuzzy = nil
+        var match = pending.match
+        applyFuzzyDrift(to: &match, viewCount: pending.view.count)
+        return accept(match, view: pending.view, track: &track, along: .horizontal)
+    }
+
+    private func flushPendingFuzzyIfNeeded() {
+        guard pendingFuzzy != nil, var track = horizontal else { return }
+        flushPendingFuzzy(into: &track)
+        horizontal = track
     }
 
     private func leavesPageInPlace(_ match: Lines.Match, view: Lines, old: Lines, turned: Bool) -> Bool {
@@ -345,6 +519,7 @@ nonisolated public final class ScrollStitcher {
 
     /// The picture as it stands: the header, the content, and the footer, in a copy of its own.
     public func picture() -> CGImage? {
+        flushPendingFuzzyIfNeeded()
         settleStationary()
         guard let track = axis == .horizontal ? horizontal : vertical else { return nil }
         let lines = segments(of: track.reference)
@@ -365,6 +540,7 @@ nonisolated public final class ScrollStitcher {
     /// at a time, each chunk let go as it is emptied: a long picture never needs its memory twice. Nothing more is
     /// taken in after it (`add` answers `.full`).
     public func takePicture() -> CGImage? {
+        flushPendingFuzzyIfNeeded()
         settleStationary()
         stationary = nil
         guard let track = axis == .horizontal ? horizontal : vertical else { return nil }
@@ -578,7 +754,8 @@ nonisolated public final class ScrollStitcher {
         track.lastVotes = nil
         sinceReference = (false, false, nil)
         guard offset != 0 else { return .unchanged }
-        extend(with: view, sameRows: old, rows: rows)
+        extend(with: view, sameRows: old, rows: rows, offset: offset)
+        keepViewportEnds(view, band: rows, before: range, canvas: canvas)
         return .scrolled(offset: offset)
     }
 
@@ -633,7 +810,8 @@ nonisolated public final class ScrollStitcher {
         let offset = next - position
         position = next
         canvas.settleTentative(view, at: position)
-        extend(with: view, sameRows: reference, rows: band)
+        extend(with: view, sameRows: reference, rows: band, offset: offset)
+        keepViewportEnds(view, band: band, before: range, canvas: canvas)
         track.spare = reference
         track.reference = view
         track.movingBands = []
@@ -692,11 +870,16 @@ nonisolated public final class ScrollStitcher {
     }
 
     /// Takes in what `view`, placed at `position`, shows past the content's end (or before its start), but what the
-    /// bar at that end covers, as just come into view.
-    private func extend(with view: Lines, sameRows old: Lines, rows: Range<Int>) {
+    /// bar at that end covers, as just come into view. Steps `inward` inside `view` so continuous horizontal
+    /// gridlines/table borders are recognized as content rather than mistaken for fixed screen overlays.
+    private func extend(with view: Lines, sameRows old: Lines, rows: Range<Int>, offset: Int) {
         guard let canvas, let range = canvas.range else { return }
+        let strideStep = max(1, min(abs(offset), max(1, view.count / 4)))
+        let inwardDelta = offset >= 0 ? -strideStep : strideStep
         for line in rows where !range.contains(position + line) {
-            canvas.write(view.line(line), at: position + line, as: .arrived(sameRow: old.line(line), inward: nil))
+            let inwardIndex = line + inwardDelta
+            let inward = (0..<view.count).contains(inwardIndex) ? view.line(inwardIndex) : nil
+            canvas.write(view.line(line), at: position + line, as: .arrived(sameRow: old.line(line), inward: inward))
         }
     }
 
@@ -857,8 +1040,10 @@ nonisolated public final class ScrollStitcher {
             canvas.endView(fewestLines: 3 * margin)
             return place(match, view: view, old: old, band: band, track: &track)
         }
-        canvas.noteColumns(new: view, old: old, offset: match.offset, lines: match.first ..< match.end, at: next)
-        canvas.noteFixedOverlays(view, old: old, offset: match.offset, rows: match.from..<match.to)
+        canvas.noteColumns(new: view, old: old, offset: match.offset, lines: match.first ..< match.end, at: next, isFuzzy: match.isFuzzy)
+        if !match.isFuzzy {
+            canvas.noteFixedOverlays(view, old: old, offset: match.offset, rows: match.from..<match.to)
+        }
         position = next
         // The lines both views show back, segment by segment, what moved with the content; what just came into
         // view is taken in but for what stays where it is on screen. A sidebar that never moves and an avatar
@@ -868,12 +1053,14 @@ nonisolated public final class ScrollStitcher {
         // A freshly changed image can shorten the matching band although its page position is known
         // from the surrounding text. Count its changes across the previously confirmed scrolling area,
         // not only inside the rows that still match this particular frame.
-        let previouslyScrolling = self.band ?? band
-        let overlapStart = max(0, -match.offset, min(band.lowerBound, previouslyScrolling.lowerBound))
-        let overlapEnd = min(view.count, old.count - match.offset, max(band.upperBound, previouslyScrolling.upperBound))
-        let rows = (overlapStart..<max(overlapStart, overlapEnd)).filter { !pulledOut(position + $0) }
-        canvas.noteChanges(view: view, old: old, offset: match.offset, rows: rows, at: position)
-        canvas.noteDrifted(view: view, old: old, offset: match.offset, rows: rows, at: position)
+        if !match.isFuzzy {
+            let previouslyScrolling = self.band ?? band
+            let overlapStart = max(0, -match.offset, min(band.lowerBound, previouslyScrolling.lowerBound))
+            let overlapEnd = min(view.count, old.count - match.offset, max(band.upperBound, previouslyScrolling.upperBound))
+            let rows = (overlapStart..<max(overlapStart, overlapEnd)).filter { !pulledOut(position + $0) }
+            canvas.noteChanges(view: view, old: old, offset: match.offset, rows: rows, at: position)
+            canvas.noteDrifted(view: view, old: old, offset: match.offset, rows: rows, at: position)
+        }
         for line in match.from..<match.to where !pulledOut(position + line) {
             let confirmed = line >= match.first && line < match.end
             let atEdge = line - band.lowerBound < margin || band.upperBound - 1 - line < margin
@@ -882,7 +1069,8 @@ nonisolated public final class ScrollStitcher {
                 as: .agreeing(
                     previous: old.line(line + match.offset), sameRow: old.line(line), formerRow: view.line(line + match.offset),
                     confirmed: confirmed, atEdge: atEdge, belowStart: line - band.lowerBound < 3 * margin
-                ), quality: UInt8(clamping: min(line - band.lowerBound, band.upperBound - 1 - line) + 1)
+                ), quality: UInt8(clamping: min(line - band.lowerBound, band.upperBound - 1 - line) + 1),
+                isFuzzy: match.isFuzzy
             )
         }
         for line in arrived where !pulledOut(position + line) {
@@ -906,7 +1094,9 @@ nonisolated public final class ScrollStitcher {
             }
         }
         canvas.endView(fewestLines: 3 * margin)
-        canvas.writeRestless(view, band: band, at: position, inset: margin)
+        if !match.isFuzzy {
+            canvas.writeRestless(view, band: band, at: position, inset: margin)
+        }
         keepViewportEnds(view, band: band, before: before, canvas: canvas)
         // A bar is what several views in a row showed staying put, as tall each time, while the content scrolled
         // under it; tiles a frame late stay put too, for a view or two, shrinking as they catch up.
@@ -995,13 +1185,17 @@ nonisolated public final class ScrollStitcher {
         return .scrolled(offset: match.offset)
     }
 
-    /// Makes `view`'s `lines` before its part that scrolls the head. The old head's lines below them showed content no
-    /// view since showed (a hero still loading when the first scroll came, a bar that turned out shorter): they go
-    /// into the content first, where nothing else was written, so the picture's top keeps them.
+    /// Makes `view`'s `lines` before its part that scrolls the head. Only old head lines strictly past the new
+    /// head's content end (`position + lines.upperBound`) are recovered into `canvas`, preventing overlap when
+    /// `position > headPosition` and `lines.upperBound < head.lines`.
     private func keepHead(_ view: Lines, lines: Range<Int>) {
-        if let canvas, head.lines > lines.upperBound {
-            for index in lines.upperBound ..< head.lines {
-                if let line = head.line(index) { canvas.write(line, at: headPosition + index, as: .recovered) }
+        if let canvas {
+            let newHeadEnd = position + lines.upperBound
+            let recoverFrom = max(0, newHeadEnd - headPosition)
+            if recoverFrom < head.lines {
+                for index in recoverFrom ..< head.lines {
+                    if let line = head.line(index) { canvas.write(line, at: headPosition + index, as: .recovered) }
+                }
             }
         }
         head.keep(view, lines: lines)
@@ -1083,7 +1277,7 @@ nonisolated private struct Track {
     /// The next view in this direction, in the spare buffer when there is one; nil when there is no memory
     /// for it.
     mutating func take(_ pixels: UnsafeRawPointer, bytesPerRow: Int, width: Int, height: Int, turned: Bool, margin: Int, corners: ViewCorners?) -> Lines? {
-        guard let view = spare ?? Lines(count: reference.count, length: reference.length, margin: margin) else { return nil }
+        guard let view = spare ?? Lines(count: reference.count, length: reference.length, margin: margin, turned: turned) else { return nil }
         spare = nil
         view.fill(pixels, bytesPerRow: bytesPerRow, width: width, height: height, turned: turned, corners: corners)
         return view

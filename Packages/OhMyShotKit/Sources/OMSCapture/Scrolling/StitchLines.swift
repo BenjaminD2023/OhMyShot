@@ -20,6 +20,12 @@ nonisolated final class Lines {
         var movingBands: [Int]
         /// How many line parts voted for the offset.
         var votes = 0
+        /// True when matched via perceptual pixel-MAD fallback (e.g. subpixel-antialiased horizontal scroll).
+        var isFuzzy = false
+        /// Estimated subpixel remainder in `[-0.5, 0.5]` around `offset` from quarter-pixel interpolation.
+        var subpixelResidual: Double = 0
+        /// Number of lines inside `first..<end` excused as changed-in-place (`agreement == 4`) during exact verify.
+        var changedLines = 0
 
         /// The lines that came into view: after those that agree, or before them scrolling back.
         var arrived: Range<Int> { offset > 0 ? to ..< to + offset : from + offset ..< from }
@@ -35,6 +41,7 @@ nonisolated final class Lines {
 
     let count: Int
     let length: Int
+    let turned: Bool
     let bands: [Range<Int>]
     /// The pixels at each end of a line left out of the bands.
     let inset: Int
@@ -52,13 +59,14 @@ nonisolated final class Lines {
 
     var lineBytes: Int { length * 4 }
 
-    init?(count: Int, length: Int, margin: Int) {
+    init?(count: Int, length: Int, margin: Int, turned: Bool = false) {
         guard count > 0, length > 0, let pixels = PageBuffer(byteCount: count * length * 4) else { return nil }
         self.count = count
         self.length = length
+        self.turned = turned
         self.pixels = pixels
         inset = Self.inset(length: length, margin: margin)
-        bands = Self.bands(length: length, margin: margin)
+        bands = Self.bands(length: length, margin: margin, turned: turned)
         hashes = .allocate(capacity: bands.count * count)
         plain = .allocate(capacity: bands.count * count)
         kept = .allocate(capacity: count)
@@ -71,7 +79,7 @@ nonisolated final class Lines {
     }
 
     static func make(_ pixels: UnsafeRawPointer, bytesPerRow: Int, width: Int, height: Int, turned: Bool, margin: Int, corners: ViewCorners?) -> Lines? {
-        guard let lines = Lines(count: turned ? width : height, length: turned ? height : width, margin: margin) else { return nil }
+        guard let lines = Lines(count: turned ? width : height, length: turned ? height : width, margin: margin, turned: turned) else { return nil }
         lines.fill(pixels, bytesPerRow: bytesPerRow, width: width, height: height, turned: turned, corners: corners)
         return lines
     }
@@ -81,11 +89,15 @@ nonisolated final class Lines {
         length - 2 * margin >= 32 ? margin : 0
     }
 
-    /// The parts of a line hashed apart: up to six, leaving out `margin` pixels at each end where there is room.
-    static func bands(length: Int, margin: Int) -> [Range<Int>] {
+    /// The parts of a line hashed apart: leaving out `margin` pixels at each end where there is room.
+    /// Horizontal scrolling (`turned == true`) uses finer bands across the viewport height so fixed top toolbars,
+    /// bottom status bars, or single-row UI updates poison only edge bands instead of half the viewport.
+    static func bands(length: Int, margin: Int, turned: Bool = false) -> [Range<Int>] {
         let inset = inset(length: length, margin: margin)
         let usable = length - 2 * inset
-        let number = max(1, min(6, usable / 160))
+        let number = turned
+            ? max(1, min(16, usable / 40))
+            : max(1, min(6, usable / 160))
         return (0..<number).map { band in
             inset + usable * band / number ..< inset + usable * (band + 1) / number
         }
@@ -425,6 +437,10 @@ nonisolated final class Lines {
                     if case .holds(var match, _) = verify(
                         new, old, offset: offset, previouslyMoving: movingBands, content: content, expected: expected, collapsed: collapsed
                     ) {
+                        // On horizontal views, an unvoted offset that had to excuse >25% of the span as
+                        // "changed in place" is typically subpixel-antialiased text whose solid badges/bars
+                        // overlapped at a wrong offset — let `compareFuzzy` resolve it from actual pixels.
+                        if new.turned, match.changedLines * 4 > max(1, match.end - match.first) { continue }
                         match.votes = Int(votes[offset + count])
                         return .scrolled(match)
                     }
@@ -433,13 +449,31 @@ nonisolated final class Lines {
         }
         // A scroller inside the page that took the gesture making the app scroll moves on its own: the page around
         // it is chosen before it whenever that lines up too.
-        if let avoiding, var chosen = choose(held.filter { !avoiding($0.match) }, expected: expected) {
+        func finalizeExact(_ match: Match) -> Comparison {
+            var chosen = match
             chosen.votes = Int(votes[chosen.offset + count])
+            // If exact hashing on a horizontal view excused >25% of the matched span as "changed in place"
+            // (which happens when subpixel-antialiased text produces brand-new hashes while a few solid badges or
+            // dividers align at a wrong offset), cross-check with `compareFuzzy` and prefer it if pixel error is much lower.
+            if new.turned, chosen.changedLines * 4 > max(1, chosen.end - chosen.first),
+               let fuzzy = compareFuzzy(new, with: old, previouslyMoving: movingBands, content: content, expected: expected, avoiding: avoiding),
+               abs(fuzzy.offset - chosen.offset) > 1 {
+                let fuzzyErr = fuzzySpanError(new, old, offset: fuzzy.offset, subpixel: fuzzy.subpixelResidual, bands: fuzzy.movingBands, range: fuzzy.first..<fuzzy.end)
+                let exactErr = fuzzySpanError(new, old, offset: chosen.offset, subpixel: 0, bands: fuzzy.movingBands, range: chosen.first..<chosen.end)
+                if fuzzyErr * 1.4 < exactErr { return .scrolled(fuzzy) }
+            }
             return .scrolled(chosen)
         }
-        if var chosen = choose(held, expected: expected) {
-            chosen.votes = Int(votes[chosen.offset + count])
-            return .scrolled(chosen)
+        if let avoiding, let chosen = choose(held.filter { !avoiding($0.match) }, expected: expected) {
+            return finalizeExact(chosen)
+        }
+        if let chosen = choose(held, expected: expected) {
+            return finalizeExact(chosen)
+        }
+        // Horizontal text rendered with subpixel antialiasing (fractional trackpad/browser scroll) or periodic
+        // column layouts (Kanban, tables) can miss exact CRC32 hashes even when pixel columns align tightly.
+        if new.turned, let fuzzy = compareFuzzy(new, with: old, previouslyMoving: movingBands, content: content, expected: expected, avoiding: avoiding) {
+            return .scrolled(fuzzy)
         }
         let isStill = still(new, old, offset: best)
         let tellingNew = (0..<bandCount * count).count { !new.plain[$0] }
@@ -531,6 +565,8 @@ nonisolated final class Lines {
         guard upper - lower >= minimumOverlap(count) else { return .unmoved }
         var moving: [Int] = []
         var conflicts = 0
+        var totalAgree = 0
+        var totalStationary = 0
         for band in 0..<new.bands.count {
             var agree = 0
             var stationary = 0
@@ -544,12 +580,16 @@ nonisolated final class Lines {
                     agree += 1
                 } else if kept, !carried {
                     if content?.contains(index) ?? true { stationary += 1 }
-                } else if !carried, !kept, let found = old.line(band: band, hash: hash), found != index {
+                } else if !carried, !kept, old.holds(band: band, hash: hash) {
                     otherwise += 1
                 }
             }
             // A small animation surrounded by unmoving text must not become the page's motion.
-            if agree >= 4, agree * 5 >= agree + stationary + otherwise, agree > stationary { moving.append(band) }
+            if agree >= 4, agree * 5 >= agree + stationary + otherwise, agree > stationary {
+                moving.append(band)
+                totalAgree += agree
+                totalStationary += stationary
+            }
             if previouslyMoving.contains(band), stationary >= max(16, (upper - lower) / 8), stationary > agree * 2 {
                 conflicts += 1
             }
@@ -557,22 +597,31 @@ nonisolated final class Lines {
         guard !moving.isEmpty else { return .unmoved }
         // A jump far from the last offset, after which what would have come into view is mostly just where it was:
         // nothing moved that far, something in the view changed to look like what was further on (a carousel's next
-        // slide, the same picture elsewhere on the page).
+        // slide, the same picture elsewhere on the page). A genuine 1-period scroll of a repeating layout (Kanban
+        // columns, calendar days, spreadsheet tables) still brings genuinely new text into the arriving strip and
+        // leaves almost nothing stationary in the moving bands.
         let jump = abs(offset) * 4 >= count && expected.map { abs(offset - $0) > max(8, abs($0) / 2) } ?? true
         var arriving = 0
         var stayed = 0
+        var arrivingNew = 0
         for index in jump ? (offset > 0 ? upper ..< count : 0 ..< lower) : 0 ..< 0 where content?.contains(index) ?? true {
             for band in moving where !new.plain[band * count + index] {
                 arriving += 1
-                if new.hashes[band * count + index] == old.hashes[band * count + index] { stayed += 1 }
+                let hash = new.hashes[band * count + index]
+                if hash == old.hashes[band * count + index] {
+                    stayed += 1
+                } else if !old.holds(band: band, hash: hash) {
+                    arrivingNew += 1
+                }
             }
         }
-        if arriving >= 16, stayed * 2 >= arriving { return .unmoved }
+        let periodicRealScroll = arrivingNew >= 16 && totalStationary * 10 < totalAgree
+        if arriving >= 16, stayed * 2 >= arriving, !periodicRealScroll { return .unmoved }
         // Browser tiles can arrive at different offsets. Once several bands have moved together, do not
         // accept a frame in which half of them still show the previous offset. Wait for the repaint.
         guard conflicts < 2 || conflicts * 2 < previouslyMoving.count else { return .behind("left bands behind") }
         let needed = (moving.count * 2 + 2) / 3
-        // 0: disagrees, 1: agrees, 2: agrees and says something, 3: says nothing either way.
+        // 0: disagrees, 1: agrees (plain), 2: agrees and says something, 3: carried-alike (e.g. gridline), 4: changed in place.
         var agreement = [UInt8](repeating: 0, count: count)
         // Lines that stayed where they were in most bands that moved: tiles a frame late, from either end of the
         // part that scrolled before.
@@ -604,7 +653,7 @@ nonisolated final class Lines {
                 if isKept {
                     if !carried, !new.plain[slot] { keptOnly += 1 }
                 } else if !carried, !new.plain[slot] {
-                    if let found = old.line(band: band, hash: hash), found != index { against += 1 } else { changed += 1 }
+                    if old.holds(band: band, hash: hash) { against += 1 } else { changed += 1 }
                 }
             }
             behind[index] = keptOnly >= needed
@@ -612,16 +661,18 @@ nonisolated final class Lines {
             // line agrees when most of the rest does.
             let testifying = moving.count - changed
             let neededHere = (testifying * 2 + 2) / 3
-            if telling, alikeTelling == carriedTelling {
-                // What it shows is alike where it was and where it moved to: a rule through blank rows, or a bar
-                // whose pattern repeats at the scroll's distance. It says nothing, and is no part of what surely
-                // scrolls.
-                agreement[index] = 3
-            } else if testifying > 0, agreeing >= neededHere {
-                agreement[index] = telling ? 2 : 1
+            if testifying > 0, agreeing >= neededHere {
+                if telling, alikeTelling == carriedTelling {
+                    // What it shows is alike where it was and where it moved to: a rule through blank rows, a
+                    // horizontal table gridline, or a bar whose pattern repeats at the scroll's distance.
+                    agreement[index] = 3
+                } else {
+                    agreement[index] = telling ? 2 : 1
+                }
             } else if keptOnly == 0, against == 0 {
-                // Changed in place, as far as anything here tells.
-                agreement[index] = 3
+                // Changed in place, as far as anything here tells (including plain-to-plain color change such as a
+                // placeholder replaced by a loaded image's flat sky).
+                agreement[index] = 4
             }
         }
         // Where the view shows mostly something else, what repeats on a page (a phrase, a reply link, the cards of a
@@ -644,13 +695,14 @@ nonisolated final class Lines {
             if top - max(lower, content.lowerBound) >= limit || min(upper, content.upperBound) - bottom >= limit { return .behind("tiles left behind") }
         }
         func agrees(_ index: Int) -> Bool { agreement[index] == 1 || agreement[index] == 2 }
+        func agreesOrAlike(_ index: Int) -> Bool { agreement[index] == 1 || agreement[index] == 2 || agreement[index] == 3 }
         // A run begins where a window of lines mostly agrees, some of them saying something.
         let window = min(8, max(2, (upper - lower) / 8))
         func solid(_ start: Int) -> Bool {
             var agreeing = 0
             var telling = 0
             for index in start..<start + window {
-                if agrees(index) { agreeing += 1 }
+                if agreesOrAlike(index) { agreeing += 1 }
                 if agreement[index] == 2 { telling += 1 }
             }
             return agreeing * 4 >= window * 3 && telling >= min(2, window)
@@ -673,18 +725,600 @@ nonisolated final class Lines {
         while finish > begin, agreement[finish - 1] != 2 { finish -= 1 }
         var agreeing = 0
         var silent = 0
+        var changedLines = 0
         for index in begin..<finish {
-            if agrees(index) { agreeing += 1 } else if agreement[index] == 3 { silent += 1 }
+            if agrees(index) {
+                agreeing += 1
+            } else if agreement[index] == 3 {
+                silent += 1
+            } else if agreement[index] == 4 {
+                silent += 1
+                changedLines += 1
+            }
         }
         guard finish - begin >= window, agreeing * 2 >= finish - begin - silent else { return .failed("too few lines agree") }
+        // In horizontal mode (`new.turned`), extend through carried-alike lines (e.g. empty spreadsheet cells with
+        // continuous horizontal gridlines) whose exact non-plain hashes also occur inside the confirmed content
+        // `begin..<finish`. Distinct repeating header/footer bars have hashes absent from the content interior and
+        // still stop here; vertical mode keeps exact original boundary behavior for sidebar rules & overscroll.
+        var interiorAlikeHashes: [Set<UInt32>]?
+        func isInteriorContentAlike(_ index: Int) -> Bool {
+            guard new.turned, agreement[index] == 3 else { return false }
+            if interiorAlikeHashes == nil {
+                var sets = Array(repeating: Set<UInt32>(), count: new.bands.count)
+                for inner in begin..<finish where agreement[inner] == 3 {
+                    for band in moving where !new.plain[band * count + inner] {
+                        sets[band].insert(new.hashes[band * count + inner])
+                    }
+                }
+                interiorAlikeHashes = sets
+            }
+            guard let sets = interiorAlikeHashes else { return false }
+            var checked = 0
+            for band in moving {
+                if !new.plain[band * count + index] {
+                    checked += 1
+                    if !sets[band].contains(new.hashes[band * count + index]) { return false }
+                } else if !sets[band].isEmpty {
+                    // A band that carried gridlines inside the content went blank here: stop extending.
+                    return false
+                }
+            }
+            return checked > 0
+        }
         var from = begin
-        while from > lower, agrees(from - 1) { from -= 1 }
+        while from > lower, agrees(from - 1) || isInteriorContentAlike(from - 1) { from -= 1 }
         var to = finish
-        while to < upper, agrees(to) { to += 1 }
+        while to < upper, agrees(to) || isInteriorContentAlike(to) { to += 1 }
         guard to - from >= minimumOverlap(count) else { return .failed("too short a run agrees") }
         // The page scrolls across more of the view than a sidebar that sticks, however dense the sidebar's text.
         let telling = (from..<to).count { agreement[$0] == 2 }
-        return .holds(Match(offset: offset, first: begin, end: finish, from: from, to: to, movingBands: moving), score: telling * moving.count * moving.count)
+        return .holds(
+            Match(offset: offset, first: begin, end: finish, from: from, to: to, movingBands: moving, changedLines: changedLines),
+            score: telling * moving.count * moving.count
+        )
+    }
+
+    // MARK: - Fuzzy Pixel-Level Matcher (Horizontal Subpixel & Repeating-Layout Fallback)
+
+    /// Perceptual band-signature + pixel-MAD fallback used for horizontal scrolling when exact CRC32 hashes
+    /// fail due to fractional-pixel font antialiasing or dense repeating column patterns. Strictly verified
+    /// against both zero-motion and competing offsets so false offsets (which cause overlap or text compression)
+    /// are rejected.
+    private static func compareFuzzy(
+        _ new: Lines, with old: Lines, previouslyMoving: [Int], content: Range<Int>?, expected: Int?,
+        avoiding: ((Match) -> Bool)?
+    ) -> Match? {
+        let count = new.count
+        let bandCount = new.bands.count
+        let minOverlap = minimumOverlap(count)
+        let reach = count - minOverlap
+        guard reach > 0, bandCount > 0 else { return nil }
+
+        // 4 coarse luminance buckets per band per column: insensitive to subpixel AA jitter, fast to compare.
+        let bucketsPerBand = 4
+        let strideSig = bandCount * bucketsPerBand
+        func buildSignatures(_ lines: Lines) -> [UInt8] {
+            var sig = [UInt8](repeating: 0, count: count * strideSig)
+            let base = lines.pixels.baseAddress.assumingMemoryBound(to: UInt8.self)
+            let rowBytes = lines.lineBytes
+            sig.withUnsafeMutableBufferPointer { dst in
+                guard let outPtr = dst.baseAddress else { return }
+                for i in 0..<count {
+                    let row = base + i * rowBytes
+                    let outBase = outPtr + i * strideSig
+                    for b in 0..<bandCount {
+                        let range = lines.bands[b]
+                        let span = range.count
+                        let stepY = max(1, span / 16)
+                        let bOut = outBase + b * bucketsPerBand
+                        for k in 0..<bucketsPerBand {
+                            let lo = range.lowerBound + span * k / bucketsPerBand
+                            let hi = max(lo + 1, range.lowerBound + span * (k + 1) / bucketsPerBand)
+                            var sum = 0, samples = 0
+                            var p = lo
+                            while p < hi {
+                                let off = p * 4
+                                sum += (Int(row[off]) * 29 + Int(row[off + 1]) * 150 + Int(row[off + 2]) * 77) >> 8
+                                samples += 1
+                                p += stepY
+                            }
+                            bOut[k] = UInt8(sum / max(1, samples))
+                        }
+                    }
+                }
+            }
+            return sig
+        }
+
+        let newSig = buildSignatures(new)
+        let oldSig = buildSignatures(old)
+
+        return newSig.withUnsafeBufferPointer { newSigBuf in
+            oldSig.withUnsafeBufferPointer { oldSigBuf in
+                guard let nSigPtr = newSigBuf.baseAddress, let oSigPtr = oldSigBuf.baseAddress else { return nil }
+
+                // Identify bands that actually changed at offset = 0 (filters out fixed top toolbars / bottom status bars).
+                var activeBands: [Int] = []
+                for b in 0..<bandCount {
+                    var changedCols = 0
+                    var diffSum = 0
+                    let bOff = b * bucketsPerBand
+                    for i in 0..<count {
+                        var colDiff = 0
+                        let base = i * strideSig + bOff
+                        for k in 0..<bucketsPerBand {
+                            colDiff += abs(Int(nSigPtr[base + k]) - Int(oSigPtr[base + k]))
+                        }
+                        diffSum += colDiff
+                        if colDiff > 4 { changedCols += 1 }
+                    }
+                    // A band with meaningful change across the viewport is an active scrolling candidate.
+                    if changedCols >= max(12, count / 16) && diffSum >= count * 2 {
+                        activeBands.append(b)
+                    }
+                }
+                guard !activeBands.isEmpty else { return nil }
+                let activeBucketOffsets = activeBands.map { $0 * bucketsPerBand }
+
+                // Exclude leading/trailing frozen columns (e.g. frozen spreadsheet row-header column) from SAD scoring.
+                func colZeroDiff(_ i: Int) -> Int {
+                    var d = 0
+                    let base = i * strideSig
+                    for bo in activeBucketOffsets {
+                        let bOff = base + bo
+                        d += abs(Int(nSigPtr[bOff]) - Int(oSigPtr[bOff]))
+                            + abs(Int(nSigPtr[bOff + 1]) - Int(oSigPtr[bOff + 1]))
+                            + abs(Int(nSigPtr[bOff + 2]) - Int(oSigPtr[bOff + 2]))
+                            + abs(Int(nSigPtr[bOff + 3]) - Int(oSigPtr[bOff + 3]))
+                    }
+                    return d
+                }
+                let stillThreshold = activeBands.count * 2
+                var activeStart = 0
+                while activeStart < count - minOverlap, colZeroDiff(activeStart) <= stillThreshold { activeStart += 1 }
+                var activeEnd = count
+                while activeEnd > activeStart + minOverlap, colZeroDiff(activeEnd - 1) <= stillThreshold { activeEnd -= 1 }
+                if activeEnd - activeStart < minOverlap * 2 {
+                    activeStart = 0
+                    activeEnd = count
+                }
+                let searchSpan = activeEnd - activeStart
+
+                // Coarse signature SAD across candidate offsets (bounded column samples for O(1) scaling on Retina).
+                let activeBucketCount = activeBands.count * bucketsPerBand
+                func sigMAD(offset: Int) -> Double {
+                    let lo = max(activeStart, activeStart - offset)
+                    let hi = min(activeEnd, activeEnd - offset)
+                    let overlap = hi - lo
+                    guard overlap >= minOverlap else { return .infinity }
+                    let colStep = max(2, overlap / 128)
+                    var sum = 0
+                    var samples = 0
+                    var i = lo
+                    while i < hi {
+                        let nCol = nSigPtr + i * strideSig
+                        let oCol = oSigPtr + (i + offset) * strideSig
+                        for bo in activeBucketOffsets {
+                            sum += abs(Int(nCol[bo]) - Int(oCol[bo]))
+                                + abs(Int(nCol[bo + 1]) - Int(oCol[bo + 1]))
+                                + abs(Int(nCol[bo + 2]) - Int(oCol[bo + 2]))
+                                + abs(Int(nCol[bo + 3]) - Int(oCol[bo + 3]))
+                        }
+                        samples += 1
+                        i += colStep
+                    }
+                    return Double(sum) / Double(max(1, samples * activeBucketCount))
+                }
+
+                let maxSearchOffset = min(reach, max(minOverlap, searchSpan - minOverlap))
+                guard maxSearchOffset >= 1 else { return nil }
+                let coarseStep = max(2, min(8, maxSearchOffset / 220))
+
+                var scored: [(offset: Int, err: Double)] = []
+                scored.reserveCapacity((2 * maxSearchOffset) / coarseStep + 24)
+                var d = -maxSearchOffset
+                while d <= maxSearchOffset {
+                    if d != 0 {
+                        let e = sigMAD(offset: d)
+                        if e.isFinite { scored.append((d, e)) }
+                    }
+                    d += coarseStep
+                }
+                // Always probe small offsets (-16...16) at fine stride so slow trackpad scrolling on wide Retina
+                // viewports never falls between coarse samples when `expected == nil`.
+                let smallBound = min(16, maxSearchOffset)
+                var small = -smallBound
+                while small <= smallBound {
+                    if small != 0 {
+                        let e = sigMAD(offset: small)
+                        if e.isFinite { scored.append((small, e)) }
+                    }
+                    small += 2
+                }
+                if let expected, expected != 0, abs(expected) <= maxSearchOffset {
+                    let nearLo = max(-maxSearchOffset, expected - 16)
+                    let nearHi = min(maxSearchOffset, expected + 16)
+                    var near = nearLo
+                    while near <= nearHi {
+                        if near != 0 {
+                            let e = sigMAD(offset: near)
+                            if e.isFinite { scored.append((near, e)) }
+                        }
+                        near += 2
+                    }
+                }
+                scored.sort { $0.err < $1.err }
+
+                // Pick top distinct local minima separated by > 8px.
+                var coarseTop: [Int] = []
+                for item in scored {
+                    if !coarseTop.contains(where: { abs($0 - item.offset) <= 8 }) {
+                        coarseTop.append(item.offset)
+                        if coarseTop.count >= 4 { break }
+                    }
+                }
+                guard !coarseTop.isEmpty else { return nil }
+
+                // Direct pixel-level MAD across active bands for fine 1px + quarter-pixel refinement.
+                let newBase = new.pixels.baseAddress.assumingMemoryBound(to: UInt8.self)
+                let oldBase = old.pixels.baseAddress.assumingMemoryBound(to: UInt8.self)
+                let rowBytes = new.lineBytes
+
+                func pixelMAD(offset: Int, subpixel: Double = 0, bands subset: [Int], range: Range<Int>, maxCols: Int) -> (mad: Double, weighted: Double) {
+                    let neighborDelta = subpixel > 0 ? 1 : (subpixel < 0 ? -1 : 0)
+                    let w1 = Int((abs(subpixel) * 256).rounded())
+                    let w0 = 256 - w1
+                    let lo = max(range.lowerBound, range.lowerBound - offset, range.lowerBound - offset - neighborDelta)
+                    let hi = min(range.upperBound, range.upperBound - offset, range.upperBound - offset - neighborDelta)
+                    let overlap = hi - lo
+                    guard overlap >= minOverlap, !subset.isEmpty else { return (.infinity, .infinity) }
+                    let colStep = max(1, overlap / maxCols)
+                    var totalDiff = 0
+                    var weightedDiff = 0
+                    var totalPixels = 0
+                    var i = lo
+                    while i < hi {
+                        let nRow = newBase + i * rowBytes
+                        let oRow0 = oldBase + (i + offset) * rowBytes
+                        let oRow1 = neighborDelta != 0 ? oldBase + (i + offset + neighborDelta) * rowBytes : oRow0
+                        for b in subset {
+                            let br = new.bands[b]
+                            let stepY = max(1, br.count / 12)
+                            var y = br.lowerBound
+                            while y < br.upperBound {
+                                let off = y * 4
+                                let pxDiff: Int
+                                if w1 == 0 {
+                                    pxDiff = abs(Int(nRow[off]) - Int(oRow0[off]))
+                                        + abs(Int(nRow[off + 1]) - Int(oRow0[off + 1]))
+                                        + abs(Int(nRow[off + 2]) - Int(oRow0[off + 2]))
+                                } else {
+                                    let bInterp = (Int(oRow0[off]) * w0 + Int(oRow1[off]) * w1 + 128) >> 8
+                                    let gInterp = (Int(oRow0[off + 1]) * w0 + Int(oRow1[off + 1]) * w1 + 128) >> 8
+                                    let rInterp = (Int(oRow0[off + 2]) * w0 + Int(oRow1[off + 2]) * w1 + 128) >> 8
+                                    pxDiff = abs(Int(nRow[off]) - bInterp)
+                                        + abs(Int(nRow[off + 1]) - gInterp)
+                                        + abs(Int(nRow[off + 2]) - rInterp)
+                                }
+                                totalDiff += pxDiff
+                                // Penalize true hard stroke/color mismatches (> 50/channel) without inflating normal
+                                // subpixel AA residuals, so differing digits inside repeating cards stand out clearly.
+                                weightedDiff += pxDiff > 150 ? pxDiff * 4 : pxDiff
+                                totalPixels += 1
+                                y += stepY
+                            }
+                        }
+                        i += colStep
+                    }
+                    let denom = Double(max(1, totalPixels * 3))
+                    return (Double(totalDiff) / denom, Double(weightedDiff) / denom)
+                }
+
+                let searchRange = activeStart..<activeEnd
+                let zero = pixelMAD(offset: 0, bands: activeBands, range: searchRange, maxCols: 160)
+                guard zero.mad >= 1.5 else { return nil }
+
+                // Refine each coarse peak over ±refineRadius using integer MAD first (fast), then resolve quarter-pixel
+                // phase across [-0.75, +0.75] around the winning integer offset so 0.5px horizontal subpixel text shifts
+                // match cleanly without spiking at 1px vertical glyph edges.
+                var refined: [(offset: Int, mad: Double, weighted: Double, residual: Double)] = []
+                let refineRadius = coarseStep + 2
+                for seed in coarseTop {
+                    var bestOff = seed
+                    var bestErr = Double.infinity
+                    let lo = max(-maxSearchOffset, seed - refineRadius)
+                    let hi = min(maxSearchOffset, seed + refineRadius)
+                    for cand in lo...hi where cand != 0 {
+                        let score = pixelMAD(offset: cand, subpixel: 0, bands: activeBands, range: searchRange, maxCols: 120)
+                        if score.weighted < bestErr {
+                            bestErr = score.weighted
+                            bestOff = cand
+                        }
+                    }
+                    guard bestErr.isFinite else { continue }
+                    if !refined.contains(where: { abs($0.offset - bestOff) <= 8 }) {
+                        var finalOff = bestOff
+                        var finalPhase = 0.0
+                        var bestFull = (mad: Double.infinity, weighted: Double.infinity)
+                        let probes: [(delta: Int, phase: Double)] = [
+                            (-1, 0.25), (0, -0.5), (0, -0.25), (0, 0.0), (0, 0.25), (0, 0.5), (1, -0.25)
+                        ]
+                        for probe in probes {
+                            let o = bestOff + probe.delta
+                            guard o != 0, abs(o) <= maxSearchOffset else { continue }
+                            let score = pixelMAD(offset: o, subpixel: probe.phase, bands: activeBands, range: searchRange, maxCols: 240)
+                            if score.weighted < bestFull.weighted {
+                                bestFull = score
+                                finalOff = o
+                                finalPhase = probe.phase
+                            }
+                        }
+                        refined.append((finalOff, bestFull.mad, bestFull.weighted, finalPhase))
+                    }
+                }
+                refined.sort { $0.weighted < $1.weighted }
+                guard !refined.isEmpty else { return nil }
+
+                // Verify candidates in order of lowest subpixel-compensated weighted pixel error.
+                var verified: [(match: Match, err: Double)] = []
+                for idx in refined.indices {
+                    let cand = refined[idx]
+                    let secondWeighted = refined.first { abs($0.offset - cand.offset) > 8 }?.weighted ?? zero.weighted
+                    // Strict rejection of ambiguous / stationary / wrong-period offsets:
+                    // 1. Plain unweighted subpixel-interpolated MAD must be tight (typical subpixel AA is 0.5–6/255).
+                    // 2. Weighted error must beat stationary zero-offset error by >= 2.5×.
+                    // 3. Weighted error must beat competing non-adjacent offsets by >= 1.6× (or match expected tightly).
+                    guard cand.mad <= 14.0,
+                          cand.weighted * 2.5 < zero.weighted,
+                          cand.weighted * 1.6 < secondWeighted || (expected.map { abs(cand.offset - $0) <= 4 } == true && cand.mad <= 8.0) else {
+                        continue
+                    }
+                    if let match = verifyFuzzy(
+                        new, old, offset: cand.offset, residual: cand.residual,
+                        previouslyMoving: previouslyMoving, content: content, searchRange: searchRange
+                    ) {
+                        verified.append((match, cand.weighted))
+                    }
+                }
+                guard !verified.isEmpty else { return nil }
+                if let avoiding, let preferred = verified.first(where: { !avoiding($0.match) }) {
+                    return preferred.match
+                }
+                return verified[0].match
+            }
+        }
+    }
+
+    /// Pixel-level per-band and per-line verification for a fuzzy horizontal match, determining exact
+    /// moving bands and frozen left/right column bounds (`first..end`, `from..to`).
+    private static func verifyFuzzy(
+        _ new: Lines, _ old: Lines, offset: Int, residual: Double,
+        previouslyMoving: [Int], content: Range<Int>?, searchRange: Range<Int>
+    ) -> Match? {
+        let count = new.count
+        let neighborDelta = residual > 0 ? 1 : (residual < 0 ? -1 : 0)
+        let w1 = Int((abs(residual) * 256).rounded())
+        let w0 = 256 - w1
+        let lower = max(0, -offset)
+        let upper = min(count, count - offset)
+        let minOverlap = minimumOverlap(count)
+        guard upper - lower >= minOverlap else { return nil }
+
+        let newBase = new.pixels.baseAddress.assumingMemoryBound(to: UInt8.self)
+        let oldBase = old.pixels.baseAddress.assumingMemoryBound(to: UInt8.self)
+        let rowBytes = new.lineBytes
+
+        // Select bands that truly moved by `offset + residual` (excluding fixed top/bottom chrome).
+        var moving: [Int] = []
+        var conflicts = 0
+        let bandLo = max(lower, searchRange.lowerBound)
+        let bandHi = min(upper, searchRange.upperBound)
+        guard bandHi - bandLo >= minOverlap else { return nil }
+
+        let bandColStep = max(2, (bandHi - bandLo) / 160)
+        for b in 0..<new.bands.count {
+            let br = new.bands[b]
+            let stepY = max(1, br.count / 12)
+            var movedDiff = 0
+            var keptDiff = 0
+            var samples = 0
+            var i = bandLo
+            while i < bandHi {
+                let nRow = newBase + i * rowBytes
+                let oIdx0 = i + offset
+                let oIdx1 = min(count - 1, max(0, oIdx0 + neighborDelta))
+                let oMoved0 = oldBase + oIdx0 * rowBytes
+                let oMoved1 = oldBase + oIdx1 * rowBytes
+                let oKept = oldBase + i * rowBytes
+                var y = br.lowerBound
+                while y < br.upperBound {
+                    let off = y * 4
+                    if w1 == 0 {
+                        movedDiff += abs(Int(nRow[off]) - Int(oMoved0[off]))
+                            + abs(Int(nRow[off + 1]) - Int(oMoved0[off + 1]))
+                            + abs(Int(nRow[off + 2]) - Int(oMoved0[off + 2]))
+                    } else {
+                        let bI = (Int(oMoved0[off]) * w0 + Int(oMoved1[off]) * w1 + 128) >> 8
+                        let gI = (Int(oMoved0[off + 1]) * w0 + Int(oMoved1[off + 1]) * w1 + 128) >> 8
+                        let rI = (Int(oMoved0[off + 2]) * w0 + Int(oMoved1[off + 2]) * w1 + 128) >> 8
+                        movedDiff += abs(Int(nRow[off]) - bI) + abs(Int(nRow[off + 1]) - gI) + abs(Int(nRow[off + 2]) - rI)
+                    }
+                    keptDiff += abs(Int(nRow[off]) - Int(oKept[off]))
+                        + abs(Int(nRow[off + 1]) - Int(oKept[off + 1]))
+                        + abs(Int(nRow[off + 2]) - Int(oKept[off + 2]))
+                    samples += 1
+                    y += stepY
+                }
+                i += bandColStep
+            }
+            let denom = Double(max(1, samples * 3))
+            let mErr = Double(movedDiff) / denom
+            let kErr = Double(keptDiff) / denom
+            if kErr >= 1.5 && mErr <= 16.0 && mErr * 2.2 < kErr {
+                moving.append(b)
+            } else if previouslyMoving.contains(b) && kErr <= 1.5 && mErr > 8.0 {
+                conflicts += 1
+            }
+        }
+        guard !moving.isEmpty else { return nil }
+        guard conflicts < 2 || conflicts * 2 < previouslyMoving.count else { return nil }
+
+        // Per-line subpixel-compensated pixel agreement across moving bands to exclude frozen left/right bars.
+        // 0: disagrees / stationary bar, 1: flat/repeating agrees, 2: telling moving agrees.
+        var agreement = [UInt8](repeating: 0, count: count)
+        var tellingCount = 0
+        for i in lower..<upper {
+            let nRow = newBase + i * rowBytes
+            let oIdx0 = i + offset
+            let oIdx1 = min(count - 1, max(0, oIdx0 + neighborDelta))
+            let oMoved0 = oldBase + oIdx0 * rowBytes
+            let oMoved1 = oldBase + oIdx1 * rowBytes
+            let oKept = oldBase + i * rowBytes
+            var mDiff = 0, kDiff = 0, samples = 0
+            var bandAgree = 0
+            var bandKept = 0
+            var bandTelling = 0
+            for b in moving {
+                let br = new.bands[b]
+                let stepY = max(1, br.count / 12)
+                var bm = 0, bk = 0, bs = 0
+                var y = br.lowerBound
+                while y < br.upperBound {
+                    let off = y * 4
+                    if w1 == 0 {
+                        bm += abs(Int(nRow[off]) - Int(oMoved0[off]))
+                            + abs(Int(nRow[off + 1]) - Int(oMoved0[off + 1]))
+                            + abs(Int(nRow[off + 2]) - Int(oMoved0[off + 2]))
+                    } else {
+                        let bI = (Int(oMoved0[off]) * w0 + Int(oMoved1[off]) * w1 + 128) >> 8
+                        let gI = (Int(oMoved0[off + 1]) * w0 + Int(oMoved1[off + 1]) * w1 + 128) >> 8
+                        let rI = (Int(oMoved0[off + 2]) * w0 + Int(oMoved1[off + 2]) * w1 + 128) >> 8
+                        bm += abs(Int(nRow[off]) - bI) + abs(Int(nRow[off + 1]) - gI) + abs(Int(nRow[off + 2]) - rI)
+                    }
+                    bk += abs(Int(nRow[off]) - Int(oKept[off]))
+                        + abs(Int(nRow[off + 1]) - Int(oKept[off + 1]))
+                        + abs(Int(nRow[off + 2]) - Int(oKept[off + 2]))
+                    bs += 1
+                    y += stepY
+                }
+                mDiff += bm; kDiff += bk; samples += bs
+                let bd = Double(max(1, bs * 3))
+                let bmErr = Double(bm) / bd
+                let bkErr = Double(bk) / bd
+                if bmErr <= 18.0 {
+                    bandAgree += 1
+                    if bkErr > 2.5 && bmErr * 1.8 < bkErr { bandTelling += 1 }
+                }
+                if bkErr <= 1.5 && bmErr > 4.0 { bandKept += 1 }
+            }
+            let totalDenom = Double(max(1, samples * 3))
+            let mErr = Double(mDiff) / totalDenom
+            let kErr = Double(kDiff) / totalDenom
+            let neededBands = (moving.count * 2 + 2) / 3
+            if bandKept >= neededBands || (kErr <= 1.5 && mErr > 5.0) {
+                agreement[i] = 0
+            } else if bandAgree >= neededBands && mErr <= 18.0 {
+                if bandTelling > 0 || (kErr > 2.5 && mErr * 1.8 < kErr) {
+                    agreement[i] = 2
+                    tellingCount += 1
+                } else {
+                    agreement[i] = 1
+                }
+            }
+        }
+
+        guard tellingCount >= max(8, minOverlap / 2) else { return nil }
+        let window = min(8, max(2, (upper - lower) / 8))
+        func solid(_ start: Int) -> Bool {
+            var ag = 0, tel = 0
+            for idx in start..<start + window {
+                if agreement[idx] > 0 { ag += 1 }
+                if agreement[idx] == 2 { tel += 1 }
+            }
+            return ag * 4 >= window * 3 && tel >= min(2, window)
+        }
+        var first: Int?
+        var s = lower
+        while s + window <= upper {
+            if solid(s) { first = s; break }
+            s += 1
+        }
+        guard var begin = first else { return nil }
+        while agreement[begin] != 2 { begin += 1 }
+        var last: Int?
+        var e = upper - window
+        while e >= begin {
+            if solid(e) { last = e + window; break }
+            e -= 1
+        }
+        guard var finish = last else { return nil }
+        while finish > begin, agreement[finish - 1] != 2 { finish -= 1 }
+        guard finish - begin >= window else { return nil }
+        let spanAgree = (begin..<finish).count { agreement[$0] > 0 }
+        // Strict continuity: at least 75% of the matched span must agree at pixel level.
+        guard spanAgree * 4 >= (finish - begin) * 3 else { return nil }
+
+        var from = begin
+        while from > lower, agreement[from - 1] > 0 { from -= 1 }
+        var to = finish
+        while to < upper, agreement[to] > 0 { to += 1 }
+        guard to - from >= minOverlap else { return nil }
+
+        return Match(
+            offset: offset, first: begin, end: finish, from: from, to: to,
+            movingBands: moving, votes: tellingCount, isFuzzy: true, subpixelResidual: residual
+        )
+    }
+
+    /// Weighted subpixel-compensated pixel error across `range` and `bands`, used to break ties when an exact-hash
+    /// horizontal match excused a large fraction of the span as `changedLines`.
+    private static func fuzzySpanError(
+        _ new: Lines, _ old: Lines, offset: Int, subpixel: Double, bands subset: [Int], range: Range<Int>
+    ) -> Double {
+        let count = new.count
+        let neighborDelta = subpixel > 0 ? 1 : (subpixel < 0 ? -1 : 0)
+        let w1 = Int((abs(subpixel) * 256).rounded())
+        let w0 = 256 - w1
+        let lo = max(range.lowerBound, -offset, -offset - neighborDelta)
+        let hi = min(range.upperBound, count - offset, count - offset - neighborDelta)
+        guard hi > lo, !subset.isEmpty else { return .infinity }
+        let newBase = new.pixels.baseAddress.assumingMemoryBound(to: UInt8.self)
+        let oldBase = old.pixels.baseAddress.assumingMemoryBound(to: UInt8.self)
+        let rowBytes = new.lineBytes
+        let colStep = max(1, (hi - lo) / 200)
+        var totalDiff = 0
+        var totalPixels = 0
+        var i = lo
+        while i < hi {
+            let nRow = newBase + i * rowBytes
+            let oRow0 = oldBase + (i + offset) * rowBytes
+            let oRow1 = neighborDelta != 0 ? oldBase + (i + offset + neighborDelta) * rowBytes : oRow0
+            for b in subset {
+                let br = new.bands[b]
+                let stepY = max(1, br.count / 12)
+                var y = br.lowerBound
+                while y < br.upperBound {
+                    let off = y * 4
+                    let pxDiff: Int
+                    if w1 == 0 {
+                        pxDiff = abs(Int(nRow[off]) - Int(oRow0[off]))
+                            + abs(Int(nRow[off + 1]) - Int(oRow0[off + 1]))
+                            + abs(Int(nRow[off + 2]) - Int(oRow0[off + 2]))
+                    } else {
+                        let bI = (Int(oRow0[off]) * w0 + Int(oRow1[off]) * w1 + 128) >> 8
+                        let gI = (Int(oRow0[off + 1]) * w0 + Int(oRow1[off + 1]) * w1 + 128) >> 8
+                        let rI = (Int(oRow0[off + 2]) * w0 + Int(oRow1[off + 2]) * w1 + 128) >> 8
+                        pxDiff = abs(Int(nRow[off]) - bI) + abs(Int(nRow[off + 1]) - gI) + abs(Int(nRow[off + 2]) - rI)
+                    }
+                    totalDiff += pxDiff > 150 ? pxDiff * 4 : pxDiff
+                    totalPixels += 1
+                    y += stepY
+                }
+            }
+            i += colStep
+        }
+        return Double(totalDiff) / Double(max(1, totalPixels * 3))
     }
 }
 
