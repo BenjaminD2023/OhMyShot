@@ -4,7 +4,7 @@ This fork ships its complete local feature set, including changes that upstream 
 
 ## Release eligibility
 
-Daily maintenance reports a summary. Publish only after explicit user permission or when reviewed and validated changes include an actual new user-facing feature. Bug fixes, documentation, dependencies and upstream synchronization alone do not authorize a release. Keep those changes on main without bumping the app version/build until a release is eligible.
+The user grants standing authorization to publish and install a new version whenever a reviewed, validated new feature or bug fix is judged important to everyday workflows, reliability, capture/OCR accuracy, compatibility, security or prevention of data loss. Consider accumulated unreleased changes too and explain the concrete user impact. Daily runs, trivial changes, documentation, dependencies and synchronization without important user impact do not alone justify a release or version/build bump. Complete relevant regression and native acceptance checks before releasing; report and resolve release blockers rather than publishing an unverified build. After publication, install the verified public release locally, preserve preferences and confirm the replacement works before removing obsolete local versions. Preserve previous GitHub releases and tags.
 
 ## Requirements
 
@@ -55,3 +55,10 @@ The feed's enclosure points to the versioned release ZIP, such as `/releases/dow
 After publishing, download the public assets, check `SHA256SUMS`, and verify the downloaded feed with the same Sparkle `sign_update --account BenjaminD2023.OhMyShot.updates --verify appcast.xml` tool. Confirm that the latest-feed URL resolves to the new release and its enclosure uses the expected tag. Retain prior releases and their source tags.
 
 See [Sparkle's publishing guide](https://sparkle-project.org/documentation/publishing/) for archive and appcast behavior. Signing/notarization credentials and release publication are separate from this local packaging script.
+
+
+## Install and remove obsolete local versions
+
+After an eligible release, download its public assets and verify checksums, appcast and app signatures before installing. Safely finish or preserve active captures, recordings and edits, quit the old app, and replace `/Applications/OhMyShot.app` with the verified public build using the same bundle identity and saved preferences. Relaunch and verify its actual version/build and basic operation.
+
+Only after the replacement works, terminate any obsolete app/helper processes, unmount old release disk images, and remove obsolete OhMyShot app bundles, update ZIPs, DMGs, extracted copies and backups from known application, download, build, release-verification and maintenance locations. Inspect bundle identity and version before deleting. Preserve unrelated files, source and Git history, settings, captures, signing credentials and current-version artifacts. Preserve previous GitHub releases and tags. Scan the relevant local locations again; report any old copies or processes that could not be removed and the scope actually verified. Do not claim a machine-wide absence without evidence.
